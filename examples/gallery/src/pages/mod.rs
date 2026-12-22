@@ -1,0 +1,302 @@
+//! Each page defines its own variants. The window owns the example state.
+
+// A self-contained example has one source for the live preview and its copy button.
+macro_rules! example {
+    ($title:literal, |$cx:ident| $body:expr $(,)?) => {
+        $crate::pages::variant(
+            $title,
+            |_, $cx| treen::gpui::IntoElement::into_any_element($body),
+            |_| stringify!($body),
+        )
+    };
+    ($title:literal, $body:expr $(,)?) => {
+        $crate::pages::variant(
+            $title,
+            |_, _| treen::gpui::IntoElement::into_any_element($body),
+            |_| stringify!($body),
+        )
+    };
+}
+
+// Pages with a standalone Cargo example expose its entry point alongside the preview.
+pub(super) mod accordion;
+pub(super) mod alert;
+pub(super) mod alert_dialog;
+pub(super) mod avatar;
+pub(super) mod badge;
+pub(super) mod breadcrumb;
+pub(super) mod button;
+pub(super) mod calendar;
+pub(super) mod card;
+pub(super) mod checkbox;
+pub(super) mod collapsible;
+pub mod date_picker;
+pub(super) mod description_list;
+pub(super) mod dialog;
+pub(super) mod empty;
+pub mod form;
+pub(super) mod icon;
+pub(super) mod image;
+pub(super) mod input;
+pub(super) mod kbd;
+pub(super) mod link;
+pub(super) mod menu;
+pub(super) mod notification;
+pub(super) mod number_input;
+pub(super) mod pagination;
+pub(super) mod popover;
+pub(super) mod progress;
+pub(super) mod radio;
+pub mod resizable;
+pub(super) mod scrollbar;
+pub mod select;
+pub(super) mod separator;
+pub(super) mod sheet;
+pub(super) mod sidebar;
+pub(super) mod skeleton;
+pub(super) mod slider;
+pub(super) mod spinner;
+pub(super) mod stepper;
+pub mod switch;
+pub mod table;
+pub(super) mod tabs;
+pub(super) mod textarea;
+pub(super) mod tooltip;
+pub(super) mod tree;
+pub(super) mod typography;
+pub(super) mod virtual_list;
+
+mod dates;
+mod lists;
+
+use std::{cell::OnceCell, rc::Rc};
+use treen::theme::ActiveTheme as _;
+
+use treen::gpui::*;
+
+use treen::{IconName, InputState, TextareaState};
+
+use crate::{Gallery, catalog::Component, tr};
+
+struct Preview<'a> {
+    examples: &'a Examples,
+    id: &'static str,
+    index: usize,
+    compact: bool,
+}
+
+impl Preview<'_> {
+    fn trigger(&self, key: &str) -> treen::Button {
+        treen::Button::new(self.id).label(tr(key))
+    }
+}
+
+type RenderPreview = fn(Preview, &mut Context<Gallery>) -> AnyElement;
+
+pub(super) struct Variant {
+    pub(super) title: &'static str,
+    pub(super) standalone: bool,
+    render: RenderPreview,
+    pub(super) code: fn(&Examples) -> &'static str,
+}
+
+const fn variant(title: &'static str, render: RenderPreview, code: fn(&Examples) -> &'static str) -> Variant {
+    Variant {
+        title,
+        render,
+        code,
+        standalone: false,
+    }
+}
+
+const fn standalone(title: &'static str, render: RenderPreview, code: fn(&Examples) -> &'static str) -> Variant {
+    Variant {
+        title,
+        render,
+        code,
+        standalone: true,
+    }
+}
+
+fn controls() -> [(&'static str, IconName); 3] {
+    [
+        ("general", IconName::Settings),
+        ("access", IconName::Lock),
+        ("files", IconName::Folder),
+    ]
+}
+
+// Start simulated requests when the preview first appears. Switching to code keeps the draft.
+type DemoState<V> = Rc<OnceCell<Entity<V>>>;
+
+#[derive(IntoElement)]
+struct Demo<V: Render + 'static> {
+    state: DemoState<V>,
+    build: fn(&mut Window, &mut Context<V>) -> V,
+}
+
+impl<V: Render + 'static> RenderOnce for Demo<V> {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.state.get_or_init(|| cx.new(|cx| (self.build)(window, cx))).clone()
+    }
+}
+
+fn demo<V: Render + 'static>(state: &DemoState<V>, build: fn(&mut Window, &mut Context<V>) -> V) -> AnyElement {
+    Demo {
+        state: state.clone(),
+        build,
+    }
+    .into_any_element()
+}
+
+pub(super) struct Examples {
+    pub(super) buttons: button::Buttons,
+    pub(crate) icons: icon::Catalog,
+    pub(super) inputs: [Entity<InputState>; 6],
+    pub(super) numbers: [Entity<InputState>; 4],
+    pub(super) areas: [Entity<TextareaState>; 4],
+    // Usage previews must not share focus, values or scroll positions with the live variants.
+    usage_form: Entity<InputState>,
+    usage_input: Entity<InputState>,
+    usage_number: Entity<InputState>,
+    usage_area: Entity<TextareaState>,
+    usage_select: Entity<treen::SelectState>,
+    usage_split: Pixels,
+    usage_open: bool,
+    usage_section: Option<SharedString>,
+    usage_volume: f64,
+    usage_scroll: ScrollHandle,
+    usage_list: treen::VirtualList,
+    usage_tree: tree::Trees,
+    fields: [Entity<InputState>; 2],
+    dialog_field: Entity<InputState>,
+    pub(super) scroll: [ScrollHandle; 4],
+    pub(super) select: [Entity<treen::SelectState>; 5],
+    pub(super) dates: dates::Dates,
+    pub(super) trees: tree::Trees,
+    reading_example: DemoState<resizable::example::Reader>,
+    sections: [Vec<SharedString>; accordion::VARIANTS.len()],
+    sliders: [f64; 3],
+    interval: [f64; 2],
+    committed: [f64; 2],
+    details_open: bool,
+    custom_open: bool,
+    rtl_open: bool,
+    split: [Pixels; 2],
+    pane_weights: [f32; 4],
+    hide_preview: bool,
+    pub(super) switches: [bool; 3],
+    transition_example: DemoState<switch::example::SyncSettings>,
+    pub(super) checks: [Option<bool>; 4],
+    radio: ElementId,
+    pub(super) tabs: [usize; 2],
+    pub(super) sidebar: [usize; 3],
+    pub(super) nested_page: &'static str,
+    pub(super) sidebar_guides: bool,
+    projects: OnceCell<Rc<[treen::SidebarItem]>>,
+    pub(crate) active_project: usize,
+    steps: [usize; 2],
+    pages: [usize; 2],
+    pub(super) lists: virtual_list::Lists,
+    tables: table::Tables,
+    form_example: DemoState<form::example::ProjectForm>,
+    table_example: DemoState<table::example::Files>,
+    select_example: DemoState<select::example::Teams>,
+    date_picker_example: DemoState<date_picker::example::ReportDates>,
+}
+
+fn inline(cx: &App) -> Div {
+    div().flex().items_center().justify_center().gap(cx.theme().space().sm)
+}
+
+fn note(text: SharedString, w: &mut Window, cx: &mut App) {
+    treen::push_notification(w, treen::Notification::success(text), cx);
+}
+
+impl Examples {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<Gallery>) -> Self {
+        let mut field = || cx.new(|cx| InputState::new(window, cx).placeholder(tr("enter")));
+        let fields = [field(), field()];
+        let dialog_field = field();
+        treen::redraw_on_change(&fields[1], cx);
+        Self {
+            buttons: Default::default(),
+            icons: icon::Catalog::new(window, cx),
+            usage_form: cx.new(|cx| InputState::new(window, cx)),
+            usage_input: cx.new(|cx| InputState::new(window, cx)),
+            usage_number: cx.new(|cx| InputState::new(window, cx)),
+            usage_area: cx.new(|cx| TextareaState::new(window, cx).rows(3)),
+            usage_select: cx.new(|cx| {
+                treen::SelectState::with_value(vec![treen::SelectItem::new("photo", tr("photo"))], Some("photo"), cx)
+            }),
+            usage_split: px(180.),
+            usage_open: true,
+            usage_section: Some("sync".into()),
+            usage_volume: 35.,
+            usage_scroll: ScrollHandle::new(),
+            usage_list: treen::VirtualList::uniform(),
+            usage_tree: Default::default(),
+            fields,
+            dialog_field,
+            inputs: input::fields(window, cx),
+            numbers: number_input::fields(window, cx),
+            areas: textarea::fields(window, cx),
+            scroll: Default::default(),
+            select: select::fields(cx),
+            dates: dates::Dates::new(),
+            trees: Default::default(),
+            reading_example: Default::default(),
+            sections: std::array::from_fn(|i| {
+                if i == 1 {
+                    vec!["sync".into(), "access".into()]
+                } else {
+                    vec!["sync".into()]
+                }
+            }),
+            sliders: [35., 1.2, 60.],
+            interval: [20., 80.],
+            committed: [20., 80.],
+            details_open: true,
+            custom_open: true,
+            rtl_open: true,
+            split: [px(180.), px(68.)],
+            pane_weights: [1., 1., 2., 1.],
+            hide_preview: false,
+            switches: [true, false, true],
+            transition_example: Default::default(),
+            checks: [Some(false), Some(true), None, Some(false)],
+            radio: "photo".into(),
+            tabs: [0, 1],
+            sidebar: [0, 2, 0],
+            nested_page: "photo",
+            sidebar_guides: false,
+            projects: OnceCell::new(),
+            active_project: 0,
+            steps: [1, 1],
+            pages: [2, 5],
+            lists: Default::default(),
+            tables: Default::default(),
+            form_example: Default::default(),
+            table_example: Default::default(),
+            select_example: Default::default(),
+            date_picker_example: Default::default(),
+        }
+    }
+
+    pub(super) fn render(
+        &self,
+        component: Component,
+        variant: &Variant,
+        index: usize,
+        compact: bool,
+        cx: &mut Context<Gallery>,
+    ) -> AnyElement {
+        let preview = Preview {
+            examples: self,
+            id: component.title(),
+            index,
+            compact,
+        };
+        (variant.render)(preview, cx)
+    }
+}

@@ -1,0 +1,173 @@
+//! Controlled switch with keyboard focus and caller-owned state.
+
+use std::rc::Rc;
+
+use crate::animation::toggle_phase;
+use crate::style::{BORDER_WIDTH, LabelMetrics, control_shadow};
+use crate::{ActiveTheme as _, field::choice};
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+
+use treen_base::OnToggle;
+
+const TRACK: Size<Pixels> = Size {
+    width: px(32.),
+    height: px(18.),
+};
+const THUMB: Pixels = px(16.);
+
+/// On or off.
+#[derive(IntoElement)]
+#[must_use]
+pub struct Switch {
+    id: ElementId,
+    label: Option<SharedString>,
+    name: Option<SharedString>,
+    checked: bool,
+    disabled: bool,
+    on_change: Option<OnToggle>,
+}
+
+impl Switch {
+    /// Create a switch with a stable interaction ID.
+    pub fn new(id: impl Into<ElementId>) -> Self {
+        Self {
+            id: id.into(),
+            label: None,
+            name: None,
+            checked: false,
+            disabled: false,
+            on_change: None,
+        }
+    }
+
+    /// Supply the current on or off state.
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = checked;
+        self
+    }
+
+    /// Prevent activation of the switch.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Place a clickable label beside the track. It also names the switch by default.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Override the accessible name without changing the visible label.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.name = Some(label.into());
+        self
+    }
+
+    /// Propose the next checked state on activation. Setting the state does not emit a request.
+    pub fn on_change(mut self, f: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
+        self.on_change = Some(Rc::new(f));
+        self
+    }
+}
+
+impl RenderOnce for Switch {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let mut control = treen_base::switch(self.id.clone(), self.checked, self.on_change);
+        let options = crate::field::control_state(false, self.disabled, false);
+        let ringed = !self.disabled && choice::focus_visible(&mut control, window, cx);
+        let travel = TRACK.width - BORDER_WIDTH * 2. - THUMB;
+        let duration = cx.theme().motion_tokens().duration_normal;
+        let phase = toggle_phase((self.id, "thumb"), self.checked, duration, window, cx);
+        let x = phase.interpolate(Pixels::ZERO, travel);
+        let t = cx.theme();
+        let thumb = if self.checked {
+            t.primary_foreground
+        } else {
+            t.background
+        };
+        let control = control
+            .disabled(self.disabled)
+            .map(|root| crate::field::feedback(root, options))
+            .when_some(
+                self.name
+                    .or_else(|| self.label.clone())
+                    .or_else(crate::field::control_name),
+                |s, label| s.accessibility_label(label),
+            )
+            .flex_none()
+            .when(!self.disabled, |s| s.cursor_pointer())
+            .when(self.disabled, |s| {
+                s.opacity(t.tokens().disabled_opacity).cursor_not_allowed()
+            });
+        let track = div()
+            .flex_none()
+            .w(TRACK.width)
+            .h(TRACK.height)
+            .flex()
+            .items_center()
+            .rounded_full()
+            .border(BORDER_WIDTH)
+            .border_color(if options.invalid {
+                t.destructive
+            } else if ringed {
+                t.ring
+            } else {
+                gpui::transparent_black()
+            })
+            .bg(if self.checked { t.primary } else { t.input })
+            .shadow(control_shadow(ringed, cx))
+            .child(div().ml(x).size(THUMB).rounded_full().bg(thumb));
+        match self.label {
+            Some(label) => {
+                let metrics = LabelMetrics::new(window, t);
+                choice::row(
+                    control,
+                    track.my(metrics.mark_margin(TRACK.height)),
+                    Some(label),
+                    metrics,
+                    cx,
+                )
+            }
+            None => control.child(track),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Switch;
+    use crate::tests::{accessibility_nodes, press, themed_app};
+    use gpui::{Context, IntoElement, Modifiers, ParentElement as _, Render, Styled as _, Window, div, point, px};
+
+    #[test]
+    fn accessible_label_and_track_share_one_switch_and_one_activation() {
+        struct Host(Vec<bool>);
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(220.)).child(
+                    Switch::new("sync")
+                        .label("Synchronize changes")
+                        .accessibility_label("Sync files")
+                        .on_change(cx.listener(|host, &next, _, _| host.0.push(next))),
+                )
+            }
+        }
+        let mut app = themed_app();
+        let (host, cx) = app.add_window_view(|_, _| Host(Vec::new()));
+        cx.simulate_accessibility_activation();
+        cx.update(|w, cx| {
+            w.draw(cx).clear(cx);
+            let nodes = accessibility_nodes(w);
+            let switches: Vec<_> = nodes.values().filter(|n| n["aria"]["role"] == "Switch").collect();
+            assert_eq!(switches.len(), 1);
+            assert_eq!(switches[0]["aria"]["label"], "Sync files");
+        });
+        for x in [70., 10.] {
+            cx.simulate_click(point(px(x), px(9.)), Modifiers::default());
+        }
+        press(cx, "space");
+        cx.update(|_, cx| assert_eq!(host.read(cx).0, [true, true, true]));
+    }
+}

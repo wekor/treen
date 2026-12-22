@@ -1,0 +1,19 @@
+[package]
+name = "zed-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+menu = { path = "../../target/zed-ea378e1/crates/menu" }
+gpui = { version = "=0.3.0", features = ["profiler"] }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "runtime_shaders", "wayland"] }
+ui = { path = "../../target/zed-ea378e1/crates/ui" }
+theme = { path = "../../target/zed-ea378e1/crates/theme" }
+harness = { path = "../harness" }
+
+[[bin]]
+name = "bench-zed"
+path = "src/main.rs"

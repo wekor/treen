@@ -1,0 +1,15 @@
+[package]
+name = "kit-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "bench-kit"
+path = "src/main.rs"
+
+[dependencies]
+gpui.workspace = true
+gpui-kit = { version = "=1.0.0", features = ["profiler"] }
+harness.workspace = true
+jiff = "=1.1.1"

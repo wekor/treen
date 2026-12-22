@@ -1,0 +1,197 @@
+//! Anchor popup panels to their triggers during GPUI prepaint.
+
+use crate::ActiveTheme as _;
+use gpui::{Anchor, App, AvailableSpace, Bounds, IntoElement, Pixels, Point, Window};
+
+pub(crate) fn show(
+    trigger: Bounds<Pixels>,
+    anchor: Anchor,
+    gap: Pixels,
+    panel: impl IntoElement,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    // Base wraps the anchored panel in GPUI's deferred element. Prepainting that
+    // wrapper schedules both passes of the panel outside the trigger's clip.
+    let mut popup = treen_base::anchored_popover(trigger, anchor, gap, cx.theme().space().sm, panel).into_any_element();
+    let space = window.viewport_size().map(AvailableSpace::Definite);
+    popup.prepaint_as_root(Point::default(), space, window, cx);
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        ActiveTheme as _, Button, DatePicker, Popover, Select, SelectItem, SelectState,
+        menu::{DropdownMenu, PopupMenuItem},
+        tests::themed_app,
+    };
+    use gpui::StatefulInteractiveElement as _;
+    use gpui::{
+        AppContext, Context, Entity, InteractiveElement as _, IntoElement, Modifiers, ParentElement as _, Render,
+        ScrollHandle, Styled as _, Window, div, point, px,
+    };
+
+    enum Control {
+        Dropdown,
+        Select(Entity<SelectState>),
+        Popover,
+        Date,
+    }
+
+    struct Host {
+        control: Control,
+        left: f32,
+        width: f32,
+    }
+
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let field = match &self.control {
+                Control::Dropdown => Button::new("trigger")
+                    .label("Menu")
+                    .w(px(100.))
+                    .dropdown_menu(|menu, _, _| menu.item(PopupMenuItem::new("Action")))
+                    .into_any_element(),
+                Control::Select(state) => Select::new(state).into_any_element(),
+                Control::Popover => Popover::new("options")
+                    .trigger(Button::new("trigger").label("Menu"))
+                    .content(|_, _, _| div().size(px(60.)))
+                    .into_any_element(),
+                Control::Date => {
+                    DatePicker::new("date", chrono::NaiveDate::from_ymd_opt(2024, 2, 27).unwrap()).into_any_element()
+                }
+            };
+            div().pl(px(self.left)).child(div().w(px(self.width)).child(field))
+        }
+    }
+
+    fn check_placement(build: impl FnOnce(&mut Context<Host>) -> Control) {
+        let mut app = themed_app();
+        app.update(|cx| cx.set_reduce_motion(true));
+        let (view, cx) = app.add_window_view(|_, cx| Host {
+            control: build(cx),
+            left: 20.,
+            width: 192.,
+        });
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        cx.simulate_click(point(px(50.), px(16.)), Modifiers::default());
+        for (left, width) in [(20., 192.), (80., 240.), (30., 184.)] {
+            cx.update(|w, cx| {
+                view.update(cx, |host, cx| {
+                    host.left = left;
+                    host.width = width;
+                    cx.notify();
+                });
+                // Inspect the first draw, before a stale anchor can correct itself.
+                w.draw(cx).clear(cx);
+                let panel = w
+                    .painted_quads()
+                    .iter()
+                    .find(|q| {
+                        q.background.as_solid() == Some(cx.theme().popover)
+                            && q.bounds.origin.y.as_f32() > 32. * w.scale_factor()
+                    })
+                    .expect("open panel")
+                    .bounds;
+                let x = panel.origin.x.as_f32() / w.scale_factor();
+                if matches!(view.read(cx).control, Control::Select(_)) {
+                    // Select anchors to the padding box inside its one-pixel border.
+                    assert_eq!(x, left + 1.);
+                    assert_eq!(panel.size.width.as_f32() / w.scale_factor(), width - 2.);
+                } else {
+                    assert_eq!(x, left);
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn dropdown_follows_its_button_in_the_same_frame() {
+        check_placement(|_| Control::Dropdown);
+    }
+
+    #[test]
+    fn popover_follows_its_button_in_the_same_frame() {
+        check_placement(|_| Control::Popover);
+    }
+
+    #[test]
+    fn date_picker_follows_its_field_in_the_same_frame() {
+        check_placement(|_| Control::Date);
+    }
+
+    #[test]
+    fn controlled_popover_uses_the_current_bounds_on_mount_and_scroll() {
+        #[derive(Default)]
+        struct Scroller {
+            show: bool,
+            scroll: ScrollHandle,
+        }
+        impl Render for Scroller {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .id("list")
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(div().h(px(90.)))
+                    .children(self.show.then(|| {
+                        Popover::new("options")
+                            .open(true)
+                            .arrow(true)
+                            .trigger(Button::new("trigger").label("Menu").debug_selector(|| "button".into()))
+                            .content(|state, _, _| {
+                                assert!(state.bounds().is_some());
+                                div().size(px(48.)).debug_selector(|| "panel".into())
+                            })
+                    }))
+                    .child(div().h(px(2000.)))
+            }
+        }
+        let mut app = themed_app();
+        app.update(|cx| cx.set_reduce_motion(true));
+        let (view, cx) = app.add_window_view(|_, _| Scroller::default());
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        let mut previous = None;
+        for offset in [0., -40., -10.] {
+            cx.update(|w, cx| {
+                view.update(cx, |host, cx| {
+                    host.show = true;
+                    host.scroll.set_offset(point(px(0.), px(offset)));
+                    cx.notify();
+                });
+                w.draw(cx).clear(cx);
+            });
+            let trigger = cx.debug_bounds("button").unwrap();
+            let panel = cx.debug_bounds("panel").expect("panel visible on the first draw");
+            assert_eq!(trigger.top(), px(90. + offset));
+            let distance = panel.top() - trigger.bottom();
+            assert!(distance > px(0.));
+            assert_eq!(*previous.get_or_insert(distance), distance);
+        }
+    }
+
+    #[test]
+    fn pressing_in_the_empty_part_of_a_wide_host_dismisses_the_dropdown() {
+        let mut app = themed_app();
+        let (_, cx) = app.add_window_view(|_, _| Host {
+            control: Control::Dropdown,
+            left: 20.,
+            width: 240.,
+        });
+        cx.simulate_accessibility_activation();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        for (x, open) in [(50., true), (170., false)] {
+            cx.simulate_click(point(px(x), px(16.)), Modifiers::default());
+            cx.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                let nodes = crate::tests::accessibility_nodes(window);
+                assert_eq!(nodes.values().any(|n| n["aria"]["role"] == "MenuItem"), open);
+            });
+        }
+    }
+
+    #[test]
+    fn select_follows_its_field_and_width_in_the_same_frame() {
+        check_placement(|cx| Control::Select(cx.new(|cx| SelectState::new(vec![SelectItem::new("a", "A")], None, cx))));
+    }
+}

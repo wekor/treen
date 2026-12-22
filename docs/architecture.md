@@ -1,0 +1,85 @@
+# Treen 架构与贡献指南
+
+[各库职责](#各库职责) · [组件内部](#组件内部) · [共享行为](#共享行为) · [动画](#动画) · [添加一个组件](#添加一个组件) · [测试与基准](#测试与基准)
+
+## 各库职责
+
+应用依赖 [`treen`](../src/lib.rs)，从根模块按名称导入组件，用 `prelude::*` 引入常用布局和扩展 trait。接入步骤见[应用指南](api-design.md)。
+
+| 修改内容 | 位置 | 边界 |
+| --- | --- | --- |
+| 交互与状态 | [treen-base](../crates/base/src/lib.rs) | 处理键盘、指针、焦点、文本编辑和无障碍语义，独立于主题和原生窗口后端。 |
+| 组件与窗口 | [treen-ui](../crates/ui/src/lib.rs) | 组合 Base 行为和 GPUI 元素，负责布局、样式、组件文案及快捷键。 |
+| 设计参数 | [treen-theme](../crates/theme/src/lib.rs) | 定义颜色、字体、尺寸和动效。渲染时读 `cx.theme()` 和 `cx.reduce_motion()`。 |
+| 内置资源 | [treen-assets](../crates/assets/src/lib.rs) | 维护 [SVG 与许可](../crates/assets/icons/)和[图标名称](../crates/assets/src/icon.rs)。内置图标无需宿主注册。 |
+| 示例应用 | [Gallery](../examples/gallery/src/main.rs) | 通过 `treen` 的公开接口演示组件，用本地数据维护示例状态。 |
+
+宿主负责选择平台、语言、[主题](../README.md#customize-the-theme)和[应用资源](../README.md#icons-and-images)，保存业务数据与用户偏好。库代码不依赖 Gallery。工作区成员通过 [Cargo.toml](../Cargo.toml) 中的 `[workspace.dependencies]` 共享内部依赖。
+
+## 组件内部
+
+组件默认样式主要参考 [shadcn/ui](https://ui.shadcn.com/)。配色沿用 [Neutral](https://ui.shadcn.com/r/colors/neutral.json)，按钮变体参考 [Base Nova](https://ui.shadcn.com/r/styles/base-nova/button.json)。侧边栏的悬停和选中默认共用 `sidebar-accent` 与 `sidebar-accent-foreground`。Kit 和 Zed 可用于对照桌面交互和性能。
+
+组件默认使用主题间距。应用可以在支持 `Styled` 的元素上直接设定 GPUI 尺寸，也可以在侧边栏等复合组件上[单独调整内部区域](api-design.md#分区样式)。宿主自定义的颜色与内置颜色都写入 `colors`。更新公开接口时，同步更新应用示例和[迁移说明](api-design.md#迁移已有应用)，移除旧入口。
+
+UI 组件从 `crates/ui/src/<name>/mod.rs` 进入。小组件只需一个文件，独立的渲染、样式或状态逻辑可放在同目录下。辅助模块可直接使用 `name.rs`，拆分后改用 `name/mod.rs`，避免两种入口并列。
+
+以 Button 为例，修改按钮的外观和行为时按下表定位。
+
+| 修改内容 | 文件 |
+| --- | --- |
+| 构造参数、标签、图标和事件接口 | [button/mod.rs](../crates/ui/src/button/mod.rs) |
+| 图标与文字的排列、加载状态和焦点环的绘制 | [button/view.rs](../crates/ui/src/button/view.rs) |
+| 主按钮、危险按钮等变体在悬停、按下和选中时的配色 | [button/variant.rs](../crates/ui/src/button/variant.rs) |
+| 复制到剪贴板和复制后的短暂反馈 | [button/copy.rs](../crates/ui/src/button/copy.rs) |
+| 按钮渲染和交互测试 | [button/tests.rs](../crates/ui/src/button/tests.rs) |
+| 按钮、链接和可点击行的键盘激活与无障碍行为 | [base/src/interaction/pressable.rs](../crates/base/src/interaction/pressable.rs) 和[行为测试](../crates/base/src/interaction/tests/pressable.rs) |
+| Gallery 中的示例和交互反馈 | [pages/button.rs](../examples/gallery/src/pages/button.rs) |
+
+## 共享行为
+
+同一类交互由 Base 处理，组件决定怎样呈现。以勾选操作为例，[Pressable](../crates/base/src/interaction/pressable.rs) 处理激活，[toggle](../crates/base/src/choice/toggle.rs) 根据当前状态计算下一次请求值，[Checkbox](../crates/ui/src/checkbox/mod.rs) 和 [Switch](../crates/ui/src/switch/mod.rs) 各自绘制。宿主在[回调](api-design.md#回调与回填)中接受或拒绝更新。
+
+| 任务 | 共享实现 | 使用位置 |
+| --- | --- | --- |
+| 方向键与焦点 | [按键转为 Step](../crates/base/src/interaction/keys.rs)、[模态焦点范围](../crates/base/src/overlay/modal.rs) | [窗口键盘遍历](../crates/ui/src/surface/keyboard.rs)、[手风琴](../crates/ui/src/accordion/mod.rs) |
+| 虚拟导航与滚动 | [导航焦点](../crates/base/src/navigation/virtual_navigation.rs)、[可见行](../crates/base/src/scroll/virtual_list.rs)、[滚动位置](../crates/base/src/scroll/target.rs) | [侧边栏](../crates/ui/src/sidebar/mod.rs)、[表格分页](../crates/ui/src/table/data_table/page.rs) |
+| 输入与日期 | [文本编辑](../crates/base/src/input/)、[日期选择规则](../crates/base/src/calendar/model.rs) | [编辑器](../crates/ui/src/text_editor.rs)、[日历](../crates/ui/src/calendar/mod.rs)、[日期框](../crates/ui/src/date_picker/mod.rs) |
+| 指针与触摸拖动 | [拖动生命周期](../crates/base/src/interaction/drag.rs)、[面板尺寸](../crates/base/src/resize/panels.rs)、[滑块刻度](../crates/base/src/slider.rs) | [分栏](../crates/ui/src/resizable/mod.rs)、[滑块](../crates/ui/src/slider/mod.rs) |
+| 窗口与弹层 | [窗口初始化](../crates/ui/src/surface/mod.rs)、[订阅清理](../crates/ui/src/surface/registration.rs)、[弹层顺序与焦点恢复](../crates/ui/src/overlay/) | [对话框](../crates/ui/src/dialog/)、[抽屉](../crates/ui/src/sheet/)、[通知](../crates/ui/src/notification/) |
+
+## 动画
+
+固定时序、串联、循环和弹簧使用 GPUI 的内置动画。目标可能在中途变化且需要指定时长时，使用 `Transition`。接口选择和调用示例见[动画与过渡](api-design.md#动画与过渡)。
+
+| 要改什么 | 代码位置 | 职责 |
+| --- | --- | --- |
+| 目标变化时如何过渡 | Base 的 [motion/transition.rs](../crates/base/src/motion/transition.rs) | 使用 GPUI 时钟、元素状态、`Interpolate` 和 `AnimationPhase`。每段保留起始值、目标、时长和曲线，反向时从当前值继续。只依赖 GPUI 和标准库。 |
+| 自行采样的效果何时重绘 | Base 的 [motion/frame.rs](../crates/base/src/motion/frame.rs) | 同一窗口的过渡、回弹、骨架屏和错峰入场合用一次 `on_next_frame`，每个活动视图只收到一次通知。GPUI 自带动画沿用其内部调度。 |
+| 动效的默认值与覆盖 | Theme 的 [motion/mod.rs](../crates/theme/src/motion/mod.rs) 和 [motion/easing.rs](../crates/theme/src/motion/easing.rs) | 定义时长、曲线、弹簧和错峰位移。主题加载时检查参数。 |
+| 多个控件共用的视觉效果 | UI 的 [animation/mod.rs](../crates/ui/src/animation/mod.rs)、[toggle.rs](../crates/ui/src/animation/toggle.rs) 和 [entrance.rs](../crates/ui/src/animation/entrance.rs) | 将过渡组合成切换进度、按绘制顺序淡入上移等效果。`animated` 在减少动效时显示终帧。 |
+| 动画改变哪些属性 | [Switch](../crates/ui/src/switch/mod.rs)、[Checkbox](../crates/ui/src/checkbox/mod.rs) 等组件 | Switch 用进度定位滑块，Checkbox 用进度控制勾选标记的透明度。各组件管理挂载、卸载、焦点与回调。 |
+
+## 添加一个组件
+
+1. 先找可复用的 Base 行为和 [UI 样式](../crates/ui/src/style/)。在 `crates/ui/src/<name>/mod.rs` 实现视图，从 [lib.rs](../crates/ui/src/lib.rs) 导出公开接口。
+2. 组件文案放在 [ui/locales/](../crates/ui/locales/)。示例文案、页面标题和搜索名称放在 [gallery/locales/](../examples/gallery/locales/)。
+3. 在 [pages/](../examples/gallery/src/pages/) 下建立同名页面，在 [pages/mod.rs](../examples/gallery/src/pages/mod.rs) 声明模块。参照 [Button](../examples/gallery/src/pages/button.rs) 定义 `USAGE` 和 `VARIANTS`，其中 `VARIANTS[0]` 也用于总览预览。
+4. 在 [catalog.rs](../examples/gallery/src/catalog.rs) 按英文标题登记页面，更新数量测试。简单示例使用 `example!`，需要分别生成预览和代码时使用 `variant`。
+5. 如需完整程序，参照 [Table](../examples/gallery/src/pages/table/mod.rs) 将同一份 `example.rs` 用于预览、复制和独立运行，并在 [Gallery 清单](../examples/gallery/Cargo.toml) 注册 `[[example]]`。
+6. 补充行为测试和 [Gallery 交互测试](../examples/gallery/src/shell/tests/)，在仓库根目录运行 [README 中的检查](../README.md#verification)。用 `cargo run -p treen-gallery -- Button` 查看效果，将 `Button` 换成对应页面的英文标题。
+
+## 测试与基准
+
+单元测试通过 `#[cfg(test)]` 加载。局部规则直接写在实现文件的 `mod tests { … }` 里。多组场景放在所属模块的 `tests.rs`。多个文件共用同一个测试视图时，用 [interaction/tests/mod.rs](../crates/base/src/interaction/tests/mod.rs) 这样的入口组织。跨包复用的无头测试操作放在 [test_support.rs](../crates/base/src/test_support.rs)。
+
+| 目的 | 位置 |
+| --- | --- |
+| 验证单个组件 | [Breadcrumb 末尾的导航测试](../crates/ui/src/breadcrumb/mod.rs) 和 [Button 的独立测试模块](../crates/ui/src/button/tests.rs) |
+| 复用测试环境和输入操作 | [ui/src/lib.rs](../crates/ui/src/lib.rs) 末尾的测试辅助函数 |
+| 通过公开接口验证多个组件的交互 | [ui/tests/activation.rs](../crates/ui/tests/activation.rs) |
+| 检查应用只依赖 `treen` 时的用法 | [gallery/tests/](../examples/gallery/tests/) |
+
+在仓库根目录运行 `cargo test -p treen-ui` 检查组件库，或用 `cargo test -p treen-ui --lib button::tests` 和 `cargo test -p treen-ui --test activation` 分别检查按钮及跨组件点击行为。
+
+[基准项目](../benchmarks/README.md)使用独立的 Cargo 工作区与锁文件。主工作区的构建和测试不会编译 Kit 或 Zed。运行 `cargo bench-ui` 测量绘制与交互耗时，或用 `cargo bench-ui --bench sidebar` 单独测量侧边栏。详见[无头基准](../benchmarks/README.md#headless-benchmarks)和[窗口基准](../benchmarks/README.md#window-benchmarks)。

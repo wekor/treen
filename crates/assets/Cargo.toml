@@ -1,0 +1,28 @@
+[package]
+name = "treen-assets"
+description = "Built-in icons and optional application asset directories for Treen and GPUI"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+# Lucide and Feather icons carry their own ISC and MIT notices.
+license = "(MIT OR Apache-2.0) AND ISC AND MIT"
+repository.workspace = true
+publish.workspace = true
+include = [
+    "src/**",
+    "build.rs",
+    "icons/*.svg",
+    "icons/LICENSE-LUCIDE",
+    "tests/source.rs",
+    "tests/fixtures/**/*.txt",
+    "README.md",
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+]
+
+[features]
+embed = ["dep:rust-embed"]
+
+[dependencies]
+gpui.workspace = true
+rust-embed = { workspace = true, optional = true }

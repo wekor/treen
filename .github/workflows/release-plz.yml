@@ -1,0 +1,116 @@
+name: Release-plz
+
+# Every push to main opens or updates a pull request with the next version and its changelog.
+# Merging that pull request publishes the crates, the tag, the GitHub release and the Gallery builds.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+env:
+  RUSTUP_TOOLCHAIN: 1.100.1
+
+jobs:
+  release:
+    name: Publish a merged release
+    if: github.repository_owner == 'wekor'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      pull-requests: read
+      # crates.io exchanges this for a temporary token through Trusted Publishing.
+      id-token: write
+    outputs:
+      created: ${{ steps.release-plz.outputs.releases_created }}
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      # Cargo builds each package before uploading it.
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config cmake clang libfontconfig1-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-xcb-dev libssl-dev libvulkan1 libasound2-dev libglib2.0-dev
+      - uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
+        id: release-plz
+        with:
+          command: release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Find the release tag
+        id: tag
+        if: steps.release-plz.outputs.releases_created == 'true'
+        env:
+          RELEASES: ${{ steps.release-plz.outputs.releases }}
+        run: jq -er '.[] | select(.package_name == "treen") | "tag=\(.tag)"' <<< "$RELEASES" >> "$GITHUB_OUTPUT"
+
+  gallery:
+    name: Gallery
+    needs: release
+    if: needs.release.outputs.created == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/gallery.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+
+  attach:
+    name: Attach the Gallery to the release
+    needs: [release, gallery]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Keep the macOS archive intact: unpacking it would drop the executable bit.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Treen-Gallery-${{ env.TAG }}-macOS-universal.zip
+          path: dist
+          skip-decompress: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Treen-Gallery-${{ env.TAG }}-Windows-x64
+          path: windows
+      - name: Upload both archives and their checksums
+        run: |
+          (cd windows && zip -X "../dist/Treen-Gallery-$TAG-Windows-x64.zip" treen-gallery.exe)
+          cd dist
+          sha256sum -- *.zip | tee SHA256SUMS.txt
+          gh release upload "$TAG" --clobber -- *.zip SHA256SUMS.txt
+
+  pull-request:
+    name: Update the release pull request
+    if: github.repository_owner == 'wekor'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    concurrency:
+      group: release-plz-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
+        with:
+          command: release-pr
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

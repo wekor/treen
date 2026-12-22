@@ -1,0 +1,10 @@
+[workspace]
+resolver = "3"
+members = ["harness", "treen", "kit"]
+default-members = ["treen"]
+# Zed needs a separate checkout, prepared only for explicit three-way runs.
+exclude = ["zed"]
+
+[workspace.dependencies]
+gpui = "=0.3.0"
+harness = { path = "harness" }

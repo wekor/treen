@@ -1,0 +1,2 @@
+[alias]
+bench-ui = "bench --locked --manifest-path benchmarks/Cargo.toml --target-dir target"

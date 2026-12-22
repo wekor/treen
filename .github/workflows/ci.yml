@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # To check a branch without opening a pull request, dispatch this workflow on it.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  RUSTUP_TOOLCHAIN: 1.100.1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025, ubuntu-24.04]
+    # GitHub sometimes has no Apple silicon Mac to give. Re-running the job switches to an Intel one.
+    runs-on: ${{ matrix.os == 'macos-15' && github.run_attempt > 1 && 'macos-15-intel' || matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal --component rustfmt,clippy --no-self-update
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config cmake clang libfontconfig1-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-xcb-dev libssl-dev libvulkan1 libasound2-dev libglib2.0-dev
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Lint the workspace
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Test the workspace
+        run: cargo test --locked --workspace --all-features
+
+      - name: Check benchmark formatting
+        run: cargo fmt --manifest-path benchmarks/Cargo.toml --all -- --check
+      # The release pull request bumps the crates but not this separate lockfile.
+      - name: Match the benchmark lockfile to the crate versions
+        run: cargo update --manifest-path benchmarks/Cargo.toml --workspace
+      - name: Lint the benchmark workspace
+        run: cargo clippy --manifest-path benchmarks/Cargo.toml --locked --workspace --all-targets --all-features --target-dir target -- -D warnings
+      - name: Test the benchmark runner
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -I -m unittest discover -s benchmarks

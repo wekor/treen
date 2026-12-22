@@ -1,0 +1,126 @@
+//! Lifetime of the subscriptions installed by a Treen window.
+
+use std::collections::HashMap;
+
+use gpui::*;
+
+use super::keyboard;
+
+struct Registration {
+    owner: EntityId,
+    is_current: fn(&Window, EntityId) -> bool,
+    _activation: Subscription,
+    _release: Subscription,
+}
+
+struct Windows {
+    entries: HashMap<WindowId, Registration>,
+    _keys: Subscription,
+    _close: Subscription,
+}
+
+impl Global for Windows {}
+
+impl Windows {
+    // A host may retain a root entity after replacing the contents of its window.
+    fn owns(window: &Window, cx: &App) -> bool {
+        let id = window.window_handle().window_id();
+        cx.global::<Self>()
+            .entries
+            .get(&id)
+            .is_some_and(|entry| (entry.is_current)(window, entry.owner))
+    }
+
+    fn ensure(cx: &mut App) {
+        if cx.has_global::<Self>() {
+            return;
+        }
+
+        let keys = keyboard::observe_initial_traversal(Self::owns, cx);
+        let close = cx.on_window_closed(|cx, id| {
+            cx.global_mut::<Self>().entries.remove(&id);
+        });
+        cx.set_global(Self {
+            entries: HashMap::new(),
+            _keys: keys,
+            _close: close,
+        });
+    }
+}
+
+pub(super) fn attach<V: Render + 'static>(window: &mut Window, cx: &mut Context<V>) {
+    Windows::ensure(cx);
+    let id = window.window_handle().window_id();
+    let owner = cx.entity_id();
+
+    treen_theme::sync_motion(cx);
+    let activation = cx.observe_window_activation(window, |_, window, cx| {
+        if window.is_window_active() && Windows::owns(window, cx) {
+            treen_theme::sync_motion(cx);
+        }
+    });
+    // Replacing the entry drops this subscription before the old owner can
+    // unregister a newer one.
+    let release = cx.on_release(move |_, cx| {
+        cx.global_mut::<Windows>().entries.remove(&id);
+    });
+    cx.global_mut::<Windows>().entries.insert(
+        id,
+        Registration {
+            owner,
+            is_current: |window, owner| {
+                window
+                    .root::<V>()
+                    .flatten()
+                    .is_some_and(|root| root.entity_id() == owner)
+            },
+            _activation: activation,
+            _release: release,
+        },
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Windows, attach};
+    use gpui::{Context, IntoElement, Render, TestAppContext, Window, div};
+
+    struct Page;
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    #[test]
+    fn activation_and_traversal_only_apply_to_the_registered_root() {
+        let mut app = TestAppContext::single();
+        let register = |window: &mut Window, cx: &mut Context<Page>| {
+            attach(window, cx);
+            Page
+        };
+        app.update(|cx| cx.set_reduce_motion(true));
+        let (retained, cx) = app.add_window_view(register);
+        cx.deactivate_window();
+        cx.update(|w, cx| {
+            assert!(Windows::owns(w, cx));
+            w.replace_root(cx, |_, _| Page);
+            assert!(!Windows::owns(w, cx));
+            w.activate_window();
+        });
+        cx.run_until_parked();
+        cx.update(|w, cx| {
+            assert!(w.is_window_active());
+            assert!(cx.reduce_motion());
+            w.replace_root(cx, register);
+        });
+        drop(retained);
+        cx.run_until_parked();
+        cx.update(|w, cx| {
+            assert!(Windows::owns(w, cx));
+            assert_eq!(cx.global::<Windows>().entries.len(), 1);
+            assert!(cx.reduce_motion());
+        });
+    }
+}

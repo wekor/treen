@@ -1,0 +1,49 @@
+[package]
+name = "treen-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "bench-treen"
+required-features = ["window"]
+path = "src/main.rs"
+bench = false
+
+[features]
+window = ["dep:harness", "dep:gpui_platform"]
+
+[dependencies]
+harness = { workspace = true, optional = true }
+gpui.workspace = true
+gpui_platform = { optional = true, version = "=0.3.0", default-features = false, features = ["font-kit", "runtime_shaders", "wayland"] }
+treen-ui = { path = "../../crates/ui" }
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+treen-base = { path = "../../crates/base" }
+treen-theme = { path = "../../crates/theme" }
+
+[[bench]]
+name = "accordion"
+harness = false
+
+[[bench]]
+name = "card"
+harness = false
+
+[[bench]]
+name = "controls"
+harness = false
+
+[[bench]]
+name = "interaction"
+harness = false
+
+[[bench]]
+name = "sidebar"
+harness = false
+
+[[bench]]
+name = "virtual_list"
+harness = false

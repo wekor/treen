@@ -1,0 +1,52 @@
+[workspace]
+# 0.0.1 is already on crates.io, so release it on GitHub only. Remove this after 0.0.1.
+git_only = true
+# Release only when the release pull request is merged, not on every push to main.
+release_always = false
+# All crates share one version, one tag, one changelog and one GitHub release, owned by `treen`.
+changelog_update = false
+git_release_enable = false
+git_tag_enable = false
+# Every crate looks up its last release by the shared tag.
+git_tag_name = "v{{ version }}"
+# In 0.0.x versions every release may break the API.
+semver_check = false
+pr_labels = ["release"]
+
+[[package]]
+name = "treen"
+changelog_update = true
+changelog_path = "CHANGELOG.md"
+changelog_include = ["treen-assets", "treen-base", "treen-theme", "treen-ui"]
+git_release_enable = true
+git_release_name = "Treen v{{ version }}"
+git_tag_enable = true
+version_group = "treen"
+
+[[package]]
+name = "treen-assets"
+version_group = "treen"
+
+[[package]]
+name = "treen-base"
+version_group = "treen"
+
+[[package]]
+name = "treen-theme"
+version_group = "treen"
+
+[[package]]
+name = "treen-ui"
+version_group = "treen"
+
+[changelog]
+# Leave out commits that do not affect people who use Treen.
+protect_breaking_commits = true
+commit_parsers = [
+  { message = "^feat", group = "Added" },
+  { message = "^fix", group = "Fixed" },
+  { message = "^perf", group = "Performance" },
+  { message = "^docs", group = "Documentation" },
+  { message = "^(build|chore|ci|refactor|style|test)", skip = true },
+  { message = ".*", group = "Changed" },
+]

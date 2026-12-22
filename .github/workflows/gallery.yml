@@ -1,0 +1,134 @@
+name: Build Gallery
+run-name: Gallery • ${{ inputs.tag || github.ref_name }}
+
+on:
+  # The release workflow passes the tag it just created.
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  # To rebuild an existing release, dispatch this workflow on its tag.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: 1.100.1
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  macos:
+    name: macOS universal
+    # GitHub sometimes has no Apple silicon Mac to give. Re-running the job switches to an Intel one.
+    runs-on: ${{ github.run_attempt > 1 && 'macos-15-intel' || 'macos-15' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Build for Apple silicon and Intel
+        run: |
+          git rev-parse HEAD
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update \
+            --target aarch64-apple-darwin,x86_64-apple-darwin
+          package=$(cargo pkgid --locked -p treen-gallery)
+          test "$TAG" = "v${package##*@}"
+          cargo build --locked --release -p treen-gallery --bin treen-gallery \
+            --target aarch64-apple-darwin --target x86_64-apple-darwin
+
+      - name: Bundle and ad hoc sign the application
+        run: |
+          app="$RUNNER_TEMP/Treen Gallery.app"
+          resources="$app/Contents/Resources"
+          mac=examples/gallery/macos
+          mkdir -p "$app/Contents/MacOS" "$resources/Licenses"
+          lipo -create target/{aarch64,x86_64}-apple-darwin/release/treen-gallery \
+            -output "$app/Contents/MacOS/treen-gallery"
+          cp "$mac/Info.plist" "$app/Contents/"
+          plutil -insert CFBundleShortVersionString -string "${TAG#v}" "$app/Contents/Info.plist"
+          plutil -insert CFBundleVersion -string "${TAG#v}" "$app/Contents/Info.plist"
+          cp "$mac/Treen.icns" "$resources/"
+          for file in LICENSE-APACHE LICENSE-MIT crates/assets/icons/LICENSE-LUCIDE; do
+            cp "$file" "$resources/Licenses/${file##*/}.txt"
+          done
+          python3 -I "$mac/notices.py" > "$resources/Licenses/THIRD-PARTY-NOTICES.txt"
+          codesign --force --sign - --timestamp=none "$app"
+          ditto -c -k --norsrc --keepParent "$app" "$RUNNER_TEMP/Treen-Gallery-$TAG-macOS-universal.zip"
+
+      - name: Verify the archived application
+        run: |
+          zip="$RUNNER_TEMP/Treen-Gallery-$TAG-macOS-universal.zip"
+          ditto -x -k "$zip" "$RUNNER_TEMP/check"
+          app="$RUNNER_TEMP/check/Treen Gallery.app"
+          exe="$app/Contents/MacOS/treen-gallery"
+          test -x "$exe"
+          lipo "$exe" -verify_arch arm64 x86_64
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --verify --strict --all-architectures --verbose "$app"
+          shasum -a 256 "$zip"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/Treen-Gallery-${{ env.TAG }}-macOS-universal.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Build the desktop application
+        shell: pwsh
+        run: |
+          git rev-parse HEAD
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $package = cargo pkgid --locked -p treen-gallery
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($env:TAG -ne "v$($package.Split('@')[-1])") {
+            throw "Run this workflow on the matching Gallery version tag"
+          }
+          # Keep the Rust main entry point without opening a console window.
+          cargo rustc --locked --release -p treen-gallery --bin treen-gallery --target x86_64-pc-windows-msvc -- -C link-arg=/SUBSYSTEM:WINDOWS -C link-arg=/ENTRY:mainCRTStartup
+
+      - name: Check that the packaged Gallery opens a window
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'treen-gallery.exe'
+          Copy-Item target/x86_64-pc-windows-msvc/release/treen-gallery.exe $exe
+          $app = Start-Process -FilePath $exe -WorkingDirectory $env:RUNNER_TEMP -ArgumentList Button -PassThru
+          try {
+            for ($attempt = 0; $attempt -lt 60; $attempt++) {
+              Start-Sleep -Milliseconds 500
+              $app.Refresh()
+              if ($app.HasExited) { throw "Gallery exited with code $($app.ExitCode)" }
+              if ($app.MainWindowHandle -ne 0 -and $app.Responding) { break }
+            }
+            Start-Sleep -Seconds 2
+            $app.Refresh()
+            if ($app.HasExited -or $app.MainWindowHandle -eq 0 -or !$app.Responding) {
+              throw "Gallery did not open a responsive window"
+            }
+            Write-Host "Opened $($app.MainWindowTitle)"
+          } finally {
+            if (!$app.HasExited) { $app.Kill() }
+          }
+          Get-FileHash $exe -Algorithm SHA256 | Format-List
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Treen-Gallery-${{ env.TAG }}-Windows-x64
+          path: ${{ runner.temp }}/treen-gallery.exe
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,38 @@
+[package]
+name = "treen-gallery"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+treen = { workspace = true, features = ["embed"] }
+
+[dev-dependencies]
+treen = { workspace = true, features = ["test-support"] }
+serde_json.workspace = true
+
+[[example]]
+name = "date_picker"
+path = "src/pages/date_picker/example.rs"
+
+[[example]]
+name = "form"
+path = "src/pages/form/example.rs"
+
+[[example]]
+name = "reading"
+path = "src/pages/resizable/example.rs"
+
+[[example]]
+name = "select"
+path = "src/pages/select/example.rs"
+
+[[example]]
+name = "table"
+path = "src/pages/table/example.rs"
+
+[[example]]
+name = "transition"
+path = "src/pages/switch/example.rs"
