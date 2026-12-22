@@ -6,3 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.0.1](https://github.com/wekor/treen/releases/tag/v0.0.1) - 2026-12-22
+
+The first release of Treen: desktop UI components for Rust, built on GPUI.
+
+### Added
+
+- Forms: buttons, inputs, selects, date pickers, sliders and switches
+- Overlays: dialogs, sheets, menus, popovers, tooltips and notifications
+- Data and layout: tables, trees, virtual lists, tabs, sidebars and resizable panels
+- Light and dark themes, plus built-in icons
+- Gallery app for macOS and Windows
+
+### Known issues
+
+- Menus and other popups can flash slightly gray as they fade in
