@@ -1,6 +1,4 @@
 [workspace]
-# 0.0.1 is already on crates.io, so release it on GitHub only. Remove this after 0.0.1.
-git_only = true
 # Release only when the release pull request is merged, not on every push to main.
 release_always = false
 # All crates share one version, one tag, one changelog and one GitHub release, owned by `treen`.
