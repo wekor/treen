@@ -1,6 +1,6 @@
 use gpui::{AnyElement, App, SharedString};
 
-/// How [`Select`](super::Select) reads and displays a custom item.
+/// How a select reads a custom item.
 ///
 /// Use [`SelectItem::new`] for a text value and label. Implement this trait when the
 /// value has a different type or the menu and the closed field need different layouts.
@@ -8,8 +8,7 @@ use gpui::{AnyElement, App, SharedString};
 ///
 /// ```
 /// use gpui::SharedString;
-/// # use treen_ui as treen;
-/// use treen::SelectableItem;
+/// use treen_base::select::SelectableItem;
 ///
 /// #[derive(Clone)]
 /// struct Project {
@@ -35,7 +34,7 @@ pub trait SelectableItem: Clone + 'static {
     /// Text used for search and screen readers, including for custom rows.
     fn label(&self) -> SharedString;
 
-    /// Stable identity used to preserve the selection when the list changes.
+    /// Stable identity, unique within the list, used to preserve selection across refreshes.
     fn value(&self) -> &Self::Value;
 
     /// Override the menu row. Returning `None` displays the label.
@@ -70,7 +69,7 @@ impl SelectableItem for &'static str {
     }
 }
 
-/// A text option for [`Select`](super::Select). Use a unique value even when two labels match.
+/// A text option. Use a unique value even when two labels match.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SelectItem {
     /// The value returned to the page.

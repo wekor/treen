@@ -221,7 +221,9 @@ fn running(cx: &App) -> impl IntoElement {
 
 用 `Typography::heading("report", 2, "报表")` 创建有名称的文档标题。`h1` 到 `h4` 仅设置样式，适合已有可访问名称的面板。Accordion 的 `heading_level` 默认是 3。头像传 `accessible_image(id, label)` 后作为图片读出，旁边已有姓名时可保持装饰性。
 
-普通 Field 文本标签按下时聚焦其作用域中首个已登记且可用的控件。输入框、选择器、单选框、复选框和开关支持该关联。自定义标签保留自身交互。Switch 的 `label` 可点击，显式 `accessibility_label` 优先。Popover、Progress 和 ProgressCircle 可通过 `accessibility_label` 指明面板和任务名称。列表循环里的 DescriptionList 用 `id` 区分同一调用位置的多个实例。
+按下 Field 的普通文本标签时，焦点移到字段内首个已登记且可用的控件。输入框、选择器、单选框、复选框、开关和滑块都支持这项关联。单选组聚焦当前的 Tab 停靠项，区间滑块聚焦下限滑块。按下标签不会改变控件的值。自定义标签保留自身交互。
+
+Switch 的 `label` 可点击，显式 `accessibility_label` 优先。Popover、Progress 和 ProgressCircle 可通过 `accessibility_label` 指明面板和任务名称。列表循环里的 DescriptionList 用 `id` 区分同一调用位置的多个实例。
 
 ### 表单和只读输入
 
@@ -308,6 +310,8 @@ DropdownMenu、Select、Popover 和 DatePicker 使用本帧的触发器边界定
 会前插、删除或重排的标签页使用稳定的 `Tab::new().id(project_id).label(name)`，同一标签栏内每个 ID 唯一。不要用翻译后的名称或当前位置作键。焦点跟随原标签，当前标签消失或禁用后，焦点优先回到可用的选中项，再选第一项可用的标签。静态标签仍可省略 ID。宿主可提供 `selected_id` 或按当前顺序提供 `selected_index`，激活时收到当前索引。见[标签页示例](../examples/gallery/src/pages/tabs.rs)。
 
 ### 自定义选项和异步刷新
+
+`Select` 关闭时，如果焦点还在选项列表或搜索框中，就把焦点交还给触发器。用户已移到其他控件时，焦点保持原位。禁用打开的选择器会收起列表，跳过焦点恢复。
 
 为选项实现 `SelectableItem`，用稳定且唯一的值标识它。单选用 `SelectState::with_selected_value(items, Some(&id), cx)`，多选用 `SelectState::with_selected_values(items, &ids, cx)`。初始化只选中能在列表中找到的值。只有已保存的选项时，可以先用这些选项初始化，再加载其余数据。见[异步回填](../examples/gallery/src/pages/select/example.rs)。
 

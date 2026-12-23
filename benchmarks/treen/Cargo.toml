@@ -41,7 +41,15 @@ name = "interaction"
 harness = false
 
 [[bench]]
+name = "select"
+harness = false
+
+[[bench]]
 name = "sidebar"
+harness = false
+
+[[bench]]
+name = "table"
 harness = false
 
 [[bench]]

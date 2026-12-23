@@ -1,19 +1,72 @@
-//! Propagate a field label to a nested control during GPUI layout.
+//! Scope field labels, validation and focus to nested controls during GPUI layout.
 
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
 use gpui::*;
 
-use treen_base::ControlState;
+use crate::ControlState;
 
 /// Only control layout inherits this data. A nested field replaces the entire scope.
-#[derive(Clone, Default)]
-pub(crate) struct FieldInfo {
-    pub name: Option<SharedString>,
-    pub description: Option<SharedString>,
-    pub state: ControlState,
-    pub(super) target: Option<Rc<OnceCell<WeakFocusHandle>>>,
+#[derive(Default)]
+pub struct FieldInfo {
+    name: Option<SharedString>,
+    description: Option<SharedString>,
+    state: ControlState,
+    target: Option<Rc<OnceCell<WeakFocusHandle>>>,
+}
+
+impl FieldInfo {
+    /// Describe the controls in a field. Supply localized text from the view.
+    pub fn new(name: Option<SharedString>, description: Option<SharedString>, state: ControlState) -> Self {
+        Self {
+            name,
+            description,
+            state,
+            target: None,
+        }
+    }
+
+    /// Attach an optional plain label before wrapping the field's controls.
+    /// Custom interactive labels should handle their own clicks.
+    pub fn bind_label(&mut self, label: Div) -> Div {
+        let target = self.target.get_or_insert_with(Default::default).clone();
+        label.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            if let Some(focus) = target.get().and_then(WeakFocusHandle::upgrade) {
+                window.prevent_default();
+                focus.focus(window, cx);
+                cx.stop_propagation();
+            }
+        })
+    }
+
+    /// Scope the field's name, description and validation to the nested controls.
+    /// The index distinguishes repeated labels in the same form.
+    pub fn group(self, index: usize, controls: Div) -> impl IntoElement {
+        let inner = if let Some(name) = self.name.clone() {
+            let state = self.state;
+            let mut group = controls
+                .id((name.clone(), index))
+                .role(Role::Group)
+                .aria_label(name)
+                .a11y_synthetic_children(move |tree| state.apply(tree.parent_node()));
+            if let Some(text) = self.description.clone() {
+                group = group.aria_description(text);
+            }
+            group.into_any_element()
+        } else {
+            controls.into_any_element()
+        };
+        FieldControl { info: self, inner }
+    }
+}
+
+/// Give a nested popup editor its own label and focus scope.
+pub fn outside_field(element: impl IntoElement) -> impl IntoElement {
+    FieldControl {
+        info: FieldInfo::default(),
+        inner: element.into_any_element(),
+    }
 }
 
 thread_local! {
@@ -21,7 +74,7 @@ thread_local! {
 }
 
 /// A plain field label focuses the first enabled control in its own layout scope.
-pub(crate) fn register_focus(focus: &FocusHandle) {
+pub fn register_focus(focus: &FocusHandle) {
     FIELD.with_borrow(|field| {
         if let Some(target) = &field.target {
             target.get_or_init(|| focus.downgrade());
@@ -29,11 +82,13 @@ pub(crate) fn register_focus(focus: &FocusHandle) {
     });
 }
 
-pub(crate) fn control_name() -> Option<SharedString> {
+/// Inherited accessible name, used when a control has no explicit label.
+pub fn control_name() -> Option<SharedString> {
     FIELD.with_borrow(|field| field.name.clone())
 }
 
-pub(crate) fn control_state(invalid: bool, disabled: bool, read_only: bool) -> ControlState {
+/// Combine local control flags with the enclosing field's validation state.
+pub fn control_state(invalid: bool, disabled: bool, read_only: bool) -> ControlState {
     FIELD.with_borrow(|field| ControlState {
         invalid: field.state.invalid || invalid,
         required: field.state.required,
@@ -42,15 +97,16 @@ pub(crate) fn control_state(invalid: bool, disabled: bool, read_only: bool) -> C
     })
 }
 
-pub(crate) fn describe<E: StatefulInteractiveElement>(element: E) -> E {
+/// Attach the enclosing field's help and validation text.
+pub fn describe<E: StatefulInteractiveElement>(element: E) -> E {
     match FIELD.with_borrow(|field| field.description.clone()) {
         Some(text) => element.aria_description(text),
         None => element,
     }
 }
 
-/// The editor applies these flags together with its numeric attributes.
-pub(crate) fn feedback<E: StatefulInteractiveElement>(element: E, state: ControlState) -> E {
+/// Attach the description and control flags to the same accessible node.
+pub fn feedback<E: StatefulInteractiveElement>(element: E, state: ControlState) -> E {
     let element = describe(element);
     if state == ControlState::default() {
         element
@@ -73,9 +129,9 @@ impl Drop for FieldScope {
     }
 }
 
-pub(super) struct FieldControl {
-    pub(super) info: FieldInfo,
-    pub(super) inner: AnyElement,
+struct FieldControl {
+    info: FieldInfo,
+    inner: AnyElement,
 }
 
 impl Element for FieldControl {

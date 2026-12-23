@@ -33,6 +33,22 @@ mod tests {
     use treen::gpui::{ClipboardItem, Modifiers, TestAppContext, VisualTestContext, WindowOptions, point, px};
 
     #[test]
+    fn the_public_select_and_field_accept_the_same_state_as_base() {
+        use treen::{MissingSelection, Select, SelectItem, SelectState, base, field, prelude::*};
+
+        let app = TestAppContext::single();
+        app.update(|cx| {
+            let state: Entity<base::select::SelectState> = cx.new(|cx| {
+                SelectState::with_values(vec![SelectItem::new("a", "Alpha")], &["a"], cx)
+                    .missing_selection(MissingSelection::Retain)
+                    .searchable(true)
+            });
+            let _ = field().label("Team").child(Select::new(&state));
+            assert_eq!(state.read(cx).selected_values(), ["a"]);
+        });
+    }
+
+    #[test]
     fn a_locale_change_refreshes_cached_views_in_both_windows() {
         use std::sync::Arc;
         use treen::gpui::*;

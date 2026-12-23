@@ -24,6 +24,12 @@
 
 UI 组件从 `crates/ui/src/<name>/mod.rs` 进入。小组件只需一个文件，独立的渲染、样式或状态逻辑可放在同目录下。辅助模块可直接使用 `name.rs`，拆分后改用 `name/mod.rs`，避免两种入口并列。
 
+Base 从 [lib.rs](../crates/base/src/lib.rs) 注册按键并导出公共接口。独立控件直接放在 `crates/base/src/` 下。职责单一时保留同名单文件，例如 [field.rs](../crates/base/src/field.rs)。拆分后使用同名目录，由 `mod.rs` 定义状态和公开接口。
+
+模块内按职责拆分文件。数据模型放在 `model.rs`，独立的键盘和指针逻辑分别放在 `keys.rs` 和 `pointer.rs`。多种输入方式共同控制焦点和弹层时，可以像 [Select](../crates/base/src/select/interaction.rs) 一样把相关逻辑放在 `interaction.rs`。
+
+多个控件共用的逻辑留在对应的共享模块里。例如 [overlay](../crates/base/src/overlay/) 处理弹层的锚点与翻转。[navigation/tree.rs](../crates/base/src/navigation/tree.rs) 管理侧边栏导航分支，[tree/model.rs](../crates/base/src/tree/model.rs) 管理树控件的节点与可见行。
+
 以 Button 为例，修改按钮的外观和行为时按下表定位。
 
 | 修改内容 | 文件 |
@@ -45,8 +51,15 @@ UI 组件从 `crates/ui/src/<name>/mod.rs` 进入。小组件只需一个文件�
 | 方向键与焦点 | [按键转为 Step](../crates/base/src/interaction/keys.rs)、[模态焦点范围](../crates/base/src/overlay/modal.rs) | [窗口键盘遍历](../crates/ui/src/surface/keyboard.rs)、[手风琴](../crates/ui/src/accordion/mod.rs) |
 | 虚拟导航与滚动 | [导航焦点](../crates/base/src/navigation/virtual_navigation.rs)、[可见行](../crates/base/src/scroll/virtual_list.rs)、[滚动位置](../crates/base/src/scroll/target.rs) | [侧边栏](../crates/ui/src/sidebar/mod.rs)、[表格分页](../crates/ui/src/table/data_table/page.rs) |
 | 输入与日期 | [文本编辑](../crates/base/src/input/)、[日期选择规则](../crates/base/src/calendar/model.rs) | [编辑器](../crates/ui/src/text_editor.rs)、[日历](../crates/ui/src/calendar/mod.rs)、[日期框](../crates/ui/src/date_picker/mod.rs) |
-| 指针与触摸拖动 | [拖动生命周期](../crates/base/src/interaction/drag.rs)、[面板尺寸](../crates/base/src/resize/panels.rs)、[滑块刻度](../crates/base/src/slider.rs) | [分栏](../crates/ui/src/resizable/mod.rs)、[滑块](../crates/ui/src/slider/mod.rs) |
+| 表单字段 | [标签焦点、嵌套作用域和无障碍属性](../crates/base/src/field.rs) | [字段布局、提示和错误文案](../crates/ui/src/field/mod.rs) |
+| 选项列表 | [选择与过滤](../crates/base/src/select/model.rs)、[触发器、焦点、关闭和键盘导航](../crates/base/src/select/interaction.rs)、[选项交互](../crates/base/src/select/options.rs) | [触发器外观、菜单尺寸和自定义内容](../crates/ui/src/select/view.rs) |
+| 数据表格 | [表格语义](../crates/base/src/table/mod.rs)、[活动行、焦点和过期事件检查](../crates/base/src/table/navigation.rs) | [数据和回调](../crates/ui/src/table/data_table/mod.rs)、[列布局与滚动](../crates/ui/src/table/data_table/view.rs) |
+| 指针与触摸拖动 | [拖动生命周期](../crates/base/src/interaction/drag.rs)、[面板尺寸](../crates/base/src/resize/panels.rs)、[滑块刻度](../crates/base/src/slider/scale.rs)和[输入](../crates/base/src/slider/mod.rs) | [分栏](../crates/ui/src/resizable/mod.rs)、[滑块](../crates/ui/src/slider/mod.rs) |
 | 窗口与弹层 | [窗口初始化](../crates/ui/src/surface/mod.rs)、[订阅清理](../crates/ui/src/surface/registration.rs)、[弹层顺序与焦点恢复](../crates/ui/src/overlay/) | [对话框](../crates/ui/src/dialog/)、[抽屉](../crates/ui/src/sheet/)、[通知](../crates/ui/src/notification/) |
+
+`Select` 和 `DatePicker` 共用 [combo_box](../crates/base/src/overlay/combo_box.rs) 触发器。刷新选项时，[SelectState](../crates/base/src/select/model.rs) 先核对已选项在原位置的值。如果位置改变或有保留的缺失项，就按新列表的顺序重新匹配。每次刷新都会更新筛选结果并使旧的点击事件失效。
+
+表格仅在注册行操作后创建 `RowNavigation`。刷新时先比较原位置的行键，位置发生变化才查找整张表。视图在表格聚焦后处理待滚动的行。
 
 ## 动画
 
@@ -71,7 +84,7 @@ UI 组件从 `crates/ui/src/<name>/mod.rs` 进入。小组件只需一个文件�
 
 ## 测试与基准
 
-单元测试通过 `#[cfg(test)]` 加载。局部规则直接写在实现文件的 `mod tests { … }` 里。多组场景放在所属模块的 `tests.rs`。多个文件共用同一个测试视图时，用 [interaction/tests/mod.rs](../crates/base/src/interaction/tests/mod.rs) 这样的入口组织。跨包复用的无头测试操作放在 [test_support.rs](../crates/base/src/test_support.rs)。
+单元测试通过 `#[cfg(test)]` 加载。局部规则直接写在实现文件的 `mod tests { … }` 里。多组场景放在所属模块的 `tests.rs`。拆分测试文件时，将入口移到 `tests/mod.rs`，把共用视图放在入口，按行为组织同级文件。见[滚动测试](../crates/base/src/scroll/tests/mod.rs)。跨包复用的无头测试操作放在 [test_support.rs](../crates/base/src/test_support.rs)。
 
 | 目的 | 位置 |
 | --- | --- |
