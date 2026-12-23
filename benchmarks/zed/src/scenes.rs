@@ -19,6 +19,7 @@ pub fn supports(name: &str) -> bool {
             | "link_active"
             | "list"
             | "menu"
+            | "submenu"
             | "minimal"
             | "popover"
             | "progress"
@@ -38,7 +39,7 @@ pub fn supports(name: &str) -> bool {
 
 pub fn build(name: &'static str, window: &mut Window, cx: &mut Context<Host>) -> Box<dyn Scene> {
     match name {
-        "menu" | "select" | "popover" => return crate::popups::new(name, window, cx),
+        "menu" | "submenu" | "select" | "popover" => return crate::popups::new(name, window, cx),
         "image" => return shared::images(|src| img(src).size(px(32.))),
         "avatar_image" => return shared::images(adapters::avatar),
         "typography" => return shared::labels(adapters::label),

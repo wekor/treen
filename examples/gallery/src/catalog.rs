@@ -50,9 +50,11 @@ catalog! {
     Card, "Card", PanelsTopLeft, card;
     Checkbox, "Checkbox", SquareCheck, checkbox;
     Collapsible, "Collapsible", ChevronDown, collapsible;
+    ContextMenu, "Context Menu", MousePointerClick, context_menu;
     DatePicker, "Date Picker", Calendar, date_picker;
     DescriptionList, "Description List", List, description_list;
     Dialog, "Dialog", AppWindow, dialog;
+    DropdownMenu, "Dropdown Menu", Menu, dropdown_menu;
     Empty, "Empty", Inbox, empty;
     Form, "Form", ListChecks, form;
     Icon, "Icon", Shapes, icon;
@@ -60,7 +62,6 @@ catalog! {
     Input, "Input", TextCursorInput, input;
     Kbd, "Kbd", Keyboard, kbd;
     Link, "Link", Link, link;
-    Menu, "Menu", Menu, menu;
     Notification, "Notification", Bell, notification;
     NumberInput, "Number Input", ListOrdered, number_input;
     Pagination, "Pagination", BetweenHorizontalStart, pagination;
@@ -88,6 +89,17 @@ catalog! {
 }
 
 impl Component {
+    pub fn from_title(title: &str) -> Option<Self> {
+        // Keep the original command-line shortcut for the dropdown examples.
+        if title.eq_ignore_ascii_case("menu") {
+            return Some(Self::DropdownMenu);
+        }
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|item| item.title().eq_ignore_ascii_case(title))
+    }
+
     pub fn matches(self, query: &str) -> bool {
         let query = query.trim();
         query.is_empty()
@@ -102,7 +114,7 @@ mod tests {
 
     #[test]
     fn entries_are_unique_and_ordered() {
-        assert_eq!(Component::ALL.len(), 46);
+        assert_eq!(Component::ALL.len(), 47);
         for pair in Component::ALL.windows(2) {
             assert!(pair[0].title().to_lowercase() < pair[1].title().to_lowercase());
         }
@@ -135,6 +147,11 @@ mod tests {
     fn find_components_in_both_languages() {
         assert!(Component::Button.matches("  BuTT  "));
         assert!(Component::Image.matches("图片"));
+        assert!(Component::ContextMenu.matches("右键"));
+        assert!(Component::DropdownMenu.matches("下拉"));
+        assert_eq!(Component::from_title("Menu"), Some(Component::DropdownMenu));
+        assert_eq!(Component::from_title("dropdown menu"), Some(Component::DropdownMenu));
+        assert_eq!(Component::from_title("Context Menu"), Some(Component::ContextMenu));
         assert!(Component::AlertDialog.matches("dialog"));
         assert!(Component::Badge.matches("  BaDGe  "));
         assert!(Component::Badge.matches(&rust_i18n::t!("names.badge", locale = "zh-CN")));

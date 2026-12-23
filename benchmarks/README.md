@@ -33,13 +33,15 @@ Use Python 3.9 or later and a graphical desktop. The [runner](run.py) uses only 
 ```sh
 python3 -I benchmarks/run.py --list
 python3 -I benchmarks/run.py sidebar
-python3 -I benchmarks/run.py --zed badge button
+python3 -I benchmarks/run.py --zed menu submenu
 python3 -I benchmarks/run.py --treen-only calendar --reps 1
 ```
 
 The default comparison runs Treen and GPUI Kit 1.0.0. Add `--zed` to include Zed where supported, or use `--treen-only` to run Treen alone. Each app runs in a separate process with the same [GPUI 0.3.0 timing code](harness/src/lib.rs) and [workloads](harness/src/spec.rs).
 
-[Treen](treen/src/scenes/mod.rs) has 49 window scenes. [GPUI Kit](kit/src/scenes/mod.rs) supports 48 of them and [Zed](zed/src/scenes.rs) supports 26. The runner skips missing implementations and marks them `unavailable` in the report.
+[Treen](treen/src/scenes/mod.rs) has 50 window scenes. [GPUI Kit](kit/src/scenes/mod.rs) supports 49 of them and [Zed](zed/src/scenes.rs) supports 27. The runner skips missing implementations and marks them `unavailable` in the report.
+
+The `menu` scene traverses a 200-command dropdown. The `submenu` scene cycles through three panels of 12 items each using one arrow key per frame. A custom row checks that the deepest panel and the original root both render during each cycle.
 
 ### Set up Zed
 

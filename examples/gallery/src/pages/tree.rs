@@ -2,8 +2,8 @@
 
 use std::cell::OnceCell;
 
+use treen::ContextMenuItem;
 use treen::gpui::*;
-use treen::menu::PopupMenuItem;
 use treen::theme::ActiveTheme as _;
 use treen::tree::{self, ListItem, TreeItem, TreeState};
 use treen::{Checkbox, Icon, IconName, Sizable as _};
@@ -62,7 +62,7 @@ TreeItem::new("video", "视频").disabled(true)"#
     }),
     variant("examples.context_menu", render, |_| {
         r#"use treen::tree::{self, ListItem, TreeItem, TreeState};
-use treen::menu::PopupMenuItem;
+use treen::ContextMenuItem;
 
 let files = TreeItem::new("files", "文件");
 let tree = cx.new(|cx| TreeState::new(cx).items(vec![files]));
@@ -71,7 +71,7 @@ tree::tree(&tree, |i, entry, _, _, _| {
 })
     .toggle_on_click(false)
     .context_menu(|_, _, menu, _, _| {
-        menu.item(PopupMenuItem::new("详情").icon(IconName::Info))
+        menu.item(ContextMenuItem::new("详情").icon(IconName::Info))
     })"#
     }),
     variant("examples.many_devices", render, |_| {
@@ -201,7 +201,7 @@ impl Trees {
             widget = widget.toggle_on_click(false).context_menu(|_, entry, menu, _, _| {
                 let label = entry.item().label.clone();
                 menu.item(
-                    PopupMenuItem::new(tr("details"))
+                    ContextMenuItem::new(tr("details"))
                         .icon(IconName::Info)
                         .on_click(move |_, w, cx| {
                             treen::push_notification(w, treen::Notification::info(label.clone()), cx)

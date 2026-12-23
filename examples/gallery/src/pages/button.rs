@@ -1,10 +1,10 @@
 //! Button styles, sizes and interaction states.
 
 use treen::gpui::*;
-use treen::menu::{DropdownMenu as _, PopupMenuItem};
 use treen::rust_i18n;
 use treen::theme::ActiveTheme as _;
 use treen::{Badge, Button, ButtonColors, ButtonVariant, ButtonVariants as _, IconName, LinkColor, Sizable as _};
+use treen::{DropdownMenu as _, DropdownMenuItem};
 
 use super::{Preview, Variant, inline, note, variant};
 use crate::{Gallery, tr};
@@ -182,18 +182,18 @@ div().flex().items_center().gap_2()
                 .label(tr("more"))
                 .dropdown_caret(true)
                 .dropdown_menu(|menu, _, _| {
-                    menu.item(PopupMenuItem::new(tr("edit")).on_click(|_, w, cx| note(tr("edit"), w, cx)))
-                        .item(PopupMenuItem::new(tr("copy")).on_click(|_, w, cx| note(tr("copy"), w, cx)))
+                    menu.item(DropdownMenuItem::new(tr("edit")).on_click(|_, w, cx| note(tr("edit"), w, cx)))
+                        .item(DropdownMenuItem::new(tr("copy")).on_click(|_, w, cx| note(tr("copy"), w, cx)))
                 })
                 .into_any_element()
         },
         |_| {
-            r#"use treen::{Button, menu::{DropdownMenu as _, PopupMenuItem}};
+            r#"use treen::{Button, DropdownMenu as _, DropdownMenuItem};
 
 Button::new("more").outline().label("更多").dropdown_caret(true)
     .dropdown_menu(|menu, _, _| {
-        menu.item(PopupMenuItem::new("编辑"))
-            .item(PopupMenuItem::new("复制"))
+        menu.item(DropdownMenuItem::new("编辑"))
+            .item(DropdownMenuItem::new("复制"))
     })"#
         },
     ),

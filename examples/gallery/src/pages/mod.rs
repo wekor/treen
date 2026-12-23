@@ -30,9 +30,11 @@ pub(super) mod calendar;
 pub(super) mod card;
 pub(super) mod checkbox;
 pub(super) mod collapsible;
+pub(super) mod context_menu;
 pub mod date_picker;
 pub(super) mod description_list;
 pub(super) mod dialog;
+pub(super) mod dropdown_menu;
 pub(super) mod empty;
 pub mod form;
 pub(super) mod icon;
@@ -40,7 +42,6 @@ pub(super) mod image;
 pub(super) mod input;
 pub(super) mod kbd;
 pub(super) mod link;
-pub(super) mod menu;
 pub(super) mod notification;
 pub(super) mod number_input;
 pub(super) mod pagination;
@@ -68,6 +69,7 @@ pub(super) mod virtual_list;
 
 mod dates;
 mod lists;
+mod menu;
 
 use std::{cell::OnceCell, rc::Rc};
 use treen::theme::ActiveTheme as _;

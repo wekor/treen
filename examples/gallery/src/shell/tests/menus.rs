@@ -4,9 +4,9 @@ use super::*;
 fn a_right_click_opens_a_context_menu_and_escape_discards_it() {
     let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
     app.update_window(handle, |_, w, cx| {
-        view.update(cx, |gallery, cx| gallery.open(Some(Component::Menu), w, cx));
+        view.update(cx, |gallery, cx| gallery.open(Some(Component::ContextMenu), w, cx));
         redraw(w, cx);
-        click_with(MouseButton::Right, preview(&view, 3, w, cx), w, cx);
+        click_with(MouseButton::Right, preview(&view, 0, w, cx), w, cx);
         redraw(w, cx);
         assert!(treen::menu::context_menus(w, cx).is_some());
         press("escape", w, cx);
@@ -23,7 +23,7 @@ fn a_right_click_opens_a_context_menu_and_escape_discards_it() {
 fn dropdown_restores_its_button_after_confirmation_and_escape() {
     let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
     app.update_window(handle, |_, w, cx| {
-        view.update(cx, |gallery, cx| gallery.open(Some(Component::Menu), w, cx));
+        view.update(cx, |gallery, cx| gallery.open(Some(Component::DropdownMenu), w, cx));
         redraw(w, cx);
         click(preview(&view, 2, w, cx), w, cx);
         redraw(w, cx);
@@ -41,6 +41,43 @@ fn dropdown_restores_its_button_after_confirmation_and_escape() {
         assert!(button.is_focused(w));
     })
     .unwrap();
+}
+
+#[test]
+fn both_menu_examples_close_one_submenu_at_a_time_and_return_focus() {
+    for (page, index, key) in [
+        (Component::DropdownMenu, 3, "down"),
+        (Component::ContextMenu, 1, "shift-f10"),
+    ] {
+        let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
+        app.update_window(handle, |_, w, cx| {
+            view.update(cx, |gallery, cx| gallery.open(Some(page), w, cx));
+            redraw(w, cx);
+            click(preview(&view, index, w, cx), w, cx);
+            redraw(w, cx);
+            if page == Component::DropdownMenu {
+                press("escape", w, cx);
+            }
+        })
+        .unwrap();
+        app.update_window(handle, |_, w, cx| {
+            redraw(w, cx);
+            let trigger = w.focused(cx).expect("focused menu trigger");
+            press(key, w, cx);
+            let menu = w.focused(cx).expect("open menu");
+            assert_ne!(menu, trigger);
+            for key in ["end", "right", "end", "right", "escape", "escape"] {
+                press(key, w, cx);
+                assert!(menu.is_focused(w));
+            }
+            assert!(treen::notification_list(w, cx).is_none());
+            press("right", w, cx);
+            press("enter", w, cx);
+            assert!(trigger.is_focused(w));
+            assert!(treen::notification_list(w, cx).is_some());
+        })
+        .unwrap();
+    }
 }
 
 #[test]

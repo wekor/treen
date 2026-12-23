@@ -5,12 +5,12 @@ use std::collections::HashMap;
 use gpui::{App, Entity, Global, Window, WindowId};
 
 use super::ModalStack;
-use crate::{menu::ContextMenu, notification::NotificationList};
+use crate::{menu::OpenContextMenu, notification::NotificationList};
 
 #[derive(Default)]
 pub(crate) struct WindowLayers {
     pub(super) modals: ModalStack,
-    pub(crate) menu: Option<ContextMenu>,
+    pub(crate) menu: Option<OpenContextMenu>,
     pub(crate) toasts: Option<Entity<NotificationList>>,
 }
 

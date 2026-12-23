@@ -45,6 +45,7 @@ pub const SHEET_ROWS: usize = 50;
 pub const POPOVERS: usize = 100;
 pub const MENU_ITEMS: usize = 200;
 pub const MENU_SEPARATOR_EVERY: usize = 10;
+pub const SUBMENU_ITEMS: usize = 12;
 pub const TOOLTIPS: usize = 200;
 /// Frames the pointer rests on one tooltip button before moving to the next: 0.75 s at 120 Hz,
 /// 1.5 s at 60 Hz, past both libraries' 500 ms show delay.
@@ -191,6 +192,11 @@ pub const SCENES: &[Spec] = &[
         "menu",
         "overlays",
         "one dropdown menu button; menu of MENU_ITEMS items \"Command {i}\", a separator after every MENU_SEPARATOR_EVERY, opened at setup; each frame press \"down\"; no redraw",
+    ),
+    spec(
+        "submenu",
+        "overlays",
+        "three menu levels of SUBMENU_ITEMS rows each, second row opens the next level, last row custom; one key per frame to enter both submenus and return",
     ),
     spec(
         "tooltip",

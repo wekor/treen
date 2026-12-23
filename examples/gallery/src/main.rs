@@ -22,12 +22,7 @@ fn tr(key: &str) -> SharedString {
 }
 
 fn main() {
-    let initial = std::env::args().nth(1).and_then(|name| {
-        Component::ALL
-            .iter()
-            .copied()
-            .find(|item| item.title().eq_ignore_ascii_case(&name))
-    });
+    let initial = std::env::args().nth(1).and_then(|name| Component::from_title(&name));
     let app = treen::application().with_assets(assets::source());
     app.run(move |cx| {
         shell::gallery_theme(treen::theme::ThemeAppearance::Light).install(cx);
