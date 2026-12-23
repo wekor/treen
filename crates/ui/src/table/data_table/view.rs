@@ -199,7 +199,11 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
                 let revision = self.revision;
                 row.cursor_pointer()
                     .when(ix == nav.active && nav.focus.is_focused(window), |row| {
-                        row.aria_active_descendant().shadow(crate::focus_ring(cx))
+                        row.aria_active_descendant()
+                            .when(window.last_input_was_keyboard(), |row| {
+                                // Keep the bottom border from painting over the inset ring.
+                                row.border_color(transparent_black()).shadow(crate::focus_ring(cx))
+                            })
                     })
                     .on_click(move |_, window, cx| click(ix, revision, window, cx))
             }

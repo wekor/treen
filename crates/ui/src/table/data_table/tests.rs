@@ -1,45 +1,58 @@
 use super::layout::ColumnLayout;
-use super::{new, on_row_click, set_rows};
-use gpui::{AppContext, TestAppContext, px};
+use super::{DataTable, ViewportMode, new, on_row_click, set_rows};
+use gpui::{AppContext, Context, Entity, IntoElement, Render, TestAppContext, Window, px};
+
+struct ClickableTable {
+    table: Entity<DataTable<usize>>,
+    activations: Vec<usize>,
+}
+
+impl ClickableTable {
+    fn new(mode: ViewportMode, last: usize, cx: &mut Context<Self>) -> Self {
+        use super::{Column, set_row_id, set_viewport};
+        use gpui::{InteractiveElement as _, Styled as _, div};
+
+        let column = Column::new("Value", px(140.), move |&i: &usize, _| {
+            let name = if i == last {
+                "last"
+            } else if i == 0 {
+                "first"
+            } else {
+                "other"
+            };
+            div()
+                .debug_selector(move || name.into())
+                .size(px(16.))
+                .into_any_element()
+        });
+        let table = new(vec![column], ("Empty", None), cx);
+        set_viewport(&table, mode, cx);
+        set_row_id(&table, |&id| id.into(), cx);
+        set_rows(&table, (0..=last).collect(), cx);
+        on_row_click(&table, cx, |host, &item, _, _| host.activations.push(item));
+        Self {
+            table,
+            activations: Vec::new(),
+        }
+    }
+}
+
+impl Render for ClickableTable {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use gpui::{ParentElement as _, Styled as _, div};
+        div().w(px(320.)).h(px(180.)).child(self.table.clone())
+    }
+}
 
 #[test]
 fn a_clickable_table_has_one_row_stop_and_activates_the_visible_keyboard_target() {
-    use super::{Column, DataTable, ViewportMode, set_loading, set_row_id, set_viewport};
+    use super::set_loading;
     use crate::tests::{press, themed_app};
-    use gpui::{
-        Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Window, div,
-    };
 
-    struct Host(Entity<DataTable<usize>>, Vec<usize>);
-    impl Render for Host {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().w(px(320.)).h(px(180.)).child(self.0.clone())
-        }
-    }
     for mode in [ViewportMode::Embedded, ViewportMode::Fit, ViewportMode::Paged] {
         let mut app = themed_app();
         let last = if mode == ViewportMode::Embedded { 1 } else { 9999 };
-        let (host, cx) = app.add_window_view(|_, cx| {
-            let col = Column::new("Value", px(140.), move |&i: &usize, _| {
-                let name = if i == last {
-                    "last"
-                } else if i == 0 {
-                    "first"
-                } else {
-                    "other"
-                };
-                div()
-                    .debug_selector(move || name.into())
-                    .size(px(16.))
-                    .into_any_element()
-            });
-            let table = new(vec![col], ("Empty", None), cx);
-            set_viewport(&table, mode, cx);
-            set_row_id(&table, |&id| id.into(), cx);
-            set_rows(&table, (0..=last).collect(), cx);
-            on_row_click(&table, cx, |host: &mut Host, &item, _, _| host.1.push(item));
-            Host(table, Vec::new())
-        });
+        let (host, cx) = app.add_window_view(|_, cx| ClickableTable::new(mode, last, cx));
         cx.update(|w, cx| {
             w.draw(cx).clear(cx);
             w.focus_next(cx);
@@ -49,27 +62,84 @@ fn a_clickable_table_has_one_row_stop_and_activates_the_visible_keyboard_target(
             press(cx, key);
             cx.update(|w, cx| w.draw(cx).clear(cx));
         }
-        cx.update(|_, cx| assert_eq!(host.read(cx).1, [1, last]));
+        cx.update(|_, cx| assert_eq!(host.read(cx).activations, [1, last]));
         assert!(cx.debug_bounds("last").is_some(), "{mode:?}");
         for key in ["home", "up", "enter"] {
             press(cx, key);
         }
         cx.update(|window, cx| {
-            assert_eq!(host.read(cx).1, [1, last, 0]);
-            let table = host.read(cx).0.clone();
+            assert_eq!(host.read(cx).activations, [1, last, 0]);
+            let table = host.read(cx).table.clone();
             set_rows(&table, (0..=last).rev().collect(), cx);
             window.draw(cx).clear(cx);
         });
         assert!(cx.debug_bounds("first").is_some(), "reordered row in {mode:?}");
         press(cx, "enter");
         cx.update(|window, cx| {
-            assert_eq!(host.read(cx).1, [1, last, 0, 0]);
-            let table = host.read(cx).0.clone();
+            assert_eq!(host.read(cx).activations, [1, last, 0, 0]);
+            let table = host.read(cx).table.clone();
             set_loading(&table, true, cx);
             window.draw(cx).clear(cx);
         });
         press(cx, "space");
-        cx.update(|_, cx| assert_eq!(host.read(cx).1, [1, last, 0, 0]));
+        cx.update(|_, cx| assert_eq!(host.read(cx).activations, [1, last, 0, 0]));
+    }
+}
+
+#[test]
+fn only_keyboard_focus_replaces_the_active_row_divider_with_a_ring() {
+    use crate::ActiveTheme as _;
+    use crate::tests::{press, themed_app};
+    use gpui::{Modifiers, Styled as _, VisualTestContext, transparent_black};
+
+    for mode in [ViewportMode::Embedded, ViewportMode::Fit, ViewportMode::Paged] {
+        let mut app = themed_app();
+        let (host, cx) = app.add_window_view(|_, cx| ClickableTable::new(mode, 1, cx));
+        cx.simulate_accessibility_activation();
+        let table = cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            host.read(cx).table.clone()
+        });
+        let check = |cx: &mut VisualTestContext, active: usize, show_ring: bool| {
+            cx.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                let tree: serde_json::Value = serde_json::from_str(&window.debug_a11y_tree_json().unwrap()).unwrap();
+                let focus = tree["gpui_focus"].as_str().expect("the table should retain focus");
+                let row = tree["active_descendant_focus"]
+                    .as_str()
+                    .expect("the table should report its active row");
+                assert_eq!(tree["nodes"][focus]["aria"]["role"], "Table", "{mode:?}");
+                assert_eq!(tree["nodes"][row]["aria"]["role"], "Row", "{mode:?}");
+                // The header occupies row zero in the accessibility tree.
+                assert_eq!(tree["nodes"][row]["aria"]["row_index"], active + 1, "{mode:?}");
+
+                table.update(cx, |table, cx| {
+                    let columns = table.columns(cx.theme());
+                    for ix in 0..table.len() {
+                        let mut row = table.body_row(ix, &columns, window, cx);
+                        let style = row.style();
+                        let ring = show_ring && ix == active;
+                        let shadow = ring.then(|| crate::focus_ring(cx));
+                        let border = if ring { transparent_black() } else { cx.theme().border };
+                        assert_eq!(style.box_shadow, shadow, "{mode:?} row {ix}");
+                        assert_eq!(style.border_color, Some(border), "{mode:?} row {ix}");
+                    }
+                });
+            });
+        };
+        let click = |cx: &mut VisualTestContext, row| {
+            let at = cx.debug_bounds(row).unwrap().center();
+            cx.simulate_click(at, Modifiers::default());
+        };
+        click(cx, "last");
+        check(cx, 1, false);
+        press(cx, "enter");
+        check(cx, 1, true);
+        press(cx, "up");
+        check(cx, 0, true);
+        click(cx, "first");
+        check(cx, 0, false);
+        cx.update(|_, cx| assert_eq!(host.read(cx).activations, [1, 1, 0], "{mode:?}"));
     }
 }
 

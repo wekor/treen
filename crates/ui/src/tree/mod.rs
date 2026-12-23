@@ -107,7 +107,7 @@ impl RenderOnce for Tree {
         let count = tree.len();
         let selected = tree.selected_index();
         let active = selected.or_else(|| tree.active_index());
-        let focused = tree.focus_handle(cx).is_focused(window);
+        let focus_visible = crate::focus_visible(&tree.focus_handle(cx), window);
         let source = context_menu_source(state.entity_id(), window, cx);
         let mut root = base::root(&state, window, cx)
             .relative()
@@ -143,7 +143,7 @@ impl RenderOnce for Tree {
                     .relative()
                     .when(is_active && !is_selected, |row| {
                         row.aria_active_descendant()
-                            .when(focused, |row| row.shadow(crate::focus_ring(cx)))
+                            .when(focus_visible, |row| row.shadow(crate::focus_ring(cx)))
                     })
                     .child(item);
                 if let Some(menu) = &self.menu
