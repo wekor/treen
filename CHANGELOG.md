@@ -12,10 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - add submenus to dropdown and context menus ([#6](https://github.com/wekor/treen/pull/6))
+- clicking a Field label now focuses sliders and radio groups ([#5](https://github.com/wekor/treen/pull/5))
+- `treen-base` exposes the `select` and `field` modules ([#5](https://github.com/wekor/treen/pull/5))
 
 ### Fixed
 
 - show row focus rings only for keyboard focus ([#4](https://github.com/wekor/treen/pull/4))
+- Select no longer takes focus back to its trigger on close when focus has already moved elsewhere ([#5](https://github.com/wekor/treen/pull/5))
 
 ### Performance
 
