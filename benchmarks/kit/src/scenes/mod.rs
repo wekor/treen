@@ -83,7 +83,9 @@ pub fn build(name: &str, window: &mut Window, cx: &mut Context<Host>) -> Box<dyn
         "tabs" => tabs::new(window, cx),
         "pagination" => pagination::new(window, cx),
         "breadcrumb" => breadcrumb::new(window, cx),
-        "stepper" => stepper::new(window, cx),
+        "stepper" | "stepper_vertical" | "stepper_click" | "stepper_vertical_click" | "stepper_detail" => {
+            stepper::new(name)
+        }
         "avatar" => avatar::new(window, cx),
         "badge" => badge::new(window, cx),
         "icon" => icon::new(window, cx),

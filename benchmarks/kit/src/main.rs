@@ -4,7 +4,7 @@ mod scenes;
 use gpui::*;
 
 fn main() {
-    let args = harness::args(|name| name != "card");
+    let args = harness::args(|name| !matches!(name, "card" | "stepper_detail"));
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
