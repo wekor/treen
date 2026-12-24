@@ -1,73 +1,43 @@
 //! One dropdown for single and multiple selection, with optional search in either mode.
 //! Treen Base owns the combo box, popup navigation and optional search editor.
 
-mod item;
-mod state;
 mod view;
 
-pub use item::{SelectItem, SelectableItem};
-
 use crate::style::COMPACT_MENU_HEIGHT;
-use crate::{InputState, Sizable, Size};
+use crate::{Sizable, Size};
 use gpui::*;
-use treen_base::VirtualList;
-
-/// A user action in the menu. Updating the selection from code does not emit an event.
-pub enum SelectEvent<V> {
-    /// A single selection has been confirmed and the menu has closed.
-    Confirm(V),
-    /// The selected values in menu order after a multiple selection changes.
-    Change(Vec<V>),
-}
-
-/// What to do when [SelectState::set_items] no longer contains a selected value.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum MissingSelection {
-    /// Remove missing values silently. This is the default.
-    #[default]
-    Clear,
-    /// Keep the last known label, custom content and value until replaced or cleared.
-    /// Missing options are not selectable in the menu.
-    Retain,
-    /// Append the missing selections to the refreshed menu so users can deselect them.
-    /// A deselected item disappears on the next refresh unless the source returns it.
-    KeepInMenu,
-}
-
-/// Persistent items, selection and menu state for one [`Select`].
-///
-/// Create once per field. Use [`Self::with_value`] for single selection or
-/// [`Self::with_values`] for multiple selection. Both accept [`SelectItem`]s.
-/// For custom items, use [`Self::with_selected_value`] or [`Self::with_selected_values`].
-/// Add [`Self::searchable`] in either mode to filter menu rows by label.
-pub struct SelectState<T: SelectableItem = SelectItem> {
-    items: Vec<T>,
-    missing_selection: MissingSelection,
-    retained: Vec<T>,
-    /// Sorted, unique indices into `items`. Filtering must preserve hidden selections.
-    selected_indices: Vec<usize>,
-    multiple: bool,
-    searchable: bool,
-    open: bool,
-    /// Original item index targeted by the pointer or keyboard before confirmation.
-    highlighted_index: Option<usize>,
-    typeahead: treen_base::Typeahead,
-    search_input: Option<(Entity<InputState>, Subscription)>,
-    // Built on the first nonempty search, discarded when the owner replaces the rows.
-    search_labels: Option<Vec<String>>,
-    /// Maps each filtered row back to its original item index, in ascending order.
-    filtered_indices: Vec<usize>,
-    focus: FocusHandle,
-    menu_focus: FocusHandle,
-    list: VirtualList,
-    /// Reject events from options drawn before a filter or data change.
-    revision: u64,
-}
+pub use treen_base::select::{MissingSelection, SelectEvent, SelectItem, SelectState, SelectableItem};
 
 /// A dropdown backed by a persistent [`SelectState`].
 ///
 /// Configure selection and search on the state when creating the field. Configure
 /// appearance on `Select` when rendering it. The trigger uses the theme background.
+///
+/// ```no_run
+/// use gpui::{App, AppContext, Context, Entity, IntoElement, px};
+/// # use treen_ui as treen;
+/// use treen::{Select, SelectItem, SelectState};
+///
+/// struct Page { select: Entity<SelectState> }
+///
+/// impl Page {
+///     fn new(cx: &mut Context<Self>) -> Self {
+///         let options = vec![SelectItem::new("a", "Alpha"), SelectItem::new("b", "Beta")];
+///         let select = cx.new(|cx| SelectState::with_value(options, Some("a"), cx));
+///         Self { select }
+///     }
+///
+///     fn field(&self) -> impl IntoElement {
+///         Select::new(&self.select)
+///             .accessibility_label("Team")
+///             .menu_max_height(px(280.))
+///     }
+///
+///     fn value<'a>(&self, cx: &'a App) -> Option<&'a str> {
+///         self.select.read(cx).selected_value().map(|value| value.as_ref())
+///     }
+/// }
+/// ```
 #[derive(IntoElement)]
 #[must_use]
 pub struct Select<T: SelectableItem> {

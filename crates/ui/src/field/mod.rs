@@ -1,9 +1,7 @@
 //! A labeled control, its help text and validation feedback.
 
-use treen_theme::StatusColor;
 pub(crate) mod choice;
 mod frame;
-mod label;
 
 use std::rc::Rc;
 
@@ -13,8 +11,9 @@ use gpui::*;
 use crate::ActiveTheme as _;
 pub use frame::picker_trigger;
 pub(crate) use frame::{apply_state, field_frame, picker_with_state};
-use label::{FieldControl, FieldInfo};
-pub(crate) use label::{control_name, control_state, describe, feedback, register_focus};
+use treen_base::field::FieldInfo;
+pub(crate) use treen_base::field::{control_name, control_state, describe, feedback, outside_field, register_focus};
+use treen_theme::StatusColor;
 
 type Draw = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 
@@ -37,14 +36,6 @@ impl Words {
             Words::Text(t) => t.into_any_element(),
             Words::Drawn(f) => f(window, cx),
         }
-    }
-}
-
-/// Popup editors belong to the popup, not the surrounding form field.
-pub(crate) fn outside_field(element: impl IntoElement) -> impl IntoElement {
-    FieldControl {
-        info: FieldInfo::default(),
-        inner: element.into_any_element(),
     }
 }
 
@@ -190,20 +181,11 @@ impl RenderOnce for Field {
             invalid: wrong,
             ..Default::default()
         };
-        let target = (self.labelled && matches!(self.label, Some(Words::Text(_))))
-            .then(|| Rc::new(std::cell::OnceCell::<WeakFocusHandle>::new()));
+        let mut info = FieldInfo::new(name, description_text, status);
         let label = match (self.labelled, self.label) {
             (true, Some(words)) => Some(
                 div()
-                    .when_some(target.clone(), |d, target| {
-                        d.on_mouse_down(MouseButton::Left, move |_, w, cx| {
-                            if let Some(focus) = target.get().and_then(WeakFocusHandle::upgrade) {
-                                w.prevent_default();
-                                focus.focus(w, cx);
-                                cx.stop_propagation();
-                            }
-                        })
-                    })
+                    .when(matches!(words, Words::Text(_)), |d| info.bind_label(d))
                     .when(wrong, |d| d.text_color(destructive))
                     .flex()
                     .items_center()
@@ -248,97 +230,10 @@ impl RenderOnce for Field {
             .col_span(self.col_span)
             .map(crate::overrides(&self.style))
             .children(label.map(|l| l.mb(space.sm)))
-            .child(FieldControl {
-                info: FieldInfo {
-                    name: name.clone(),
-                    description: description_text.clone(),
-                    state: status,
-                    target,
-                },
-                inner: div().w_full().min_w_0().map(|d| match name {
-                    Some(label) => d
-                        .id((label.clone(), self.index))
-                        .role(Role::Group)
-                        .aria_label(label)
-                        .when_some(description_text, |group, text| group.aria_description(text))
-                        .a11y_synthetic_children(move |tree| status.apply(tree.parent_node()))
-                        .children(self.children)
-                        .into_any_element(),
-                    None => d.children(self.children).into_any_element(),
-                }),
-            })
+            .child(info.group(self.index, div().w_full().min_w_0().children(self.children)))
             .children(under)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::field;
-    use crate::tests::themed_app;
-    use gpui::{Context, InteractiveElement, IntoElement, ParentElement, Render, Styled, Window, div};
-
-    #[test]
-    fn plain_field_labels_focus_their_own_enabled_editor_after_redraw() {
-        use crate::{Input, InputState};
-        use gpui::{AppContext as _, Entity, Focusable as _, Modifiers, point, px};
-        struct Pair([Entity<InputState>; 2], bool);
-        impl Render for Pair {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                div()
-                    .w(px(240.))
-                    .flex()
-                    .flex_col()
-                    .children(["First", "Second"].into_iter().enumerate().map(|(i, name)| {
-                        div().h(px(100.)).child(
-                            field()
-                                .label(name)
-                                .child(Input::new(&self.0[i]).disabled(i == 1 && self.1)),
-                        )
-                    }))
-            }
-        }
-        let mut app = themed_app();
-        let (view, cx) =
-            app.add_window_view(|w, cx| Pair(std::array::from_fn(|_| cx.new(|cx| InputState::new(w, cx))), false));
-        for (index, disabled) in [(0, false), (1, false), (1, true)] {
-            cx.update(|w, cx| {
-                w.blur(cx);
-                view.update(cx, |pair, cx| {
-                    pair.1 = disabled;
-                    cx.notify();
-                });
-                w.draw(cx).clear(cx);
-            });
-            cx.simulate_click(point(px(8.), px(index as f32 * 100. + 5.)), Modifiers::default());
-            cx.update(|w, cx| {
-                for (i, state) in view.read(cx).0.iter().enumerate() {
-                    assert_eq!(state.read(cx).focus_handle(cx).is_focused(w), i == index && !disabled);
-                }
-            });
-        }
-    }
-
-    #[test]
-    fn field_labels_use_the_compact_line_height() {
-        struct Name;
-        impl Render for Name {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                field()
-                    .text_base()
-                    .label_fn(|_, _| div().debug_selector(|| "label".into()).child("Name"))
-            }
-        }
-        let mut app = themed_app();
-        app.update(|cx| {
-            let mut config = treen_theme::ThemeConfig::default();
-            config.tokens.typography.leading_snug = 1.5;
-            config.resolve().unwrap().install(cx);
-        });
-        let (_, cx) = app.add_window_view(|_, _| Name);
-        let rem = cx.update(|w, cx| {
-            w.draw(cx).clear(cx);
-            w.rem_size()
-        });
-        assert_eq!(cx.debug_bounds("label").unwrap().size.height, rem * 1.5);
-    }
-}
+mod tests;

@@ -185,6 +185,39 @@ fn a_focused_cell_button_keeps_its_activation_keys() {
 }
 
 #[test]
+fn a_row_shares_one_animation_key_across_its_columns_and_skips_placeholders() {
+    use super::{Column, set_loading, set_row_animation_key};
+    use crate::ActiveTheme as _;
+    use gpui::div;
+    use std::{cell::Cell, rc::Rc};
+
+    let mut app = crate::tests::themed_app();
+    app.add_empty_window().update(|window, cx| {
+        let column = || Column::new("Value", 100., |_: &u64, _| div().into_any_element());
+        let table = new(vec![column(), column(), column()], ("Empty", None), cx);
+        let calls = Rc::new(Cell::new(0));
+        let count = calls.clone();
+        set_row_animation_key(
+            &table,
+            move |&id| {
+                count.set(count.get() + 1);
+                Some(id)
+            },
+            cx,
+        );
+        set_rows(&table, vec![42], cx);
+        for loading in [false, true] {
+            set_loading(&table, loading, cx);
+            table.update(cx, |table, cx| {
+                let columns = table.columns(cx.theme());
+                let _ = table.body_row(0, &columns, window, cx);
+            });
+            assert_eq!(calls.get(), 1);
+        }
+    });
+}
+
+#[test]
 fn refreshing_the_same_rows_only_checks_the_active_key() {
     use std::{cell::Cell, rc::Rc};
     let app = TestAppContext::single();
@@ -204,33 +237,48 @@ fn refreshing_the_same_rows_only_checks_the_active_key() {
         set_rows(&table, (0..10_000).collect(), cx);
         assert_eq!(calls.get(), 0);
         let _view = cx.new(|cx| on_row_click(&table, cx, |_, _, _, _| {}));
-        table.update(cx, |table, _| table.navigation.as_mut().unwrap().active = 9999);
         set_rows(&table, (0..10_000).collect(), cx);
-        let navigation = table.read(cx).navigation.as_ref().unwrap();
         assert_eq!(calls.get(), 2);
-        assert_eq!(navigation.active, 9999);
-        assert!(!navigation.reveal);
     });
 }
 
 #[test]
 fn a_previous_frame_cannot_activate_a_replacement_row() {
-    let mut app = TestAppContext::single();
-    app.add_empty_window().update(|window, cx| {
-        let table = new(vec![], ("Empty", None), cx);
-        let view = cx.new(|cx| {
-            on_row_click(&table, cx, |chosen, value, _, _| *chosen = Some(*value));
-            None::<usize>
-        });
-        set_rows(&table, vec![1], cx);
-        let click = table.read(cx).navigation.as_ref().unwrap().click.clone();
-        let before = table.read(cx).revision;
-        set_rows(&table, vec![2], cx);
-        click(0, before, window, cx);
-        assert_eq!(*view.read(cx), None);
-        click(0, table.read(cx).revision, window, cx);
-        assert_eq!(*view.read(cx), Some(2));
+    use crate::tests::themed_app;
+    use gpui::{InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent};
+    let mut app = themed_app();
+    let (host, cx) = app.add_window_view(|_, cx| ClickableTable::new(ViewportMode::Embedded, 1, cx));
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    let position = cx.debug_bounds("first").unwrap().center();
+    cx.update(|w, cx| {
+        let table = host.read(cx).table.clone();
+        let button = MouseButton::Left;
+        w.dispatch_event(
+            MouseDownEvent {
+                button,
+                position,
+                click_count: 1,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        set_rows(&table, vec![2, 3], cx);
+        w.dispatch_event(
+            MouseUpEvent {
+                button,
+                position,
+                click_count: 1,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        assert!(host.read(cx).activations.is_empty());
+        w.draw(cx).clear(cx);
     });
+    cx.simulate_click(position, Modifiers::default());
+    cx.update(|_, cx| assert_eq!(host.read(cx).activations, [2]));
 }
 
 #[test]

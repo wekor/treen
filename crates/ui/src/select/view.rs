@@ -3,24 +3,25 @@
 use super::{Select, SelectState, SelectableItem};
 use crate::field::{control_name, picker_with_state};
 use crate::style::{BORDER_WIDTH, inline_gap, menu_shadow};
-use crate::{ActiveTheme as _, Icon, IconName, InputState, Sizable, Size, inline_search, tr};
+use crate::{ActiveTheme as _, Icon, IconName, Sizable, Size, inline_search, tr};
 use crate::{layout::measure_bounds, overlay::popup};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use treen_base::select::{self, OptionRow};
 
 const MIN_MENU_WIDTH: Pixels = px(144.);
 
-impl<T: SelectableItem> SelectState<T> {
+impl<T: SelectableItem> Select<T> {
     /// Fall back to the full text label if any item lacks custom content.
-    fn selected_content(&self, cx: &App) -> Option<AnyElement> {
-        let n = self.selected_indices.len() + self.retained.len();
-        if n == 0 {
-            return None;
-        }
-        let rendered_values = self
+    fn selected_content(state: &SelectState<T>, cx: &App) -> Option<AnyElement> {
+        let rendered_values = state
             .selected_items()
             .map(|item| item.render_value(cx))
             .collect::<Option<Vec<_>>>()?;
+        let n = rendered_values.len();
+        if n == 0 {
+            return None;
+        }
         let row = div().flex().items_center().min_w_0().overflow_hidden().children(
             rendered_values.into_iter().enumerate().map(|(k, e)| {
                 div()
@@ -36,8 +37,8 @@ impl<T: SelectableItem> SelectState<T> {
     }
 
     /// Screen readers need text even when the trigger displays custom elements.
-    pub(super) fn selected_label(&self) -> Option<SharedString> {
-        let mut labels = self.selected_items().map(SelectableItem::label);
+    pub(super) fn selected_label(state: &SelectState<T>) -> Option<SharedString> {
+        let mut labels = state.selected_items().map(SelectableItem::label);
         let first = labels.next()?;
         let Some(second) = labels.next() else {
             return Some(first);
@@ -53,26 +54,22 @@ impl<T: SelectableItem> SelectState<T> {
 
 impl<T: SelectableItem> RenderOnce for Select<T> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = self.state.clone();
+        let state = self.state;
+        SelectState::prepare(
+            &state,
+            self.disabled,
+            || self.search_placeholder.unwrap_or_else(|| tr("common.search").into()),
+            window,
+            cx,
+        );
         let s = state.read(cx);
-        if s.searchable && s.search_input.is_none() {
-            let search_hint = self
-                .search_placeholder
-                .clone()
-                .unwrap_or_else(|| tr("common.search").into());
-            state.update(cx, |s, cx| s.ensure_search(search_hint, window, cx));
-        }
-        if self.disabled && state.read(cx).open {
-            state.update(cx, |s, cx| s.close_menu(window, cx));
-        }
-        let s = state.read(cx);
-        let open = s.open;
-        let focused = !self.disabled && (open || s.focus.is_focused(window));
-        let selected_label = s.selected_label();
-        let selected_content = s.selected_content(cx);
+        let open = s.is_open();
+        let focus = s.focus_handle(cx);
+        let focused = !self.disabled && (open || focus.is_focused(window));
+        let selected_label = Self::selected_label(s);
+        let selected_content = Self::selected_content(s, cx);
         let muted = cx.theme().muted_foreground;
         let id = state.entity_id();
-        let focus = s.focus.clone();
         if !self.disabled {
             crate::field::register_focus(&focus);
         }
@@ -114,43 +111,32 @@ impl<T: SelectableItem> RenderOnce for Select<T> {
                     .opacity(0.5),
             );
 
-        let mut root = treen_base::combo_box(
-            ("select", id),
-            &focus,
-            open,
-            self.disabled,
-            move |action, window, cx| state.update(cx, |s, cx| s.command(action, window, cx)),
-        )
-        .map(|root| crate::field::feedback(root, options))
-        .when_some(self.label.or_else(control_name).or(self.placeholder), |d, name| {
-            d.aria_label(name)
-        })
-        .when_some(selected_label, |d, value| d.aria_value(value))
-        .relative()
-        .w_full()
-        .rounded(self.size.control_radius(cx.theme()))
-        .bg(cx.theme().background);
+        let mut root = select::trigger(&state, self.disabled, crate::surface::traverse, cx)
+            .map(|root| crate::field::feedback(root, options))
+            .when_some(self.label.or_else(control_name).or(self.placeholder), |d, name| {
+                d.aria_label(name)
+            })
+            .when_some(selected_label, |d, value| d.aria_value(value))
+            .relative()
+            .w_full()
+            .rounded(self.size.control_radius(cx.theme()))
+            .bg(cx.theme().background);
         root.style().refine(&self.style);
         root.child(treen_base::control_root(trigger, self.disabled))
     }
 }
 
 impl<T: SelectableItem> Select<T> {
-    fn option(state: &Entity<SelectState<T>>, s: &SelectState<T>, ix: usize, cx: &App) -> AnyElement {
+    fn option(row: OptionRow<'_, T>, cx: &App) -> AnyElement {
         let theme = cx.theme();
-        let revision = s.revision;
-        let item = &s.items[ix];
-        let label = item.label();
-        let selected = s.selected_indices.binary_search(&ix).is_ok();
-        let highlighted = s.highlighted_index == Some(ix);
-        let (move_state, click_state) = (state.clone(), state.clone());
-        div()
-            .id(("select-item", ix))
-            .role(Role::ListBoxOption)
-            .w_full()
-            .aria_label(label.clone())
-            .aria_selected(selected)
-            .when(highlighted, |d| d.aria_active_descendant())
+        let OptionRow {
+            root,
+            item,
+            label,
+            selected,
+            highlighted,
+        } = row;
+        root.w_full()
             .relative()
             .flex()
             .items_center()
@@ -161,20 +147,6 @@ impl<T: SelectableItem> Select<T> {
             .text_size(Size::Small.control_text_size(theme))
             .cursor_pointer()
             .when(highlighted, |d| d.bg(theme.accent).text_color(theme.accent_foreground))
-            .on_mouse_move(move |_, _, cx| {
-                move_state.update(cx, |s, cx| {
-                    if s.open && s.revision == revision && s.highlighted_index != Some(ix) {
-                        s.typeahead.clear();
-                        s.highlighted_index = Some(ix);
-                        cx.notify();
-                    }
-                })
-            })
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .on_click(move |_, window, cx| {
-                cx.stop_propagation();
-                click_state.update(cx, |s, cx| s.pick(ix, revision, window, cx));
-            })
             .child(match item.render_item(cx) {
                 Some(row) => div().flex_1().min_w_0().child(row),
                 None => div().flex_1().min_w_0().truncate().child(label),
@@ -205,7 +177,7 @@ impl<T: SelectableItem> Select<T> {
             .unwrap_or(trigger.size.width)
             .max(MIN_MENU_WIDTH)
             .min((room.width - theme.space().lg).max(px(1.)));
-        let search_height = if s.searchable {
+        let search_height = if s.search_input().is_some() {
             Size::Medium.control_height(theme) + theme.space().xs
         } else {
             px(0.)
@@ -216,29 +188,13 @@ impl<T: SelectableItem> Select<T> {
             - BORDER_WIDTH * 2.
             - search_height)
             .max(Size::Small.control_height(theme));
-        let id = state.entity_id();
-        let count = s.filtered_indices.len();
-        let empty = count == 0;
-        let list_state = state.clone();
-        let rows = s
-            .list
-            .render(("select-items", id), count, move |row, _, cx| {
-                let s = list_state.read(cx);
-                let Some(&ix) = s.filtered_indices.get(row) else {
-                    return div().into_any_element();
-                };
-                Self::option(&list_state, s, ix, cx)
-            })
+        let count = s.filtered_indices().len();
+        let rows = select::options(&state, cx, Self::option)
             .w_full()
             .h((Size::Small.control_height(theme) * count as f32)
                 .min(menu_max_height)
                 .min(available));
-        let search_input = s.search_input.as_ref().map(|(i, _)| i.clone());
-        div()
-            .id(("select-menu", id))
-            .role(Role::ListBox)
-            .occlude()
-            .track_focus(&s.menu_focus)
+        select::listbox(&state, cx)
             .w(width)
             .flex()
             .flex_col()
@@ -249,29 +205,15 @@ impl<T: SelectableItem> Select<T> {
             .border_color(theme.border)
             .rounded(theme.radius().md)
             .shadow(menu_shadow(cx).into())
-            .when(!s.searchable, |menu| {
-                let state = state.clone();
-                menu.on_key_down(move |event, window, cx| state.update(cx, |s, cx| s.type_to_select(event, window, cx)))
-            })
-            .when_some(search_input.clone(), |menu, input| {
-                picker_keys(menu, input, {
-                    let state = state.clone();
-                    move |action, window, cx| state.update(cx, |s, cx| s.command(action, window, cx))
-                })
-            })
-            .child(treen_base::dismiss_on_outside_press(None, {
-                let state = state.clone();
-                move |window, cx| state.update(cx, |s, cx| s.close_menu(window, cx))
-            }))
-            .children(search_input.map(|input| {
+            .children(s.search_input().map(|input| {
                 div()
                     .mb(theme.space().xs)
                     .border_b_1()
                     .border_color(theme.border)
-                    .child(crate::field::outside_field(inline_search(&input)))
+                    .child(crate::field::outside_field(inline_search(input)))
             }))
-            .when(!empty, |d| d.child(rows))
-            .when(empty, |d| {
+            .when(count != 0, |d| d.child(rows))
+            .when(count == 0, |d| {
                 d.child(
                     div()
                         .py(theme.space().md)
@@ -282,28 +224,4 @@ impl<T: SelectableItem> Select<T> {
                 )
             })
     }
-}
-
-/// Adapt only the text editor's navigation actions. Leave candidate selection and
-/// composition to the IME, and Home, End and spaces to the editor.
-fn picker_keys(
-    menu: Stateful<Div>,
-    input: Entity<InputState>,
-    handle: impl Fn(treen_base::PopupAction, &mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
-    use treen_base::input::Navigation;
-    use treen_base::{PopupAction, Step};
-    menu.capture_action(move |key: &Navigation, window, cx| {
-        if input.read(cx).is_composing() {
-            return;
-        }
-        let action = match key {
-            Navigation::Up => PopupAction::Move(Step::Previous),
-            Navigation::Down => PopupAction::Move(Step::Next),
-            Navigation::Enter { .. } => PopupAction::Confirm,
-            Navigation::Escape => PopupAction::Dismiss,
-        };
-        handle(action, window, cx);
-        cx.stop_propagation();
-    })
 }

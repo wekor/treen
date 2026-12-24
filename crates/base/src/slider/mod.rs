@@ -1,5 +1,11 @@
 //! Normalized, linear slider input shared by the pointer, keyboard and assistive technology.
 
+mod scale;
+#[cfg(test)]
+mod tests;
+
+pub use scale::SliderScale;
+
 use crate::interaction::{axis_drag, block_primary_press, stored_focus};
 use gpui::*;
 use std::{cell::Cell, ops::RangeInclusive, rc::Rc};
@@ -7,103 +13,15 @@ use std::{cell::Cell, ops::RangeInclusive, rc::Rc};
 /// Called with a proposed value, already snapped to the slider's scale.
 pub type OnSlide<T = f64> = Rc<dyn Fn(&T, &mut Window, &mut App)>;
 
-/// A finite scale with stops measured from the lower bound, including both endpoints.
-#[derive(Clone, Copy, Debug)]
-pub struct SliderScale {
-    min: f64,
-    max: f64,
-    step: f64,
-    value: f64,
-}
-
 impl SliderScale {
-    /// Invalid ranges collapse to their finite start or zero. Invalid steps default to one.
-    pub fn new(range: RangeInclusive<f64>, step: f64, value: f64) -> Self {
-        let (min, max) = range.into_inner();
-        let max = if (max - min).is_finite() { max.max(min) } else { min };
-        let (min, max) = if min.is_finite() { (min, max) } else { (0., 0.) };
-        let step = if step.is_finite() && step > 0. { step } else { 1. };
-        // Beyond this many ticks adjacent indices are indistinguishable in f64.
-        let step = step.max((max - min) * f64::EPSILON);
-        let mut scale = Self {
-            min,
-            max,
-            step,
-            value: min,
-        };
-        scale.value = scale.snap(value);
-        scale
-    }
-
-    /// Whether the range contains at least two possible values.
-    pub fn adjustable(self) -> bool {
-        self.min < self.max
-    }
-
-    /// Current value after clamping and rounding.
-    pub fn value(self) -> f64 {
-        self.value
-    }
-
-    /// Position from the minimum end of the track, between zero and one.
-    pub fn fraction(self) -> f32 {
-        if self.adjustable() {
-            ((self.value - self.min) / (self.max - self.min)) as f32
-        } else {
-            0.
-        }
-    }
-
-    // Compare in value units. Subtracting nearby bounds such as 1.1 and
-    // 1.0 can make a single step look like a full step plus a tiny remainder.
-    fn last_index(self) -> f64 {
-        let span = self.max - self.min;
-        let whole = (span / self.step).floor();
-        let tolerance = f64::EPSILON * span.max(self.min.abs()).max(self.max.abs());
-        if whole > 0. && span - whole * self.step <= tolerance {
-            whole
-        } else {
-            whole + 1.
-        }
-    }
-
-    fn tick(self, index: f64) -> f64 {
-        if index <= 0. {
-            self.min
-        } else if index >= self.last_index() {
-            self.max
-        } else {
-            self.min + index * self.step
-        }
-    }
-
-    fn snap(self, value: f64) -> f64 {
-        if value.is_nan() || value <= self.min {
-            return self.min;
-        }
-        if value >= self.max {
-            return self.max;
-        }
-        // Compare the last partial interval against the actual endpoint.
-        let index = ((value - self.min) / self.step).floor();
-        let lower = self.tick(index);
-        let upper = self.tick(index + 1.);
-        if value - lower < upper - value { lower } else { upper }
-    }
-
-    fn advance(self, steps: i32) -> f64 {
-        let index = if self.value == self.max {
-            self.last_index()
-        } else {
-            ((self.value - self.min) / self.step).round()
-        };
-        self.tick(index + f64::from(steps))
-    }
-
-    fn key(self, key: &str) -> Option<f64> {
+    fn key(self, key: &str, axis: Axis, reversed: bool) -> Option<f64> {
+        // Reverse only the arrows along the track. Page keys still change the numeric value.
+        let direction = |along| if reversed && axis == along { -1 } else { 1 };
         Some(match key {
-            "left" | "down" => self.advance(-1),
-            "right" | "up" => self.advance(1),
+            "left" => self.advance(-direction(Axis::Horizontal)),
+            "right" => self.advance(direction(Axis::Horizontal)),
+            "down" => self.advance(-direction(Axis::Vertical)),
+            "up" => self.advance(direction(Axis::Vertical)),
             "pageup" => self.advance(10),
             "pagedown" => self.advance(-10),
             "home" => self.min,
@@ -326,15 +244,7 @@ impl<const N: usize> SliderInput<N> {
                 if event.keystroke.modifiers.modified() || w.default_prevented() {
                     return;
                 }
-                let key = event.keystroke.key.as_str();
-                let key = match (reversed, axis, key) {
-                    (true, Axis::Horizontal, "left") => "right",
-                    (true, Axis::Horizontal, "right") => "left",
-                    (true, Axis::Vertical, "up") => "down",
-                    (true, Axis::Vertical, "down") => "up",
-                    _ => key,
-                };
-                if let Some(next) = scale.key(key) {
+                if let Some(next) = scale.key(event.keystroke.key.as_str(), axis, reversed) {
                     edit(next, w, cx);
                     w.prevent_default();
                     cx.stop_propagation();
@@ -376,6 +286,7 @@ impl<const N: usize> SliderInput<N> {
         let Some(focus) = focus else {
             return (root.on_mouse_down(MouseButton::Left, block_primary_press), thumbs);
         };
+        crate::field::register_focus(&focus[0]);
         let reversed = input.reversed;
         let geometry = move |bounds| Track::new(axis, bounds, radius, reversed);
         let pressed = input.clone();
@@ -405,62 +316,5 @@ impl<const N: usize> SliderInput<N> {
             move |w, cx| input.finish(w, cx),
         );
         (root, thumbs)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::SliderScale;
-
-    #[test]
-    fn fractional_stops_round_from_the_minimum_and_both_ends_are_reachable() {
-        for (start, end, step, count) in [
-            (0., 0.07, 0.01, 7),
-            (1., 1.1, 0.1, 1),
-            (2., 2.2, 0.01, 20),
-            (-1.87, -1.67, 0.2, 1),
-            (-0.5, 0.5, 0.1, 10),
-            (3., 15., 5., 3),
-            (0., 0.35, 0.1, 4),
-            (0., 0.3, 1., 1),
-        ] {
-            let mut s = SliderScale::new(start..=end, step, start);
-            let mut forward = vec![s.value()];
-            for _ in 0..count {
-                let next = s.advance(1);
-                assert!(next > s.value(), "{s:?}");
-                s = SliderScale::new(start..=end, step, next);
-                forward.push(s.value());
-            }
-            assert_eq!(s.value(), end);
-            assert_eq!(s.advance(1), end);
-            for expected in forward.into_iter().rev().skip(1) {
-                s = SliderScale::new(start..=end, step, s.advance(-1));
-                assert_eq!(s.value(), expected);
-            }
-            assert_eq!(s.advance(-1), start);
-        }
-        assert_eq!(SliderScale::new(3.0..=15., 5., 14.5).value(), 15.);
-        assert_eq!(SliderScale::new(3.0..=15., 5., 11.).value(), 13.);
-    }
-
-    #[test]
-    fn invalid_inputs_always_produce_finite_values_and_fractions() {
-        for (a, b) in [
-            (1., 1.),
-            (5., 2.),
-            (f64::NAN, 2.),
-            (1., f64::INFINITY),
-            (-f64::MAX, f64::MAX),
-            (0., 10.),
-        ] {
-            for input in [f64::NEG_INFINITY, f64::NAN, f64::INFINITY, 0., -1., 1e-320] {
-                let s = SliderScale::new(a..=b, input, input);
-                assert!(s.value().is_finite());
-                assert!((0.0..=1.).contains(&s.fraction()));
-                assert_eq!(s.adjustable(), a == 0.);
-                assert!(s.advance(1).is_finite());
-            }
-        }
     }
 }

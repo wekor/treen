@@ -14,40 +14,17 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::*;
-use treen_base::VirtualList;
+use treen_base::{
+    VirtualList,
+    table::{OnRowRequest, RowNavigation},
+};
 
 use self::page::Page;
 use super::scrollbar;
 use crate::ActiveTheme as _;
 
 type SortHandler<K> = Rc<dyn Fn(K, &mut App)>;
-/// Rows also carry the data revision that was visible when drawn.
-type RowClickHandler = Rc<dyn Fn(usize, u64, &mut Window, &mut App)>;
 type RowId<T> = Rc<dyn Fn(&T) -> ElementId>;
-
-// Only interactive tables need a focus target or an active row.
-struct RowNavigation {
-    focus: FocusHandle,
-    active: usize,
-    reveal: bool,
-    click: RowClickHandler,
-}
-
-impl RowNavigation {
-    fn remap<T>(&mut self, before: &[T], after: &[T], key: Option<&RowId<T>>) {
-        let next = key.and_then(|key| {
-            let id = key(before.get(self.active)?);
-            // Avoid scanning a large table when a refresh preserves the order.
-            if after.get(self.active).is_some_and(|row| key(row) == id) {
-                return Some(self.active);
-            }
-            after.iter().position(|row| key(row) == id)
-        });
-        let active = next.unwrap_or(0);
-        self.reveal |= active != self.active;
-        self.active = active;
-    }
-}
 
 type CellRenderer<T> = Rc<dyn Fn(&T, &mut App) -> AnyElement>;
 type RowAnimationKey<T> = Rc<dyn Fn(&T) -> Option<u64>>;
@@ -196,7 +173,6 @@ impl<T: 'static, K> Column<T, K> {
 /// ```
 pub struct DataTable<T: 'static, K: 'static = usize> {
     items: Vec<T>,
-    revision: u64,
     cols: Vec<Column<T, K>>,
     empty: (SharedString, Option<SharedString>),
     navigation: Option<RowNavigation>,
@@ -309,7 +285,6 @@ pub fn new_with_ids<T: 'static, K: PartialEq + 'static>(
     }
     cx.new(|_| DataTable {
         items: vec![],
-        revision: 0,
         cols,
         empty: (empty.0.into(), empty.1),
         navigation: None,
@@ -391,9 +366,8 @@ fn replace_rows<T: 'static, K: 'static>(
             viewport.show_page(index);
         }
         t.skeleton_rows.set(0);
-        t.revision = t.revision.wrapping_add(1);
         if let Some(nav) = &mut t.navigation {
-            nav.remap(&t.items, &items, t.row_id.as_ref());
+            nav.remap(&t.items, &items, t.row_id.as_deref());
         }
         t.items = items;
         cx.notify();
@@ -540,35 +514,25 @@ pub fn on_row_click<T: Clone + 'static, V: 'static, K: 'static>(
 ) {
     let (view, rows) = (cx.weak_entity(), table.downgrade());
     table.update(cx, |t, cx| {
-        let click: RowClickHandler = Rc::new(move |ix, revision, window, cx| {
-            // A click can still be delivered to the previous frame after the rows change.
+        let on_request: OnRowRequest = Rc::new(move |request, window, cx| {
             let Some(rows) = rows.upgrade() else { return };
-            let table = rows.read(cx);
-            if table.revision != revision || table.shows_skeleton() {
-                return;
-            }
-            let Some(item) = table.items.get(ix).cloned() else {
-                return;
-            };
-            rows.update(cx, |table, cx| {
-                if let Some(nav) = &mut table.navigation {
-                    nav.active = ix;
-                    nav.reveal = false;
-                    nav.focus.focus(window, cx);
-                    cx.notify();
+            let item = rows.update(cx, |table, cx| {
+                if table.shows_skeleton() {
+                    return None;
                 }
+                let nav = table.navigation.as_mut()?;
+                let index = nav.apply(request, table.items.len(), window, cx)?;
+                table.items.get(index).cloned()
             });
-            view.update(cx, |this, cx| f(this, &item, window, cx)).ok();
+            // Let the owner replace the rows from inside its callback.
+            if let Some(item) = item {
+                view.update(cx, |this, cx| f(this, &item, window, cx)).ok();
+            }
         });
         if let Some(nav) = &mut t.navigation {
-            nav.click = click;
+            nav.on_request = on_request;
         } else {
-            t.navigation = Some(RowNavigation {
-                focus: cx.focus_handle(),
-                active: 0,
-                reveal: false,
-                click,
-            });
+            t.navigation = Some(RowNavigation::new(on_request, cx));
         }
         cx.notify();
     });

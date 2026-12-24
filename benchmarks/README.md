@@ -4,7 +4,7 @@ Run all commands from the repository root. The benchmarks have their own [Cargo 
 
 ## Headless benchmarks
 
-These benchmarks use the same Rust toolchain as Treen. Run all 44 scenarios or select a group, such as the six sidebar scenarios.
+These benchmarks use the same Rust toolchain as Treen. Run all 48 scenarios or select a group, such as the six sidebar scenarios.
 
 ```sh
 cargo bench-ui
@@ -18,11 +18,13 @@ The [`bench-ui` alias](../.cargo/config.toml) runs `cargo bench --locked --manif
 | [card](treen/benches/card.rs) | 4 | Redraw 100 plain, covered, shadowed or clickable cards in a 2000 × 1600 window. |
 | [controls](treen/benches/controls.rs) | 4 | Redraw buttons, checkboxes and switches, radio buttons, and tabs. |
 | [virtual_list](treen/benches/virtual_list.rs) | 20 | Open, scroll, jump to an item, and resize lists across two layouts and two data sizes. |
+| [table](treen/benches/table.rs) | 2 | Scroll a 10,000-row, eight-column table by wheel, then measure keyboard navigation with row activation enabled. |
+| [select](treen/benches/select.rs) | 2 | Refresh 10,000 options with 1,000 selections in stable or alternating reverse order. Excludes option construction and drawing. |
 | [sidebar](treen/benches/sidebar.rs) | 6 | Render labels and icons, collapse and transition between states, and compare regular and virtualized lists of 500 items. |
 | [accordion](treen/benches/accordion.rs) | 4 | Expand one or more panels with default and custom styles. |
 | [interaction](treen/benches/interaction.rs) | 6 | Handle keyboard input and redraw split panes, collapsible sections, accordions, and sliders. |
 
-The benchmarks use GPUI's `HeadlessAppContext` and `NoopTextSystem` to measure CPU time. These measurements exclude system font shaping, GPU presentation, and device input latency.
+The drawing benchmarks use GPUI's `HeadlessAppContext` and `NoopTextSystem`. The Select benchmark measures state updates in a `TestAppContext`. These measurements exclude system font shaping, GPU presentation, and device input latency.
 
 ## Window benchmarks
 

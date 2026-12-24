@@ -79,6 +79,9 @@ pub fn radio_group<T>(
         .position(|(r, f)| !r.disabled && f.is_focused(window))
         .or_else(|| entries.iter().position(|(r, _)| !r.disabled && r.checked))
         .or_else(|| entries.iter().position(|(r, _)| !r.disabled));
+    if let Some(index) = stop {
+        crate::field::register_focus(&entries[index].1);
+    }
     let keys = entries.clone();
     let group = div()
         .id(id)

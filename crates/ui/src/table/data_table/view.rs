@@ -8,6 +8,13 @@ use super::layout::{ColumnLayout, EMPTY_ROWS, head_height, scrollbar_height};
 use super::{DataTable, Viewport, scrollbar, sort_button};
 use crate::{ActiveTheme as _, Empty};
 
+enum Row<'a, T> {
+    Header,
+    Data { item: &'a T, animation: Option<u64> },
+    Skeleton,
+    Total,
+}
+
 impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
     fn head_content(&self, ix: usize, direction: Option<bool>, cx: &mut App) -> AnyElement {
         let column = &self.cols[ix];
@@ -41,20 +48,10 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
             .into_any_element()
     }
 
-    fn cell_content(&self, row_ix: usize, col_ix: usize, cx: &mut App) -> AnyElement {
+    fn cell_content(&self, item: &T, col_ix: usize, animation: Option<u64>, cx: &mut App) -> AnyElement {
         let column = &self.cols[col_ix];
-        if self.shows_skeleton() {
-            return if column.title.is_empty() {
-                div().into_any_element()
-            } else {
-                crate::skeleton_bar(relative(0.6), px(12.)).into_any_element()
-            };
-        }
-        let Some(item) = self.items.get(row_ix) else {
-            return self.total_cell(col_ix, cx);
-        };
         let content = (column.cell)(item, cx);
-        match self.row_animation_key.as_ref().and_then(|f| f(item)) {
+        match animation {
             // Match the cell alignment during entry so actions stay in place when the animation ends.
             Some(n) => {
                 let motion = cx.theme().motion_tokens();
@@ -87,7 +84,7 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
         }
     }
 
-    fn cells(&self, row: Option<usize>, columns: &ColumnLayout, cx: &mut App) -> Div {
+    fn cells(&self, row: Stateful<Div>, content: Row<'_, T>, columns: &ColumnLayout, cx: &mut App) -> Stateful<Div> {
         let theme = cx.theme();
         let middle = &columns.middle;
         let rule = theme.border;
@@ -98,10 +95,10 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
         let mut cell = |ix: usize| {
             let col = &self.cols[ix];
             let id = ("column", ix);
-            let cell = match row {
-                None => semantics::column_header(id, ix),
-                Some(_) if self.shows_skeleton() => div().id(id),
-                Some(_) => semantics::cell(id, ix),
+            let cell = match content {
+                Row::Header => semantics::column_header(id, ix),
+                Row::Skeleton => div().id(id),
+                Row::Data { .. } | Row::Total => semantics::cell(id, ix),
             }
             .w(columns.widths[ix])
             .flex_none()
@@ -114,8 +111,8 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
             .when(col.center, |d| d.justify_center())
             .when(ix + 1 == middle.start, |d| d.border_r_1().border_color(rule))
             .when(ix == middle.end, |d| d.border_l_1().border_color(rule));
-            match row {
-                None => {
+            match content {
+                Row::Header => {
                     let direction = self
                         .sort
                         .as_ref()
@@ -132,10 +129,14 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
                         })
                         .child(self.head_content(ix, direction, cx))
                 }
-                Some(i) => cell.child(self.cell_content(i, ix, cx)),
+                Row::Data { item, animation } => cell.child(self.cell_content(item, ix, animation, cx)),
+                Row::Total => cell.child(self.total_cell(ix, cx)),
+                Row::Skeleton => cell.when(!col.title.is_empty(), |d| {
+                    d.child(crate::skeleton_bar(relative(0.6), px(12.)))
+                }),
             }
         };
-        let row = div().size_full().flex();
+        let row = row.flex();
         if !columns.overflow {
             return row.children(middle.clone().map(cell));
         }
@@ -157,27 +158,36 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
 
     pub(super) fn header(&self, columns: &ColumnLayout, cx: &mut App) -> Stateful<Div> {
         let theme = cx.theme();
-        semantics::row("header", 0)
+        let row = semantics::row("header", 0)
             .flex_none()
             .w_full()
             .h(head_height(theme))
             .text_xs()
             .text_color(theme.muted_foreground)
             .border_b_1()
-            .border_color(theme.border)
-            .child(self.cells(None, columns, cx))
+            .border_color(theme.border);
+        self.cells(row, Row::Header, columns, cx)
     }
 
     pub(super) fn body_row(&self, ix: usize, columns: &ColumnLayout, window: &Window, cx: &mut App) -> Stateful<Div> {
         let theme = cx.theme();
-        let item = self.items.get(ix).filter(|_| !self.shows_skeleton());
+        let loading = self.shows_skeleton();
+        let item = self.items.get(ix).filter(|_| !loading);
+        let content = match item {
+            Some(item) => Row::Data {
+                item,
+                animation: self.row_animation_key.as_ref().and_then(|key| key(item)),
+            },
+            None if loading => Row::Skeleton,
+            None => Row::Total,
+        };
         let marked = item.is_some_and(|item| self.selection_predicate.as_ref().is_some_and(|f| f(item, cx)));
         let hover = theme.muted.opacity(0.5);
         let id = match (item, &self.row_id) {
             (Some(item), Some(key)) => key(item),
             _ => ("row", ix).into(),
         };
-        let row = if self.shows_skeleton() {
+        let row = if loading {
             div().id(id)
         } else {
             semantics::row(id, ix + 1)
@@ -187,72 +197,34 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
             .h(self.row_height(theme))
             .border_b_1()
             .border_color(theme.border)
-            .when(item.is_none() && !self.shows_skeleton(), |r| {
-                r.font_weight(FontWeight::MEDIUM)
-            })
+            .when(matches!(content, Row::Total), |r| r.font_weight(FontWeight::MEDIUM))
             .when(marked, |r| r.bg(theme.muted).aria_selected(true))
-            .when(!marked && item.is_some(), |r| r.hover(move |s| s.bg(hover)))
-            .child(self.cells(Some(ix), columns, cx));
+            .when(!marked && item.is_some(), |r| r.hover(move |s| s.bg(hover)));
+        let row = self.cells(row, content, columns, cx);
         match (item, &self.navigation) {
-            (Some(_), Some(nav)) => {
-                let click = nav.click.clone();
-                let revision = self.revision;
-                row.cursor_pointer()
-                    .when(ix == nav.active && nav.focus.is_focused(window), |row| {
-                        row.aria_active_descendant()
-                            .when(window.last_input_was_keyboard(), |row| {
-                                // Keep the bottom border from painting over the inset ring.
-                                row.border_color(transparent_black()).shadow(crate::focus_ring(cx))
-                            })
-                    })
-                    .on_click(move |_, window, cx| click(ix, revision, window, cx))
-            }
+            (Some(_), Some(nav)) => nav.bind_row(row.cursor_pointer(), ix, window, |row| {
+                // Keep the bottom border from painting over the inset ring.
+                row.border_color(transparent_black()).shadow(crate::focus_ring(cx))
+            }),
             _ => row,
         }
     }
 
-    fn interactive_rows(&mut self, table: Stateful<Div>, window: &Window, cx: &Context<Self>) -> Stateful<Div> {
+    fn interactive_rows(&mut self, table: Stateful<Div>, window: &Window) -> Stateful<Div> {
         if self.shows_skeleton() || self.items.is_empty() {
             return table;
         }
         let Some(nav) = &mut self.navigation else {
             return table;
         };
-        // Defer until render so a background refresh cannot move an unfocused viewport.
-        if nav.reveal && nav.focus.is_focused(window) {
+        if let Some(index) = nav.take_reveal(window) {
             match &self.viewport {
                 Viewport::Embedded => {}
-                Viewport::Fit(list) => list.reveal(nav.active),
-                Viewport::Paged(page) => page.reveal_row(nav.active),
+                Viewport::Fit(list) => list.reveal(index),
+                Viewport::Paged(page) => page.reveal_row(index),
             }
-            nav.reveal = false;
         }
-        let rows = cx.weak_entity();
-        let revision = self.revision;
-        semantics::navigable(table, &nav.focus, move |command, window, cx| {
-            let Some(rows) = rows.upgrade() else { return };
-            let current = rows.read(cx);
-            if current.revision != revision || current.shows_skeleton() {
-                return;
-            }
-            let Some(nav) = &current.navigation else { return };
-            let ix = nav.active;
-            match command {
-                semantics::RowCommand::Activate => (nav.click.clone())(ix, revision, window, cx),
-                semantics::RowCommand::Move(step) => {
-                    let Some(next) = step.bounded(current.items.len(), Some(ix)) else {
-                        return;
-                    };
-                    rows.update(cx, |table, cx| {
-                        if let Some(nav) = &mut table.navigation {
-                            nav.active = next;
-                            nav.reveal = true;
-                            cx.notify();
-                        }
-                    });
-                }
-            }
-        })
+        nav.bind(table)
     }
 
     fn body(&self, columns: ColumnLayout, count: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -332,7 +304,7 @@ impl<T: 'static, K: Clone + PartialEq + 'static> Render for DataTable<T, K> {
             .relative()
             .w_full()
             .overflow_hidden();
-        let table = self.interactive_rows(table, window, cx);
+        let table = self.interactive_rows(table, window);
         if matches!(self.viewport, Viewport::Paged(_)) {
             // The parent supplies both dimensions. Resolve pinned columns before painting this frame.
             return table

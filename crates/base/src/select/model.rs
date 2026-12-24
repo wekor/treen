@@ -1,26 +1,13 @@
-//! Selection, filtering, focus and event delivery for a single field.
+//! Item identity, selection, filtering and reconciliation after refresh.
 
 use std::{
     collections::HashSet,
     hash::{BuildHasher, Hash},
 };
 
-use gpui::*;
-use treen_base::{PopupAction, Step, VirtualList};
-
 use super::{MissingSelection, SelectEvent, SelectItem, SelectState, SelectableItem};
-use crate::{InputEvent, InputState};
-
-impl<T: SelectableItem> EventEmitter<SelectEvent<T::Value>> for SelectState<T> {}
-
-impl<V> SelectEvent<V> {
-    fn values(&self) -> &[V] {
-        match self {
-            Self::Confirm(value) => std::slice::from_ref(value),
-            Self::Change(values) => values,
-        }
-    }
-}
+use crate::VirtualList;
+use gpui::*;
 
 impl<T: SelectableItem> SelectState<T> {
     /// Start with an optional selection by index. Search and multiple selection are off by default.
@@ -114,30 +101,21 @@ impl<T: SelectableItem> SelectState<T> {
 
     /// Refresh options without emitting a user change. Preserve the query, highlight by value
     /// and scroll offset. If the highlighted item disappears, stay near its old row.
-    pub fn set_items(&mut self, mut items: Vec<T>, _: &mut Window, cx: &mut Context<Self>) {
-        let highlighted = self.highlighted_index.map(|ix| self.items[ix].value().clone());
+    pub fn set_items(&mut self, items: Vec<T>, _: &mut Window, cx: &mut Context<Self>) {
         let old_row = self.highlighted_row();
-        let values = self.selected_values();
-        self.retained = match self.missing_selection {
-            MissingSelection::Clear => Vec::new(),
-            MissingSelection::Retain | MissingSelection::KeepInMenu => self
-                .selected_items()
-                .filter(|old| !items.iter().any(|item| item.value() == old.value()))
-                .cloned()
-                .collect(),
-        };
-        if self.missing_selection == MissingSelection::KeepInMenu {
-            items.append(&mut self.retained);
-        }
+        let previous = std::mem::replace(&mut self.items, items);
+        self.remap_selection(&previous);
         self.typeahead.clear();
-        self.items = items;
         self.search_labels = None;
-        self.select_values(&values);
         self.rebuild_filter(cx);
-        let matched_row = highlighted.and_then(|value| {
+        let matched_row = self.highlighted_index.and_then(|index| {
+            let value = previous[index].value();
+            if self.items.get(index).is_some_and(|item| item.value() == value) {
+                return self.highlighted_row();
+            }
             self.filtered_indices
                 .iter()
-                .position(|&i| *self.items[i].value() == value)
+                .position(|&i| self.items[i].value() == value)
         });
         let row = matched_row.unwrap_or_else(|| {
             old_row
@@ -149,6 +127,49 @@ impl<T: SelectableItem> SelectState<T> {
             self.list.reveal(row);
         }
         cx.notify();
+    }
+
+    fn remap_selection(&mut self, previous: &[T]) {
+        // Stable indices already give menu order. Retained items may have returned anywhere.
+        if self.retained.is_empty()
+            && self.selected_indices.iter().all(|&i| {
+                self.items
+                    .get(i)
+                    .is_some_and(|item| item.value() == previous[i].value())
+            })
+        {
+            return;
+        }
+
+        let retained = std::mem::take(&mut self.retained);
+        let mut missing: Vec<_> = self
+            .selected_indices
+            .iter()
+            .map(|&i| &previous[i])
+            .chain(&retained)
+            .collect();
+        self.selected_indices.clear();
+        // Values are unique. Resolve each once, keeping unmatched items in their previous order.
+        for (index, item) in self.items.iter().enumerate() {
+            let value = item.value();
+            if let Some(found) = missing.iter().position(|old| old.value() == value) {
+                self.selected_indices.push(index);
+                missing.remove(found);
+                if missing.is_empty() {
+                    return;
+                }
+            }
+        }
+        let missing = missing.into_iter().cloned();
+        match self.missing_selection {
+            MissingSelection::Clear => {}
+            MissingSelection::Retain => self.retained.extend(missing),
+            MissingSelection::KeepInMenu => {
+                let start = self.items.len();
+                self.items.extend(missing);
+                self.selected_indices.extend(start..self.items.len());
+            }
+        }
     }
 
     /// Select by original index. Passing `None` or an invalid index clears the selection.
@@ -205,7 +226,8 @@ impl<T: SelectableItem> SelectState<T> {
         self.limit_selection();
     }
 
-    pub(super) fn selected_items(&self) -> impl Iterator<Item = &T> {
+    /// Visible and hidden selections in menu order, followed by retained missing items.
+    pub fn selected_items(&self) -> impl Iterator<Item = &T> {
         self.selected_indices
             .iter()
             .map(|&i| &self.items[i])
@@ -227,21 +249,10 @@ impl<T: SelectableItem> SelectState<T> {
         self.selected_items().map(|item| item.value().clone()).collect()
     }
 
-    pub(super) fn ensure_search(&mut self, placeholder: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
-        let sub = cx.subscribe(&input, |this, _, e: &InputEvent, cx| {
-            if matches!(e, InputEvent::Change) {
-                this.filter(cx);
-            }
-        });
-        self.search_input = Some((input, sub));
-    }
-
     fn rebuild_filter(&mut self, cx: &App) {
         let query = self
-            .search_input
-            .as_ref()
-            .map(|(s, _)| s.read(cx).value().trim().to_lowercase())
+            .search_input()
+            .map(|s| s.read(cx).value().trim().to_lowercase())
             .unwrap_or_default();
         self.revision = self.revision.wrapping_add(1);
         self.filtered_indices.clear();
@@ -270,45 +281,6 @@ impl<T: SelectableItem> SelectState<T> {
         cx.notify();
     }
 
-    pub(super) fn open_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.open {
-            return;
-        }
-        self.open = true;
-        if let Some((s, _)) = &self.search_input
-            && !s.read(cx).value().is_empty()
-        {
-            s.update(cx, |s, cx| s.set_value("", window, cx));
-            self.filter(cx);
-        } else {
-            self.revision = self.revision.wrapping_add(1);
-            cx.notify();
-        }
-        self.highlighted_index = self
-            .selected_indices
-            .first()
-            .copied()
-            .or(self.filtered_indices.first().copied());
-        if let Some(i) = self.highlighted_index {
-            // Reopening clears search, so the full list is in item order.
-            self.list.reveal(i);
-        }
-        match &self.search_input {
-            Some((s, _)) => s.update(cx, |s, cx| s.focus(window, cx)),
-            None => self.menu_focus.focus(window, cx),
-        }
-    }
-
-    pub(super) fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.open {
-            return;
-        }
-        self.typeahead.clear();
-        self.open = false;
-        self.focus.focus(window, cx);
-        cx.notify();
-    }
-
     pub(super) fn pick(&mut self, ix: usize, revision: u64, window: &mut Window, cx: &mut Context<Self>) {
         if !self.open || self.revision != revision || self.filtered_indices.binary_search(&ix).is_err() {
             return;
@@ -325,95 +297,21 @@ impl<T: SelectableItem> SelectState<T> {
             return;
         }
         self.retained.clear();
-        self.selected_indices = vec![ix];
+        self.selected_indices.clear();
+        self.selected_indices.push(ix);
         self.close_menu(window, cx);
         cx.emit(SelectEvent::Confirm(self.items[ix].value().clone()));
     }
 
-    fn highlighted_row(&self) -> Option<usize> {
+    pub(super) fn highlighted_row(&self) -> Option<usize> {
         self.highlighted_index
             .and_then(|index| self.filtered_indices.binary_search(&index).ok())
-    }
-
-    /// Keyboard navigation moves through filtered rows. The highlight tracks the original item.
-    pub(super) fn move_highlight(&mut self, step: Step, cx: &mut Context<Self>) {
-        self.typeahead.clear();
-        let current = self.highlighted_row();
-        let Some(row) = step.bounded(self.filtered_indices.len(), current) else {
-            return;
-        };
-        self.highlight(row, cx);
-    }
-
-    pub(super) fn type_to_select(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.open || self.searchable || !self.menu_focus.is_focused(window) {
-            return;
-        }
-        let current = self.highlighted_row();
-        let label = |row: usize| Some(self.items[self.filtered_indices[row]].label());
-        if let Some(row) = self
-            .typeahead
-            .find(event, self.filtered_indices.len(), current, label, window, cx)
-        {
-            self.highlight(row, cx);
-        }
-    }
-
-    fn highlight(&mut self, row: usize, cx: &mut Context<Self>) {
-        self.highlighted_index = Some(self.filtered_indices[row]);
-        self.list.reveal(row);
-        cx.notify();
-    }
-
-    pub(super) fn command(&mut self, action: PopupAction, window: &mut Window, cx: &mut Context<Self>) {
-        match action {
-            PopupAction::Open => self.open_menu(window, cx),
-            PopupAction::Dismiss => self.close_menu(window, cx),
-            PopupAction::Confirm => self.confirm_highlighted(window, cx),
-            PopupAction::Move(step) => self.move_highlight(step, cx),
-            PopupAction::Traverse { backwards } => {
-                self.close_menu(window, cx);
-                crate::surface::traverse(backwards, window, cx);
-            }
-        }
-    }
-
-    pub(super) fn confirm_highlighted(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(index) = self.highlighted_index {
-            self.pick(index, self.revision, window, cx);
-        }
     }
 }
 
 impl SelectState<SelectItem> {
     /// Start a single selection by value. Use `None` for an empty field.
     /// Missing values leave the field empty. Search is off by default.
-    ///
-    /// ```no_run
-    /// use gpui::{App, AppContext, Context, Entity, IntoElement, px};
-    /// # use treen_ui as treen;
-    /// use treen::{Select, SelectItem, SelectState};
-    ///
-    /// struct Page { select: Entity<SelectState> }
-    ///
-    /// impl Page {
-    ///     fn new(cx: &mut Context<Self>) -> Self {
-    ///         let options = vec![SelectItem::new("a", "Alpha"), SelectItem::new("b", "Beta")];
-    ///         let select = cx.new(|cx| SelectState::with_value(options, Some("a"), cx));
-    ///         Self { select }
-    ///     }
-    ///
-    ///     fn field(&self) -> impl IntoElement {
-    ///         Select::new(&self.select)
-    ///             .accessibility_label("Team")
-    ///             .menu_max_height(px(280.))
-    ///     }
-    ///
-    ///     fn value<'a>(&self, cx: &'a App) -> Option<&'a str> {
-    ///         self.select.read(cx).selected_value().map(|value| value.as_ref())
-    ///     }
-    /// }
-    /// ```
     pub fn with_value(options: Vec<SelectItem>, value: Option<&str>, cx: &App) -> Self {
         let selected = value.and_then(|value| options.iter().position(|item| item.value.as_ref() == value));
         Self::new(options, selected, cx)
@@ -424,8 +322,7 @@ impl SelectState<SelectItem> {
     ///
     /// ```no_run
     /// use gpui::{Context, Entity, SharedString};
-    /// # use treen_ui as treen;
-    /// use treen::{SelectItem, SelectState};
+    /// use treen_base::select::{SelectItem, SelectState};
     ///
     /// struct Page { selected: Vec<SharedString> }
     ///
@@ -448,83 +345,6 @@ impl SelectState<SelectItem> {
                 state.select_matching(|item| keys.contains(item.value.as_ref()));
             }
         }
-        state
-    }
-}
-
-impl<T: SelectableItem> SelectState<T> {
-    /// Create the GPUI entity and handle a single selection after the menu closes.
-    /// Configure search before calling this method. For multiple selection use [`Self::on_change`].
-    ///
-    /// ```no_run
-    /// use gpui::{Context, Entity, SharedString, Window};
-    /// # use treen_ui as treen;
-    /// use treen::{SelectItem, SelectState};
-    ///
-    /// struct Page { selected: Option<SharedString> }
-    ///
-    /// fn select(window: &mut Window, cx: &mut Context<Page>) -> Entity<SelectState> {
-    ///     let options = vec![SelectItem::new("active", "Active")];
-    ///     SelectState::with_value(options, None, cx)
-    ///         .searchable(true)
-    ///         .on_confirm(window, cx, |page, value, _, cx| {
-    ///             page.selected = Some(value.clone());
-    ///             cx.notify();
-    ///         })
-    /// }
-    /// ```
-    pub fn on_confirm<V: 'static>(
-        self,
-        window: &mut Window,
-        cx: &mut Context<V>,
-        on_confirm: impl Fn(&mut V, &T::Value, &mut Window, &mut Context<V>) + 'static,
-    ) -> Entity<Self> {
-        let state = cx.new(|_| self);
-        cx.subscribe_in(
-            &state,
-            window,
-            move |this, _, event: &SelectEvent<T::Value>, window, cx| {
-                if let SelectEvent::Confirm(value) = event {
-                    on_confirm(this, value, window, cx);
-                }
-            },
-        )
-        .detach();
-        state
-    }
-
-    /// Create the GPUI entity and borrow the selected values on each user change.
-    /// Multiple selection reports the full list in menu order after each toggle.
-    /// Single selection reports a one-element slice on confirmation.
-    pub fn on_change<V: 'static>(
-        self,
-        cx: &mut Context<V>,
-        on_change: impl Fn(&mut V, &[T::Value], &mut Context<V>) + 'static,
-    ) -> Entity<Self> {
-        let state = cx.new(|_| self);
-        cx.subscribe(&state, move |this, _, event: &SelectEvent<T::Value>, cx| {
-            on_change(this, event.values(), cx);
-        })
-        .detach();
-        state
-    }
-
-    /// Like [Self::on_change], with access to the window that owns the subscription.
-    /// Single selections notify on confirmation, including reselection. Multiple
-    /// selections notify on each toggle. Programmatic updates remain silent.
-    pub fn on_change_in<V: 'static>(
-        self,
-        window: &mut Window,
-        cx: &mut Context<V>,
-        on_change: impl Fn(&mut V, &[T::Value], &mut Window, &mut Context<V>) + 'static,
-    ) -> Entity<Self> {
-        let state = cx.new(|_| self);
-        cx.subscribe_in(
-            &state,
-            window,
-            move |this, _, event: &SelectEvent<T::Value>, window, cx| on_change(this, event.values(), window, cx),
-        )
-        .detach();
         state
     }
 }

@@ -4,6 +4,7 @@
 //! Use [`radio_group`] for a single choice among several [`RadioOption`]s.
 //! Use [`tab_list`] for manual tab activation and [`bind_keys`] once at startup for
 //! [`Modal`], [`menu`], [`PopoverState`] and [`combo_box`] keyboard handling.
+//! Use [`select::SelectState`] for searchable single and multiple selection.
 //! Use [`VirtualList`] for uniform or measured rows, [`table`] for accessible structure and
 //! [`Scrollbar`] to attach pointer input to a scroll handle. [`ToastQueue`] tracks notification lifetimes.
 //! Use [`Splitter`] for two panes, [`SliderScale`] for stepped values, [`disclosure`] for a single
@@ -22,6 +23,7 @@ pub mod calendar;
 mod choice;
 pub mod date_picker;
 mod disclosure;
+pub mod field;
 pub mod input;
 mod interaction;
 pub mod motion;
@@ -29,6 +31,7 @@ mod navigation;
 mod overlay;
 mod resize;
 mod scroll;
+pub mod select;
 mod slider;
 pub mod table;
 mod toast;
