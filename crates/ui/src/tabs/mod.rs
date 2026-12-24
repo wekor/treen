@@ -362,7 +362,7 @@ impl RenderOnce for TabBar {
 }
 
 /// Segmented tabs with an optional count beside each label.
-#[deprecated(since = "0.0.3", note = "build a `TabBar` and call `Tab::count` on each tab")]
+#[deprecated(since = "0.0.2", note = "build a `TabBar` and call `Tab::count` on each tab")]
 pub fn count_tabs(
     id: &'static str,
     tabs: Vec<(SharedString, Option<usize>)>,
