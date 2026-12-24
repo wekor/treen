@@ -81,7 +81,7 @@ pub fn build(name: &str, window: &mut Window, cx: &mut Context<Host>) -> Box<dyn
         "notification" => notification::new(window, cx),
         "table" => table::new(window, cx),
         "tree" => tree::new(window, cx),
-        "tabs" => tabs::new(window, cx),
+        "tabs" | "tabs_count" => tabs::new(name == "tabs_count"),
         "pagination" => pagination::new(window, cx),
         "breadcrumb" => breadcrumb::new(window, cx),
         "stepper" | "stepper_vertical" | "stepper_click" | "stepper_vertical_click" | "stepper_detail" => {

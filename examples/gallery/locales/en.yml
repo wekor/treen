@@ -133,6 +133,7 @@ examples:
   clickable: "Clickable card"
   with_avatar: "With avatar"
   with_disabled_tab: "With disabled tab"
+  with_count: "With counts"
   with_icon: "With icon"
   with_icons: "With icons"
   with_label: "With label"
