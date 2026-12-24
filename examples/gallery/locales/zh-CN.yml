@@ -132,6 +132,7 @@ examples:
   clickable: "可点击卡片"
   with_avatar: "带头像"
   with_disabled_tab: "带禁用标签"
+  with_count: "带数量"
   with_icon: "带图标"
   with_icons: "带图标"
   with_label: "带文字"

@@ -183,7 +183,9 @@ pub use stepper::{Stepper, StepperItem};
 pub use style::{Sizable, Size, focus_ring, focus_visible, halo, soft_shadow, surface_shadow};
 pub use surface::{WindowHandle, init, transparent_surface};
 pub use switch::Switch;
-pub use tabs::{Tab, TabBar, count_tabs};
+#[allow(deprecated)]
+pub use tabs::count_tabs;
+pub use tabs::{Tab, TabBar};
 pub use textarea::{Textarea, TextareaState};
 pub use title_bar::{TITLE_BAR_HEIGHT, title_bar};
 pub use tooltip::Tooltip;

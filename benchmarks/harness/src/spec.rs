@@ -225,6 +225,11 @@ pub const SCENES: &[Spec] = &[
         "tab bar of TABS tabs \"Tab {i}\" over a panel \"Content {selected}\"; selected = frame % TABS",
     ),
     spec(
+        "tabs_count",
+        "data",
+        "the tabs scene with the count i * 7 after each label, in the library's small muted text",
+    ),
+    spec(
         "pagination",
         "data",
         "PAGINATIONS paginations of PAGES pages in a column; pagination k shows page (k + frame) % PAGES + 1",

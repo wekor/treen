@@ -224,18 +224,18 @@ fn tabs_move_focus_before_activation_and_skip_disabled_items() {
         press("home", w, cx);
         press("space", w, cx);
         press("right", w, cx);
-        assert_eq!(view.read(cx).examples.tabs, [0, 1]);
+        assert_eq!(view.read(cx).examples.tabs, [0, 1, 0]);
         press("enter", w, cx);
-        assert_eq!(view.read(cx).examples.tabs, [1, 1]);
+        assert_eq!(view.read(cx).examples.tabs, [1, 1, 0]);
         press("end", w, cx);
         press("space", w, cx);
-        assert_eq!(view.read(cx).examples.tabs, [2, 1]);
+        assert_eq!(view.read(cx).examples.tabs, [2, 1, 0]);
         click(preview(&view, 1, w, cx), w, cx);
         redraw(w, cx);
         press("end", w, cx);
         press("right", w, cx);
         press("enter", w, cx);
-        assert_eq!(view.read(cx).examples.tabs, [2, 0]);
+        assert_eq!(view.read(cx).examples.tabs, [2, 0, 0]);
     })
     .unwrap();
 }

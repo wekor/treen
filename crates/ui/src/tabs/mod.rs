@@ -3,6 +3,8 @@
 //! Tabs share control heights with buttons. Compact tabs use the smallest theme inset.
 //! The indicator tracks the selected tab's current layout and moves with GPUI springs.
 
+mod label;
+
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -89,11 +91,12 @@ impl Styled for TabBar {
     }
 }
 
-/// A tab with a label and optional trailing content.
+/// A tab with a label, an optional count and optional trailing content.
 #[derive(Default)]
 pub struct Tab {
     id: Option<ElementId>,
     label: Option<SharedString>,
+    count: Option<usize>,
     children: Vec<AnyElement>,
     disabled: bool,
 }
@@ -114,6 +117,14 @@ impl Tab {
     /// Set the tab's text label.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// Show a count after the label. Pass `None` while the count is unknown.
+    ///
+    /// Assistive technology reads the count after the label.
+    pub fn count(mut self, count: impl Into<Option<usize>>) -> Self {
+        self.count = count.into();
         self
     }
 
@@ -240,6 +251,9 @@ impl RenderOnce for TabBar {
             cx,
         );
         let theme = cx.theme();
+        let accessible = window.is_a11y_active();
+        let rtl = crate::LayoutDirection::global(cx).is_rtl();
+        let has_counts = self.tabs.iter().any(|tab| tab.count.is_some());
         let gap = self.size.control_gap(theme);
         let inset = match self.size {
             Size::XSmall | Size::Small => theme.space().xxs,
@@ -256,16 +270,17 @@ impl RenderOnce for TabBar {
             .map(|(ix, (tab, control))| {
                 let picked = selected == Some(ix);
                 let on_select = self.on_select.clone();
-                control
+                let control = control
                     .flex()
-                    .items_center()
                     .justify_center()
                     .line_height(relative(1.))
-                    .when_some(tab.label.clone(), |t, l| t.accessibility_label(l))
-                    .flex_1()
+                    .when(accessible, |t| match (&tab.label, tab.count) {
+                        (Some(label), Some(count)) => t.accessibility_label(format!("{label}, {count}")),
+                        (Some(label), None) => t.accessibility_label(label.clone()),
+                        (None, Some(count)) => t.accessibility_label(count.to_string()),
+                        (None, None) => t,
+                    })
                     .h_full()
-                    .gap(gap)
-                    .px(inline_gap(theme))
                     .rounded(theme.radius().sm)
                     .border(BORDER_WIDTH)
                     .border_color(gpui::transparent_black())
@@ -281,16 +296,61 @@ impl RenderOnce for TabBar {
                     .when(tab.disabled, |t| t.opacity(theme.tokens().disabled_opacity))
                     .when_some(on_select.filter(|_| !tab.disabled), |t, f| {
                         t.on_click(move |_, window, cx| f(&ix, window, cx))
-                    })
-                    .children(tab.label)
-                    .children(tab.children)
+                    });
+                if !has_counts {
+                    return control
+                        .flex_1()
+                        .when(rtl, |t| t.flex_row_reverse())
+                        .items_center()
+                        .gap(gap)
+                        .px(inline_gap(theme))
+                        .children(tab.label)
+                        .children(tab.children);
+                }
+
+                let control = control.flex_auto().min_w_0().overflow_hidden().px(theme.space().xxs);
+                if tab.children.is_empty()
+                    && let Some(text) = &tab.label
+                    && !text.contains('\n')
+                {
+                    return control.child(label::TabLabel {
+                        text: text.clone(),
+                        count: tab.count,
+                        gap,
+                        rtl,
+                    });
+                }
+
+                // Custom content and multiline labels participate in normal flex layout.
+                let content = div()
+                    .flex()
+                    .when(rtl, |t| t.flex_row_reverse())
+                    .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .flex_grow_1()
+                    .min_w_0()
+                    .max_w_full()
+                    .mx(theme.space().xs)
+                    .gap(gap)
+                    .children(tab.label.map(|label| div().min_w_0().truncate().child(label)))
+                    .children(tab.count.map(|count| {
+                        div()
+                            .flex_none()
+                            .max_w_full()
+                            .text_ellipsis()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(count.to_string())
+                    }))
+                    .children(tab.children);
+                control.child(content)
             });
         list = list
             .relative()
             .flex()
-            .when(crate::LayoutDirection::global(cx).is_rtl(), |list| {
-                list.flex_row_reverse()
-            })
+            .when(has_counts, |list| list.min_w_0())
+            .when(rtl, |list| list.flex_row_reverse())
             .items_center()
             .h(self.size.control_height(theme))
             .p(inset)
@@ -302,23 +362,19 @@ impl RenderOnce for TabBar {
 }
 
 /// Segmented tabs with an optional count beside each label.
+#[deprecated(since = "0.0.3", note = "build a `TabBar` and call `Tab::count` on each tab")]
 pub fn count_tabs(
     id: &'static str,
     tabs: Vec<(SharedString, Option<usize>)>,
     selected: usize,
     on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
-    cx: &App,
+    _cx: &App,
 ) -> TabBar {
-    // Omit unknown counts until the data arrives.
     TabBar::new(id)
-        .children(tabs.into_iter().map(|(label, count)| {
-            Tab::new().label(label).children(count.map(|n| {
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(n.to_string())
-            }))
-        }))
+        .children(
+            tabs.into_iter()
+                .map(|(label, count)| Tab::new().label(label).count(count)),
+        )
         .selected_index(selected)
         .on_select(move |i, window, cx| on_pick(*i, window, cx))
 }
@@ -632,5 +688,165 @@ mod tests {
             assert_eq!(cx.debug_bounds("small").unwrap().size.height, px(small));
             assert_eq!(cx.debug_bounds("medium").unwrap().size.height, px(medium));
         }
+    }
+
+    #[test]
+    fn narrow_tabs_keep_counts_and_selection_inside_the_bar() {
+        use crate::{ActiveTheme as _, LayoutDirection};
+
+        struct Bar {
+            width: f32,
+            count: Option<usize>,
+        }
+        impl Render for Bar {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().flex().w(px(self.width)).child(
+                    TabBar::new("tabs")
+                        .underline()
+                        .selected_index(2)
+                        .child(Tab::new().label("All").count(128))
+                        .child(Tab::new().label("Pending").count(self.count))
+                        .child(Tab::new().label("Done")),
+                )
+            }
+        }
+
+        let mut app = crate::tests::themed_app();
+        app.update(|cx| cx.set_reduce_motion(true));
+        let (view, cx) = app.add_window_view(|_, _| Bar {
+            width: 180.,
+            count: None,
+        });
+        for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+            for (width, count) in [(180., None), (180., Some(12)), (220., Some(123456))] {
+                cx.update(|w, cx| {
+                    direction.set_global(cx);
+                    view.update(cx, |bar, cx| {
+                        *bar = Bar { width, count };
+                        cx.notify();
+                    });
+                    w.draw(cx).clear(cx);
+                    let quads = w.painted_quads();
+                    let bounds = |color| {
+                        quads
+                            .iter()
+                            .find(|q| q.background.as_solid() == Some(color))
+                            .unwrap()
+                            .bounds
+                    };
+                    let bar = bounds(cx.theme().muted);
+                    let selected = bounds(cx.theme().background);
+                    assert!(bar.size.width.as_f32() <= width * w.scale_factor());
+                    assert!(selected.is_contained_within(&bar));
+                    let lines = w.painted_underlines();
+                    let counts = lines.iter().filter(|line| line.color == cx.theme().muted_foreground);
+                    assert_eq!(counts.clone().count(), 1 + usize::from(count.is_some()));
+                    for line in counts {
+                        assert!(line.bounds.is_contained_within(&bar));
+                        assert!(line.bounds.is_contained_within(&line.content_mask.bounds));
+                    }
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn shortened_labels_stay_centered_with_their_counts_in_both_directions() {
+        use crate::{ActiveTheme as _, LayoutDirection, tests::accessibility_nodes};
+
+        struct Bar(f32);
+        impl Render for Bar {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().child(
+                    TabBar::new("tabs")
+                        .w(px(self.0))
+                        .underline()
+                        .selected_index(0)
+                        .child(Tab::new().label("Pending invitations").count(123456)),
+                )
+            }
+        }
+
+        let mut app = crate::tests::themed_app();
+        let (view, cx) = app.add_window_view(|_, _| Bar(400.));
+        cx.simulate_accessibility_activation();
+        for direction in [LayoutDirection::Ltr, LayoutDirection::Rtl] {
+            let mut measure = |width| {
+                cx.update(|w, cx| {
+                    direction.set_global(cx);
+                    view.update(cx, |bar, cx| {
+                        bar.0 = width;
+                        cx.notify();
+                    });
+                    w.draw(cx).clear(cx);
+                    assert!(accessibility_nodes(w).values().any(|node| {
+                        node["aria"]["role"] == "Tab" && node["aria"]["label"] == "Pending invitations, 123456"
+                    }));
+                    // Underlines expose the positions of the two text runs without test-only elements.
+                    let lines = w.painted_underlines();
+                    let bounds = |color| lines.iter().find(|line| line.color == color).unwrap().bounds;
+                    let label = bounds(cx.theme().foreground);
+                    let count = bounds(cx.theme().muted_foreground);
+                    let (left, right) = if direction.is_rtl() {
+                        (count, label)
+                    } else {
+                        (label, count)
+                    };
+                    let gap = (right.left().as_f32() - left.right().as_f32()) / w.scale_factor();
+                    let center = (left.left().as_f32() + right.right().as_f32()) * 0.5 / w.scale_factor();
+                    let expected_gap = super::inline_gap(cx.theme()).as_f32();
+                    assert!((gap - expected_gap).abs() <= 1., "width {width}, gap {gap}");
+                    assert!((center - width * 0.5).abs() <= 1., "width {width}, center {center}");
+                    (label.size.width, count.size.width)
+                })
+            };
+            let (wide_label, wide_count) = measure(400.);
+            for width in [84., 108., 112.] {
+                let (narrow_label, narrow_count) = measure(width);
+                assert!(narrow_label < wide_label);
+                assert_eq!(narrow_count, wide_count);
+            }
+        }
+    }
+
+    #[test]
+    fn counts_are_announced_with_their_labels_and_preserve_custom_children() {
+        use crate::tests::{accessibility_nodes, themed_app};
+        struct Host;
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                TabBar::new("tabs")
+                    .selected_index(0)
+                    .child(Tab::new().label("All").count(128))
+                    .child(Tab::new().label("Open").count(0).disabled(true))
+                    .child(Tab::new().label("Done").count(None))
+                    .child(Tab::new().count(7))
+                    .child(Tab::new().label("New\nmessages").count(3))
+                    .child(
+                        Tab::new()
+                            .label("Shared")
+                            .count(2)
+                            .child(div().size(px(8.)).debug_selector(|| "trailing".into())),
+                    )
+            }
+        }
+
+        let mut app = themed_app();
+        let (_, cx) = app.add_window_view(|_, _| Host);
+        cx.simulate_accessibility_activation();
+        cx.update(|w, cx| {
+            w.refresh();
+            w.draw(cx).clear(cx);
+            let nodes = accessibility_nodes(w);
+            for label in ["All, 128", "Open, 0", "Done", "7", "New\nmessages, 3", "Shared, 2"] {
+                assert!(
+                    nodes
+                        .values()
+                        .any(|n| n["aria"]["role"] == "Tab" && n["aria"]["label"] == label),
+                    "missing tab label {label:?}"
+                );
+            }
+        });
+        assert_eq!(cx.debug_bounds("trailing").unwrap().size.width, px(8.));
     }
 }
