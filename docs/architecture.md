@@ -28,7 +28,7 @@ Base 从 [lib.rs](../crates/base/src/lib.rs) 注册按键并导出公共接口�
 
 模块内按职责拆分文件。数据模型放在 `model.rs`，独立的键盘和指针逻辑分别放在 `keys.rs` 和 `pointer.rs`。多种输入方式共同控制焦点和弹层时，可以像 [Select](../crates/base/src/select/interaction.rs) 一样把相关逻辑放在 `interaction.rs`。
 
-多个控件共用的逻辑留在对应的共享模块里。例如 [overlay](../crates/base/src/overlay/) 处理弹层的锚点与翻转。[navigation/tree.rs](../crates/base/src/navigation/tree.rs) 管理侧边栏导航分支，[tree/model.rs](../crates/base/src/tree/model.rs) 管理树控件的节点与可见行。
+多个控件共用的逻辑留在对应的共享模块里。例如 [menu](../crates/base/src/menu/) 管理菜单层级和选择，[overlay](../crates/base/src/overlay/) 处理弹层的锚点与翻转。[navigation/tree.rs](../crates/base/src/navigation/tree.rs) 管理侧边栏导航分支，[tree/model.rs](../crates/base/src/tree/model.rs) 管理树控件的节点与可见行。
 
 以 Button 为例，修改按钮的外观和行为时按下表定位。
 
@@ -56,6 +56,9 @@ Base 从 [lib.rs](../crates/base/src/lib.rs) 注册按键并导出公共接口�
 | 数据表格 | [表格语义](../crates/base/src/table/mod.rs)、[活动行、焦点和过期事件检查](../crates/base/src/table/navigation.rs) | [数据和回调](../crates/ui/src/table/data_table/mod.rs)、[列布局与滚动](../crates/ui/src/table/data_table/view.rs) |
 | 指针与触摸拖动 | [拖动生命周期](../crates/base/src/interaction/drag.rs)、[面板尺寸](../crates/base/src/resize/panels.rs)、[滑块刻度](../crates/base/src/slider/scale.rs)和[输入](../crates/base/src/slider/mod.rs) | [分栏](../crates/ui/src/resizable/mod.rs)、[滑块](../crates/ui/src/slider/mod.rs) |
 | 窗口与弹层 | [窗口初始化](../crates/ui/src/surface/mod.rs)、[订阅清理](../crates/ui/src/surface/registration.rs)、[弹层顺序与焦点恢复](../crates/ui/src/overlay/) | [对话框](../crates/ui/src/dialog/)、[抽屉](../crates/ui/src/sheet/)、[通知](../crates/ui/src/notification/) |
+| 多级菜单 | [层级和焦点恢复](../crates/base/src/menu/mod.rs)、[键盘导航](../crates/base/src/menu/keys.rs)、[悬停与指针路径](../crates/base/src/menu/pointer.rs) | [下拉菜单](../crates/ui/src/menu/dropdown.rs)、[右键菜单](../crates/ui/src/menu/context_menu.rs) |
+
+两种菜单分别处理触发方式和定位。每个打开的菜单拥有一个 `MenuState` 和一个焦点句柄。Base 通过 `MenuPanel` 直接读取各层的可用项、名称和子菜单标记，每层只保存一份条目。[UI 交互处理](../crates/ui/src/menu/interaction.rs)按需构建子菜单、调度计时器并派发命令。[共用视图](../crates/ui/src/menu/view.rs)负责绘制各层和标记当前活动项。
 
 `Select` 和 `DatePicker` 共用 [combo_box](../crates/base/src/overlay/combo_box.rs) 触发器。刷新选项时，[SelectState](../crates/base/src/select/model.rs) 先核对已选项在原位置的值。如果位置改变或有保留的缺失项，就按新列表的顺序重新匹配。每次刷新都会更新筛选结果并使旧的点击事件失效。
 
@@ -84,7 +87,7 @@ Base 从 [lib.rs](../crates/base/src/lib.rs) 注册按键并导出公共接口�
 
 ## 测试与基准
 
-单元测试通过 `#[cfg(test)]` 加载。局部规则直接写在实现文件的 `mod tests { … }` 里。多组场景放在所属模块的 `tests.rs`。拆分测试文件时，将入口移到 `tests/mod.rs`，把共用视图放在入口，按行为组织同级文件。见[滚动测试](../crates/base/src/scroll/tests/mod.rs)。跨包复用的无头测试操作放在 [test_support.rs](../crates/base/src/test_support.rs)。
+单元测试通过 `#[cfg(test)]` 加载。局部规则直接写在实现文件的 `mod tests { … }` 里。多组场景放在所属模块的 `tests.rs`。拆分测试文件时，将入口移到 `tests/mod.rs`，把共用视图放在入口，按行为组织同级文件。见[滚动测试](../crates/base/src/scroll/tests/mod.rs)和[菜单测试](../crates/ui/src/menu/tests/mod.rs)。跨包复用的无头测试操作放在 [test_support.rs](../crates/base/src/test_support.rs)。
 
 | 目的 | 位置 |
 | --- | --- |

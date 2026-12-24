@@ -1,7 +1,7 @@
 //! Anchor popup panels to their triggers during GPUI prepaint.
 
 use crate::ActiveTheme as _;
-use gpui::{Anchor, App, AvailableSpace, Bounds, IntoElement, Pixels, Point, Window};
+use gpui::{Anchor, AnyElement, App, AvailableSpace, Bounds, IntoElement, Pixels, Point, Window};
 
 pub(crate) fn show(
     trigger: Bounds<Pixels>,
@@ -16,6 +16,22 @@ pub(crate) fn show(
     let mut popup = treen_base::anchored_popover(trigger, anchor, gap, cx.theme().space().sm, panel).into_any_element();
     let space = window.viewport_size().map(AvailableSpace::Definite);
     popup.prepaint_as_root(Point::default(), space, window, cx);
+}
+
+/// Prepaint inside the root menu's overlay. The caller paints all panels in order.
+pub(crate) fn prepaint_submenu(
+    row: Bounds<Pixels>,
+    panel: AnyElement,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let space = cx.theme().space();
+    let direction = treen_base::LayoutDirection::global(cx);
+    let mut popup =
+        treen_base::anchored_submenu(row, direction, space.xs * 2., space.xs, space.sm, panel).into_any_element();
+    let room = window.viewport_size().map(AvailableSpace::Definite);
+    popup.prepaint_as_root(Point::default(), room, window, cx);
+    popup
 }
 
 #[cfg(test)]

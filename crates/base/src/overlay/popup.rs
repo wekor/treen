@@ -1,12 +1,12 @@
 //! Shared popup commands, keyboard bindings and anchored placement.
 
-use crate::Step;
+use crate::{LayoutDirection, Step};
 use gpui::*;
 
 /// Keep popups above modal surfaces but below tooltips.
 pub const POPUP_PRIORITY: usize = 100;
 
-/// Add as the first child of an occluding popup. A press in a deferred child
+/// Add as the first child of an occluding popup. A press in a child
 /// menu belongs to that menu, even when it lies beyond the parent panel.
 /// Pass the trigger bounds if the trigger handles its own toggle.
 pub fn dismiss_on_outside_press(
@@ -59,7 +59,7 @@ pub enum PopupAction {
 }
 
 // Navigation and activation may have a narrower scope than dismissal and traversal.
-pub(super) fn bind_keys(cx: &mut App, scope: &str, controls: &str) {
+pub(crate) fn bind_keys(cx: &mut App, scope: &str, controls: &str) {
     use PopupAction::*;
     cx.bind_keys([
         KeyBinding::new("up", Move(Step::Previous), Some(controls)),
@@ -83,4 +83,33 @@ pub fn anchored_popup(
     content: impl IntoElement,
 ) -> impl IntoElement {
     super::anchored_popover(trigger, Anchor::TopLeft, gap, inset, content)
+}
+
+/// Place a submenu beside its row, at the end of the row in the layout direction.
+/// Use inside the root menu overlay, outside its scrolling items. Expanding the
+/// target keeps the spacing and first-row alignment when GPUI flips the panel.
+pub fn anchored_submenu(
+    row: Bounds<Pixels>,
+    direction: LayoutDirection,
+    gap: Pixels,
+    lift: Pixels,
+    inset: Pixels,
+    panel: impl IntoElement,
+) -> impl IntoElement {
+    let (corner, side) = if direction.is_rtl() {
+        (Anchor::TopRight, Anchor::TopLeft)
+    } else {
+        (Anchor::TopLeft, Anchor::TopRight)
+    };
+    let target = row.extend(Edges {
+        top: lift,
+        bottom: lift,
+        left: gap,
+        right: gap,
+    });
+    anchored()
+        .anchor(corner)
+        .attach(target, side)
+        .snap_to_window_with_margin(inset)
+        .child(panel)
 }

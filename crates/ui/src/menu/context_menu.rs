@@ -3,11 +3,11 @@ use std::{cell::Cell, rc::Rc};
 
 use gpui::*;
 
-use super::{Build, PopupMenu, ShowContextMenu, view::coming_in};
+use super::{MenuBuilder, PopupMenu, ShowContextMenu, view::coming_in};
 use crate::overlay::WindowLayers;
 
 /// A single context menu per window, anchored at the pointer or keyboard target.
-pub(crate) struct ContextMenu {
+pub(crate) struct OpenContextMenu {
     at: Point<Pixels>,
     // A row is highlighted exactly while its menu occupies this window's slot.
     source: Option<(EntityId, SharedString)>,
@@ -22,6 +22,7 @@ pub(crate) fn context_menu_source(owner: EntityId, window: &Window, cx: &App) ->
 }
 
 /// Show a context menu at a position in window coordinates.
+/// Passing the active menu again moves it. Build a fresh menu after dismissal.
 pub fn open_context_menu(at: Point<Pixels>, menu: Entity<PopupMenu>, window: &mut Window, cx: &mut App) {
     open_context_menu_for(at, menu, None, window, cx);
 }
@@ -33,13 +34,23 @@ pub(crate) fn open_context_menu_for(
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
-    if menu.read(cx).entries.is_empty() {
+    if menu.read(cx).is_empty() || menu.read(cx).state().is_dismissed() {
         return false;
+    }
+    if let Some(open) = WindowLayers::get_mut(window, cx).and_then(|layers| layers.menu.as_mut()) {
+        if open.menu == menu {
+            open.at = at;
+            open.source = source;
+            window.refresh();
+            return true;
+        }
+        // Restore the original target before the replacement captures focus.
+        let previous = open.menu.clone();
+        previous.update(cx, |m, cx| m.dismiss(window, cx));
     }
     let restore = window.focused(cx);
     menu.update(cx, |m, cx| {
-        m.restore = restore.map(|f| f.downgrade());
-        m.focus.focus(window, cx);
+        m.state_mut().focus_from(restore.as_ref(), window, cx);
     });
     let dismissed = window.subscribe(&menu, cx, |source, _: &DismissEvent, window, cx| {
         let Some(layers) = WindowLayers::get_mut(window, cx) else {
@@ -50,7 +61,7 @@ pub(crate) fn open_context_menu_for(
             window.refresh();
         }
     });
-    WindowLayers::for_window(window, cx).menu = Some(ContextMenu {
+    WindowLayers::for_window(window, cx).menu = Some(OpenContextMenu {
         at,
         source,
         menu,
@@ -100,9 +111,9 @@ pub trait ContextMenuExt: InteractiveElement + Sized {
     }
 }
 
-fn right_click_menu<T: InteractiveElement>(target: T, build: Build) -> T {
+fn right_click_menu<T: InteractiveElement>(target: T, build: Rc<MenuBuilder>) -> T {
     target.on_mouse_down(MouseButton::Right, move |e, window, cx| {
-        let menu = PopupMenu::build(window, cx, |m, w, cx| build(m, w, cx));
+        let menu = PopupMenu::build(window, cx, build.as_ref());
         if open_context_menu_for(e.position, menu, None, window, cx) {
             cx.stop_propagation();
         }
@@ -110,7 +121,7 @@ fn right_click_menu<T: InteractiveElement>(target: T, build: Build) -> T {
 }
 
 // Keep the layout requirement local so custom leaf elements can still use the extension.
-fn anchored_menu<T: InteractiveElement + ParentElement>(target: T, build: Build) -> T {
+fn anchored_menu<T: InteractiveElement + ParentElement>(target: T, build: Rc<MenuBuilder>) -> T {
     let anchor = Rc::new(Cell::new(Point::default()));
     let measured = anchor.clone();
     right_click_menu(target, build.clone())
@@ -118,7 +129,7 @@ fn anchored_menu<T: InteractiveElement + ParentElement>(target: T, build: Build)
             measured.set(bounds.bottom_left())
         }))
         .on_action(move |_: &ShowContextMenu, window, cx| {
-            let menu = PopupMenu::build(window, cx, |m, w, cx| build(m, w, cx));
+            let menu = PopupMenu::build(window, cx, build.as_ref());
             menu.update(cx, |m, cx| m.step(treen_base::Step::First, cx));
             if !open_context_menu_for(anchor.get(), menu, None, window, cx) {
                 cx.propagate();

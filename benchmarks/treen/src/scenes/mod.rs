@@ -76,6 +76,7 @@ pub fn build(name: &str, window: &mut Window, cx: &mut Context<Host>) -> Box<dyn
         "sheet" => sheet::new(window, cx),
         "popover" => popover::new(window, cx),
         "menu" => menu::new(window, cx),
+        "submenu" => menu::submenu(window, cx),
         "tooltip" => tooltip::new(window, cx),
         "notification" => notification::new(window, cx),
         "table" => table::new(window, cx),

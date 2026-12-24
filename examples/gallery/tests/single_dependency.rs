@@ -49,6 +49,30 @@ mod tests {
     }
 
     #[test]
+    fn menu_examples_need_only_the_public_treen_imports() {
+        use treen::{
+            Button, ContextMenu as _, ContextMenuItem, ContextMenuSub, DropdownMenu as _, DropdownMenuItem,
+            DropdownMenuSub, prelude::*,
+        };
+
+        let dropdown = Button::new("more").label("More").dropdown_menu(|menu, _, _| {
+            menu.item(DropdownMenuSub::new("Share", |menu, _, _| {
+                menu.item(DropdownMenuItem::new("Copy link"))
+            }))
+        });
+        let _ = div()
+            .id("target")
+            .focusable()
+            .tab_stop(true)
+            .child(dropdown)
+            .context_menu(|menu, _, _| {
+                menu.item(ContextMenuSub::new("Share", |menu, _, _| {
+                    menu.item(ContextMenuItem::new("Copy link"))
+                }))
+            });
+    }
+
+    #[test]
     fn a_locale_change_refreshes_cached_views_in_both_windows() {
         use std::sync::Arc;
         use treen::gpui::*;

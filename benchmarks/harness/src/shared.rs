@@ -2,7 +2,7 @@
 
 use crate::{AVATARS, After, Host, LABELS, Scene, content_center, hover, scroll};
 use gpui::*;
-use std::path::Path;
+use std::{cell::Cell, path::Path, rc::Rc};
 
 pub fn page(render: impl Fn(&App) -> Div + 'static) -> Box<dyn Scene> {
     struct Page<F>(F);
@@ -74,5 +74,64 @@ impl Scene for Scrolling {
             .track_scroll(&self.scroll)
             .child(div().h(px(32000.)).w_full().flex_none().bg(rgb(0x425264)));
         (self.render)(viewport, &self.scroll, window, cx).into_any_element()
+    }
+}
+
+/// Each library renders the last row through its custom item API. Checking the
+/// depth keeps a missed keyboard event from producing a faster benchmark.
+#[derive(Clone, Default)]
+pub struct SubmenuDepth(Rc<Cell<usize>>);
+
+impl SubmenuDepth {
+    pub fn last_row(&self, depth: usize) -> AnyElement {
+        self.0.set(self.0.get().max(depth));
+        div()
+            .child(format!("Command {}", crate::SUBMENU_ITEMS - 1))
+            .into_any_element()
+    }
+}
+
+pub fn submenu<V: Render + Focusable>(menu: Entity<V>, depth: SubmenuDepth) -> Box<dyn Scene> {
+    Box::new(Submenu { menu, depth })
+}
+
+struct Submenu<V> {
+    menu: Entity<V>,
+    depth: SubmenuDepth,
+}
+
+impl<V: Render + Focusable> Scene for Submenu<V> {
+    fn render(&mut self, _: usize, _: &mut Window, _: &mut Context<Host>) -> AnyElement {
+        div()
+            .absolute()
+            .top(px(40.))
+            .left(px(40.))
+            .child(self.menu.clone())
+            .into_any_element()
+    }
+
+    fn setup(&mut self, window: &mut Window, cx: &mut Context<Host>) -> After {
+        self.menu.focus_handle(cx).focus(window, cx);
+        crate::key("down")
+    }
+
+    fn redraw(&self) -> bool {
+        false
+    }
+
+    fn step(&mut self, frame: usize, _: &mut Window, _: &mut Context<Host>) -> After {
+        // The first command of each level is a leaf. Move to the trigger,
+        // enter, then retrace the same path to the first command of the root.
+        const KEYS: [&str; 10] = [
+            "down", "right", "down", "right", "down", "up", "left", "up", "left", "up",
+        ];
+        let phase = frame % KEYS.len();
+        let visible = self.depth.0.replace(0);
+        if phase == 5 {
+            assert_eq!(visible, 3, "third level did not render at frame {frame}");
+        } else if phase == 0 && frame > 0 {
+            assert_eq!(visible, 1, "failed to return to the root at frame {frame}");
+        }
+        crate::key(KEYS[phase])
     }
 }

@@ -1,15 +1,18 @@
 use gpui::*;
 use gpui_kit::component::{
     button::Button,
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
 };
-use harness::{After, Host, MENU_ITEMS, MENU_SEPARATOR_EVERY, Scene};
+use harness::{
+    After, Host, MENU_ITEMS, MENU_SEPARATOR_EVERY, SUBMENU_ITEMS, Scene,
+    shared::{self, SubmenuDepth},
+};
 
 pub fn new(_window: &mut Window, _cx: &mut Context<Host>) -> Box<dyn Scene> {
     Box::new(Menu)
 }
 
-/// Kit caps a long menu at half the window (400 px here) and scrolls it; Treen needs the cap set.
+/// Use the same scroll viewport for both libraries.
 const MAX_HEIGHT: f32 = 400.;
 
 struct Menu;
@@ -73,4 +76,29 @@ fn click(position: Point<Pixels>) -> After {
             cx,
         );
     }))
+}
+
+pub fn submenu(window: &mut Window, cx: &mut Context<Host>) -> Box<dyn Scene> {
+    let depth = SubmenuDepth::default();
+    let menu = PopupMenu::build(window, cx, |m, w, cx| level(m, w, cx, 1, depth.clone()));
+    shared::submenu(menu, depth)
+}
+
+fn level(
+    mut m: PopupMenu,
+    w: &mut Window,
+    cx: &mut Context<PopupMenu>,
+    depth: usize,
+    probe: SubmenuDepth,
+) -> PopupMenu {
+    for i in 0..SUBMENU_ITEMS - 1 {
+        let label = format!("Command {i}");
+        if i == 1 && depth < 3 {
+            let probe = probe.clone();
+            m = m.submenu(label, w, cx, move |m, w, cx| level(m, w, cx, depth + 1, probe.clone()));
+        } else {
+            m = m.item(PopupMenuItem::new(label));
+        }
+    }
+    m.item(PopupMenuItem::element(move |_, _| probe.last_row(depth)))
 }

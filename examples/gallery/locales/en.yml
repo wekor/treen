@@ -9,6 +9,7 @@ bookmark: "Bookmark"
 applied: "Applied"
 toggle_preview: "Toggle preview"
 examples:
+  submenu: "Submenu"
   xsmall: "Extra small"
   medium: "Medium"
   section_styles: "Section styles"
@@ -150,9 +151,11 @@ descriptions:
   card: "Group related information and actions."
   checkbox: "Select independent options or show a partially selected group."
   collapsible: "Show or hide a section without changing the rest of the page."
+  context_menu: "Right-click the target or focus it and press Shift+F10."
   date_picker: "Choose a date, range or preset in a popover."
   description_list: "Present a record as a list of labels and values."
   dialog: "Open a panel for details or a form. Press Esc to dismiss it."
+  dropdown_menu: "Open a menu from a button and explore nested actions."
   empty: "Explain an empty state and offer a next step."
   form: "Pair labels with fields and try the required field validation."
   icon: "SVG icons inherit text color. Search and copy an icon, or use Image for full color."
@@ -160,7 +163,6 @@ descriptions:
   input: "Enter one line of text, clear a field or reveal a password."
   kbd: "Display keys and shortcuts using the current platform’s conventions."
   link: "Use a text link to navigate to related content."
-  menu: "Click a trigger to open its menu, or right-click the context menu example."
   notification: "Click a button to show a temporary notification."
   number_input: "Enter a number or step through values with different limits and precision."
   pagination: "Move between pages and see how long ranges collapse."
@@ -197,9 +199,11 @@ names:
   card: Card
   checkbox: Checkbox
   collapsible: "Collapsible"
+  context_menu: "Context Menu"
   date_picker: Date Picker
   description_list: Description List
   dialog: Dialog
+  dropdown_menu: "Dropdown Menu"
   empty: Empty
   form: Form
   icon: Icon
@@ -207,7 +211,6 @@ names:
   input: Input
   kbd: Kbd
   link: Link
-  menu: Menu
   notification: Notification
   number_input: Number Input
   pagination: Pagination
@@ -269,6 +272,7 @@ upload: "Upload"
 add: "Add"
 download: "Download"
 more: "More"
+context_target: "Right-click here"
 selected: "Selected"
 title: "Project name"
 notes: "Enter notes"
@@ -317,3 +321,6 @@ title_sample: "Workspace"
 report: "Weekly report"
 report_detail: "Three batches are ready for review."
 copy: "Copy"
+share: "Share"
+email: "Email"
+copy_link: "Copy link"

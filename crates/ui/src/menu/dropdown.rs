@@ -5,7 +5,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use treen_base::Step;
 
-use super::{Build, PopupMenu, view::coming_in};
+use super::{MenuBuilder, PopupMenu, view::coming_in};
 use crate::{Button, overlay::popup};
 
 /// A button's menu, rebuilt from live page state each time it opens.
@@ -41,7 +41,7 @@ impl DropdownMenu for Button {}
 pub struct DropdownMenuPopover<T: DropdownMenu> {
     pub(super) id: ElementId,
     trigger: T,
-    build: Build,
+    build: Rc<MenuBuilder>,
     revision: usize,
 }
 
@@ -69,7 +69,7 @@ impl Dropdown {
     fn toggle(
         state: &Entity<Self>,
         trigger: &FocusHandle,
-        build: &Build,
+        build: &MenuBuilder,
         revision: usize,
         first: Option<Step>,
         window: &mut Window,
@@ -80,16 +80,15 @@ impl Dropdown {
             menu.update(cx, |m, cx| m.dismiss(window, cx));
             return;
         }
-        let menu = PopupMenu::build(window, cx, |m, window, cx| build(m, window, cx));
-        if menu.read(cx).entries.is_empty() {
+        let menu = PopupMenu::build(window, cx, build);
+        if menu.read(cx).is_empty() {
             return;
         }
         menu.update(cx, |m, cx| {
-            m.restore = Some(trigger.downgrade());
             if let Some(step) = first {
                 m.step(step, cx);
             }
-            m.focus.focus(window, cx);
+            m.state_mut().focus_from(Some(trigger), window, cx);
         });
         state.update(cx, |s, cx| {
             let dismissed = cx.subscribe(&menu, |s, source, _: &DismissEvent, cx| {
@@ -127,7 +126,7 @@ impl<T: DropdownMenu> RenderOnce for DropdownMenuPopover<T> {
         let trigger = button.selected(open).aria_expanded(open).when(!disabled, |button| {
             let state = state.clone();
             let toggle = move |first, window: &mut Window, cx: &mut App| {
-                Dropdown::toggle(&state, &focus, &self.build, self.revision, first, window, cx);
+                Dropdown::toggle(&state, &focus, self.build.as_ref(), self.revision, first, window, cx);
                 cx.stop_propagation();
             };
             let keyboard = toggle.clone();

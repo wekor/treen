@@ -87,6 +87,8 @@ cargo run --locked -p treen-gallery -- Icon
 cargo run --locked -p treen-gallery -- Image
 cargo run --locked -p treen-gallery -- Sidebar
 cargo run --locked -p treen-gallery -- "Number Input"
+cargo run --locked -p treen-gallery -- "Dropdown Menu"
+cargo run --locked -p treen-gallery -- "Context Menu"
 ```
 
 Each page starts with a live example, followed by basic usage and variants. Each section has its own **Preview** and **Code** tabs and a button to copy the Rust snippet.

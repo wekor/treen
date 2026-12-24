@@ -99,7 +99,61 @@ cx.open_window(options, treen::init(Home::new))
 
 [键盘处理](../crates/ui/src/surface/keyboard.rs)首次安装默认规则时，将已有的宿主规则按原顺序放在默认规则之后。后续窗口复用同一张按键表。宿主清空整张表后，下次打开 Treen 窗口时会按同样的顺序重新安装。窗口尚无焦点时，只有当前按键表将 Tab 或 Shift+Tab 解析为 Treen 的遍历动作，组件库才会移动焦点。
 
-菜单项可用 `PopupMenuItem::action(Edit)` 派发 GPUI 命令，或用 `on_click` 注册闭包。两者最后一次设置生效。菜单关闭并恢复焦点后执行一次，取消和禁用均不触发。菜单按目标焦点的快捷键上下文显示最高优先级的绑定。自定义按钮和提示可通过 `Kbd::shortcut_for`、`Tooltip::for_action` 查询同一绑定，解绑后省略提示中的按键。
+## 菜单
+
+按触发方式选择入口。命名沿用 shadcn/ui 的 [Dropdown Menu](https://ui.shadcn.com/docs/components/base/dropdown-menu) 和 [Context Menu](https://ui.shadcn.com/docs/components/base/context-menu)。从 `treen` 根模块导入对应的扩展 trait 和需要的条目即可。
+
+| 入口 | 触发方式 | 普通项 | 子菜单 |
+| --- | --- | --- | --- |
+| [`DropdownMenu`](../examples/gallery/src/pages/dropdown_menu.rs) | `button.dropdown_menu(...)`，点击按钮或按 Enter、空格、↑、↓ | `DropdownMenuItem` | `DropdownMenuSub` |
+| [`ContextMenu`](../examples/gallery/src/pages/context_menu.rs) | `div().context_menu(...)`，右键点击或在焦点位于容器内时按 Shift+F10 | `ContextMenuItem` | `ContextMenuSub` |
+
+```rust
+use treen::{Button, DropdownMenu as _, DropdownMenuItem, DropdownMenuSub};
+
+Button::new("more").label("更多").dropdown_menu(move |menu, _, _| {
+    menu.item(DropdownMenuItem::new("编辑").action(Edit))
+        .item(DropdownMenuSub::new("分享", |menu, _, _| {
+            menu.item(DropdownMenuItem::new("复制链接").action(CopyLink))
+        }).disabled(!can_share))
+})
+```
+
+两种入口的条目都是 `treen::menu` 中同一类型的再导出。如果工具栏和右键菜单提供相同的命令，可以像 [Gallery](../examples/gallery/src/pages/menu.rs) 一样只写一个构建函数。原有的 `treen::menu` 导入仍然可用。
+
+```rust
+use treen::{Button, ContextMenu as _, DropdownMenu as _, prelude::*};
+use treen::menu::{PopupMenu, PopupMenuItem};
+
+fn actions(menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>) -> PopupMenu {
+    menu.item(PopupMenuItem::new("编辑").action(Edit))
+        .item(PopupMenuItem::new("复制").action(Copy))
+}
+
+let toolbar = Button::new("more").label("更多").dropdown_menu(actions);
+let row = div().id("row").focusable().tab_stop(true).child("文档").context_menu(actions);
+```
+
+| 类型 | 构建与配置 |
+| --- | --- |
+| `PopupMenu` | `item(entry)` 追加普通项或子菜单，`separator()` 分组，`min_width(width)` 和 `max_height(height)` 设置当前面板的尺寸限制。 |
+| `PopupMenuItem` | `new(label)` 显示文字，`element(draw)` 自定义内容。用 `action(action)` 派发 GPUI 命令或 `on_click(handler)` 处理激活，`destructive()` 标记危险操作。 |
+| `PopupMenuSub` | `new(label, build)` 或 `element(draw, build)` 创建子菜单。第一个参数定义触发项，第二个参数在每次展开时构建子菜单。空菜单不会展开。 |
+
+普通项和子菜单都支持 `icon(icon)`、`disabled(bool)` 和 `accessibility_label(name)`。禁用的子菜单不会调用构建函数。子菜单只负责展开，编译器会拒绝在它上面调用 `action` 或 `on_click`。
+
+如果已使用开发版的 `PopupMenuItem::new(label).submenu(build)`，请改成 `PopupMenuSub::new(label, build)`。自定义内容使用 `PopupMenuSub::element(draw, build)`。
+
+普通项的 `action` 和 `on_click` 以最后一次设置为准。菜单关闭并恢复焦点后执行一次，取消和禁用均不触发。`on_click` 接受 `FnOnce`，可以直接移交捕获值的所有权。子菜单可反复展开，构建函数使用 `Fn`。
+
+菜单按目标焦点的快捷键上下文显示最高优先级的绑定。自定义按钮和提示可通过 `Kbd::shortcut_for`、`Tooltip::for_action` 查询同一绑定，解绑后省略提示中的按键。
+
+- 指针停留 100 毫秒后展开子菜单，提前移开会取消展开。点击会立即展开。移到禁用项或分隔线上会清除当前选择，Enter 不会误执行上一项。
+- 指针斜着移向已展开的子菜单时，途中经过的项不会收起它。300 毫秒内没有到达才改选指针下的项。
+- 指向行尾的方向键、Enter 和空格进入子菜单并高亮第一个可用项，另一侧的方向键回到父项。从右向左布局时左右键互换。
+- Esc 每次收起最深的一层并回到父项，在根菜单按 Esc 会关闭菜单。Tab 和 Shift+Tab 关闭所有层级，从触发控件继续遍历焦点。子菜单里的命令先关闭整个菜单并恢复焦点，再执行一次。
+- 子菜单显示在父项行尾一侧，空间不足时由 GPUI 移到另一侧。每层按窗口高度自动限制可滚动区域，可用 `max_height` 设定更小的上限。键盘选中的项会滚入视口。父项完全滚出视口时，关联的子菜单会收起。
+- 所有层级共用根菜单的焦点，辅助技术通过活动后代读取当前项。子菜单沿用父项的无障碍名称。使用自定义内容时，可用 `accessibility_label` 提供名称。
 
 ## 窗口句柄
 

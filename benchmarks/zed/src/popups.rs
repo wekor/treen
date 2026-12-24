@@ -6,6 +6,16 @@ pub fn new(name: &'static str, window: &mut Window, cx: &mut Context<Host>) -> B
         return Box::new(Popovers::default());
     }
     cx.bind_keys([gpui::KeyBinding::new("down", menu::SelectNext, Some("menu"))]);
+    if name == "submenu" {
+        cx.bind_keys([
+            KeyBinding::new("up", menu::SelectPrevious, Some("menu")),
+            KeyBinding::new("right", menu::SelectChild, Some("menu")),
+            KeyBinding::new("left", menu::SelectParent, Some("menu")),
+        ]);
+        let depth = harness::shared::SubmenuDepth::default();
+        let menu = ui::ContextMenu::build(window, cx, |m, _, _| level(m, 1, depth.clone()));
+        return harness::shared::submenu(menu, depth);
+    }
     let select = name == "select";
     let count = if select { SELECT_ITEMS } else { MENU_ITEMS };
     let menu = ui::ContextMenu::build(window, cx, |mut m, _, _| {
@@ -131,4 +141,17 @@ impl Scene for Popovers {
             }))
             .into_any_element()
     }
+}
+
+fn level(mut m: ui::ContextMenu, depth: usize, probe: harness::shared::SubmenuDepth) -> ui::ContextMenu {
+    for i in 0..harness::SUBMENU_ITEMS - 1 {
+        let label = format!("Command {i}");
+        if i == 1 && depth < 3 {
+            let probe = probe.clone();
+            m = m.submenu(label, move |m, _, _| level(m, depth + 1, probe.clone()));
+        } else {
+            m = m.entry(label, None, |_, _| {});
+        }
+    }
+    m.custom_entry(move |_, _| probe.last_row(depth), |_, _| {})
 }

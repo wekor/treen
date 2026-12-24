@@ -3,8 +3,9 @@
 //! Use [`Pressable`] for actions and [`checkbox`] or [`switch`] for controlled values.
 //! Use [`radio_group`] for a single choice among several [`RadioOption`]s.
 //! Use [`tab_list`] for manual tab activation and [`bind_keys`] once at startup for
-//! [`Modal`], [`menu`], [`PopoverState`] and [`combo_box`] keyboard handling.
+//! [`Modal`], [`menu()`], [`PopoverState`] and [`combo_box`] keyboard handling.
 //! Use [`select::SelectState`] for searchable single and multiple selection.
+//! Use [`MenuState`] with your own [`MenuPanel`] for nested menu navigation.
 //! Use [`VirtualList`] for uniform or measured rows, [`table`] for accessible structure and
 //! [`Scrollbar`] to attach pointer input to a scroll handle. [`ToastQueue`] tracks notification lifetimes.
 //! Use [`Splitter`] for two panes, [`SliderScale`] for stepped values, [`disclosure`] for a single
@@ -26,6 +27,7 @@ mod disclosure;
 pub mod field;
 pub mod input;
 mod interaction;
+mod menu;
 pub mod motion;
 mod navigation;
 mod overlay;
@@ -40,14 +42,15 @@ pub mod tree;
 pub use choice::{OnToggle, RadioOption, checkbox, radio_group, switch};
 pub use disclosure::{AccordionEntry, AccordionOptions, OnAccordionChange, accordion, disclosure};
 pub use interaction::{ClickHandlers, ControlState, LayoutDirection, Pressable, Step, control_root};
+pub use menu::{MenuArrow, MenuEffect, MenuLevel, MenuPanel, MenuRow, MenuState, menu};
 pub use motion::Transition;
 pub use navigation::{
     NavigationBranch, NavigationItem, NavigationLayout, NavigationLevel, NavigationRow, NavigationTree, PageItem,
     Pagination, Typeahead, navigation_list, tab_list, tab_list_with_ids, virtual_navigation,
 };
 pub use overlay::{
-    Modal, POPUP_PRIORITY, PopoverChange, PopoverState, PopupAction, anchored_popover, anchored_popup, combo_box,
-    dismiss_on_outside_press, focus_within, menu,
+    Modal, POPUP_PRIORITY, PopoverChange, PopoverState, PopupAction, anchored_popover, anchored_popup,
+    anchored_submenu, combo_box, dismiss_on_outside_press, focus_within,
 };
 pub use resize::{OnPanelResize, OnResize, PanelGroup, PanelSize, Splitter, resize_handle};
 pub use scroll::{ScrollTarget, ScrollThumb, Scrollbar, VirtualList, scroll_bounce};
@@ -60,6 +63,7 @@ pub fn bind_keys(cx: &mut gpui::App) {
     calendar::bind_keys(cx);
     date_picker::bind_keys(cx);
     input::bind_keys(cx);
+    menu::bind_keys(cx);
     overlay::bind_keys(cx);
     table::bind_keys(cx);
     tree::bind_keys(cx);

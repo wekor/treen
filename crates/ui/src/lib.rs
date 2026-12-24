@@ -10,6 +10,7 @@
 //! | Layout and disclosure | [`Resizable`], [`ResizableGroup`], [`ResizablePanel`], [`Collapsible`], [`Accordion`], [`AccordionItem`] |
 //! | Content | [`Typography`], [`Icon`], [`Card`], [`Badge`] |
 //! | Data and navigation | [`table`], [`Pagination`], [`TabBar`], [`Sidebar`], [`SidebarItem`], [`VirtualSidebar`] |
+//! | Menus | [`DropdownMenu`], [`ContextMenu`], [`menu::PopupMenu`] |
 //! | Dialogs and feedback | [`open_dialog()`], [`Alert`], [`Notification`], [`Skeleton`] |
 //! | Interruptible motion | [`Transition`] |
 //!
@@ -156,6 +157,10 @@ pub use input::{Input, InputEvent, InputState, inline_search, search_input};
 pub use kbd::Kbd;
 pub use layout::{abreast, filter_box, h_flex, measure, v_flex};
 pub use link::Link;
+pub use menu::{
+    ContextMenuExt as ContextMenu, DropdownMenu, PopupMenuItem as ContextMenuItem, PopupMenuItem as DropdownMenuItem,
+    PopupMenuSub as ContextMenuSub, PopupMenuSub as DropdownMenuSub,
+};
 pub use notification::{Notification, notification_list, push_notification};
 pub use number_input::NumberInput;
 pub use overlay::{Overlay, OverlayId, clear_overlays, modal_layers};
