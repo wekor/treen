@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.2](https://github.com/wekor/treen/compare/v0.0.1...v0.0.2) - 2026-12-24
+
+### Added
+
+- add submenus to dropdown and context menus ([#6](https://github.com/wekor/treen/pull/6))
+
+### Fixed
+
+- show row focus rings only for keyboard focus ([#4](https://github.com/wekor/treen/pull/4))
+
+### Performance
+
+- speed up refreshing options in large selects ([#5](https://github.com/wekor/treen/pull/5))
+
 ## [0.0.1](https://github.com/wekor/treen/releases/tag/v0.0.1) - 2026-12-22
 
 The first release of Treen: desktop UI components for Rust, built on GPUI.
