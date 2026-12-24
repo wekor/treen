@@ -239,6 +239,26 @@ pub const SCENES: &[Spec] = &[
         "data",
         "STEPPERS steppers of STEPS steps \"Step {j}\" in a column; stepper k selects (k + frame) % STEPS",
     ),
+    spec(
+        "stepper_vertical",
+        "data",
+        "the stepper scene with every stepper laid out vertically",
+    ),
+    spec(
+        "stepper_click",
+        "data",
+        "the stepper scene with a selection handler on every stepper",
+    ),
+    spec(
+        "stepper_vertical_click",
+        "data",
+        "the stepper_vertical scene with a selection handler on every stepper",
+    ),
+    spec(
+        "stepper_detail",
+        "data",
+        "the stepper_vertical scene; every step adds the description \"Details of step {j} in stepper {k}\" and the child text \"Note {j}\"",
+    ),
     // Display.
     spec(
         "avatar",

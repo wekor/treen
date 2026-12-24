@@ -107,6 +107,7 @@ impl Gallery {
             let height = match page {
                 Component::Slider if index == 2 => 204.,
                 Component::Accordion => 284.,
+                Component::Stepper if index == 2 => 296.,
                 Component::Calendar => 344.,
                 Component::Table if variant.standalone => 362.,
                 Component::Resizable if variant.standalone => 264.,
