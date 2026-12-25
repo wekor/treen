@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.3](https://github.com/wekor/treen/compare/v0.0.2...v0.0.3) - 2026-12-25
+
+### Added
+
+- add a command palette ([#12](https://github.com/wekor/treen/pull/12))
+- [**breaking**] rename theme tokens and restyle components ([#10](https://github.com/wekor/treen/pull/10))
+
 ## [0.0.2](https://github.com/wekor/treen/compare/v0.0.1...v0.0.2) - 2026-12-24
 
 ### Added
