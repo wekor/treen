@@ -134,6 +134,7 @@ examples:
   from_left: "From the left"
   from_top: "From the top"
   from_bottom: "From the bottom"
+  custom_padding: "Custom padding"
   warning: "Warning"
   wide: "Wide"
   with_action: "With action"

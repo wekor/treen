@@ -721,6 +721,205 @@ fn sheet_scrolls_only_its_body_and_stops_building_as_soon_as_it_closes() {
     }
 }
 
+#[test]
+fn sheet_padding_replaces_the_inset_of_every_section() {
+    use gpui::{Bounds, Pixels, Styled as _, canvas};
+
+    for (custom, left, right, top, bottom) in [
+        (None, 16., 16., 16., 16.),
+        (Some((0., 0.)), 0., 0., 0., 0.),
+        (Some((24., 40.)), 24., 24., 40., 40.),
+    ] {
+        let (mut app, handle) = rendered_window();
+        let seen = Rc::new(std::array::from_fn::<_, 3, _>(|_| {
+            Cell::new(Bounds::<Pixels>::default())
+        }));
+        let marks = seen.clone();
+        app.update_window(handle, |_, w, cx| {
+            crate::open_sheet(w, cx, move |sheet, _, _| {
+                let mark = |index: usize| {
+                    let marks = marks.clone();
+                    canvas(move |bounds, _, _| marks[index].set(bounds), |_, _, _, _| {})
+                        .w_full()
+                        .h(px(32.))
+                };
+                let sheet = sheet.title(mark(0)).child(mark(1)).footer(mark(2));
+                match custom {
+                    Some((x, y)) => sheet.px(px(x)).py(px(y)),
+                    None => sheet,
+                }
+            });
+            redraw(w, cx);
+        })
+        .unwrap();
+        app.advance_clock(Duration::from_millis(800));
+        app.update_window(handle, |_, w, cx| {
+            redraw(w, cx);
+            let room = w.viewport_size();
+            let edge = room.width - px(384.);
+            let [title, body, footer] = seen.each_ref().map(Cell::get);
+            assert_eq!(title.top(), crate::title_bar::caption_height(w) + px(top));
+            // The heading always leaves room for the close button.
+            assert_eq!(room.width - title.right(), px(f32::max(right, 32.)));
+            for section in [body, footer] {
+                assert_eq!(room.width - section.right(), px(right), "custom={custom:?}");
+            }
+            for section in [title, body, footer] {
+                // The panel draws a one pixel border on its attached edge.
+                assert_eq!(section.left() - edge, px(left + 1.), "custom={custom:?}");
+            }
+            assert_eq!(room.height - footer.bottom(), px(bottom));
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn sheet_gap_and_close_button_follow_the_heading_inset() {
+    use gpui::{DefiniteLength, Styled as _, prelude::FluentBuilder as _, relative, rems};
+
+    struct Panel {
+        padding: DefiniteLength,
+        gap: f32,
+        body: bool,
+    }
+
+    impl Render for Panel {
+        fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let mark = |id: &'static str| div().debug_selector(move || id.into()).w_full().h(rems(1.5));
+            let sheet = crate::Sheet::new()
+                .side(crate::SheetSide::Top)
+                .w(px(400.))
+                .p(self.padding)
+                .gap(px(self.gap))
+                .title(mark("heading").h(rems(3.)))
+                .when(self.body, |s| s.child(mark("body")))
+                .footer(mark("footer"));
+            let panel = crate::sheet::draw(sheet, 1, 1., w, cx).on_children_prepainted(|sections, w, _| {
+                let heading = sections[0];
+                let close = sections.last().unwrap();
+                // The button stays on the first line of a two-line title.
+                let line = rems(1.5).to_pixels(w.rem_size());
+                assert_eq!(close.center().y, heading.bottom() - line * 1.5);
+                assert!(close.left() >= heading.right() - px(32.));
+            });
+            div().size_full().flex().items_start().child(panel)
+        }
+    }
+
+    for (padding, inset, gap, body) in [
+        (px(0.).into(), 0., 0., true),
+        (px(32.).into(), 32., 8., true),
+        (relative(0.01), 4., 6., true),
+        (relative(0.15), 60., 12., true),
+        (px(16.).into(), 16., 6., false),
+    ] {
+        let mut app = crate::tests::themed_app();
+        let (_, cx) = app.add_window_view(|_, _| Panel { padding, gap, body });
+        cx.update(redraw);
+        let title = cx.debug_bounds("heading").unwrap();
+        let footer = cx.debug_bounds("footer").unwrap();
+        assert_eq!(title.left(), footer.left());
+        assert_eq!(footer.size.width, px(400. - 2. * inset));
+        assert_eq!(title.size.width, px(400. - inset - f32::max(32., inset)));
+        let previous = if body {
+            let content = cx.debug_bounds("body").unwrap();
+            assert_eq!(content.top() - title.bottom(), px(gap));
+            assert_eq!(content.size.width, footer.size.width);
+            content
+        } else {
+            title
+        };
+        assert_eq!(footer.top() - previous.bottom(), px(gap));
+    }
+}
+
+#[test]
+fn sheet_percentage_padding_is_preserved_at_the_end_of_a_scroll() {
+    use crate::tests::dispatch_swipe;
+    use gpui::{Styled as _, canvas, relative};
+
+    let (mut app, handle) = rendered_window();
+    let bottom = Rc::new(Cell::new(px(0.)));
+    let seen = bottom.clone();
+    app.update_window(handle, |_, w, cx| {
+        cx.set_reduce_motion(true);
+        crate::open_sheet(w, cx, move |sheet, _, _| {
+            let seen = seen.clone();
+            sheet
+                .side(crate::SheetSide::Bottom)
+                .h(px(320.))
+                .py(relative(0.1))
+                .child(canvas(move |bounds, _, _| seen.set(bounds.bottom()), |_, (), _, _| {}).h(px(1600.)))
+        });
+        redraw(w, cx);
+        let room = w.viewport_size();
+        assert!(bottom.get() > room.height);
+        dispatch_swipe(point(room.width * 0.5, room.height - px(160.)), 0., -2000., w, cx);
+    })
+    .unwrap();
+    app.update_window(handle, |_, w, cx| {
+        redraw(w, cx);
+        let room = w.viewport_size();
+        assert_eq!(room.height - bottom.get(), room.width * 0.1);
+    })
+    .unwrap();
+}
+
+#[test]
+fn short_untitled_sheets_keep_the_close_button_inside_the_panel() {
+    use gpui::Styled as _;
+
+    struct ShortSheet(crate::SheetSide);
+
+    impl Render for ShortSheet {
+        fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let sheet = crate::Sheet::new().side(self.0).p_0().child(div().h(px(24.)));
+            let panel = crate::sheet::draw(sheet, 1, 1., w, cx).on_children_prepainted(|sections, _, _| {
+                let body = sections[0];
+                let close = sections.last().unwrap();
+                assert!(close.bottom() <= body.bottom(), "close={close:?}, body={body:?}");
+            });
+            div().size_full().flex().items_start().child(panel)
+        }
+    }
+
+    for side in [crate::SheetSide::Bottom, crate::SheetSide::Top] {
+        let mut app = crate::tests::themed_app();
+        let (_, cx) = app.add_window_view(|_, _| ShortSheet(side));
+        cx.update(redraw);
+    }
+}
+
+#[test]
+fn sheet_focus_starts_in_the_body_before_the_close_button() {
+    use gpui::Styled as _;
+
+    let (mut app, handle) = rendered_window();
+    let action = app
+        .update_window(handle, |_, w, cx| {
+            cx.set_reduce_motion(true);
+            let action = cx.focus_handle();
+            let focus = action.clone();
+            crate::open_sheet(w, cx, move |s, _, _| {
+                s.p(px(32.))
+                    .title("Details")
+                    .child(crate::Button::new("edit").track_focus(&focus).label("Edit"))
+            });
+            redraw(w, cx);
+            action
+        })
+        .unwrap();
+    app.update_window(handle, |_, w, cx| {
+        assert!(action.is_focused(w));
+        press("tab", w, cx);
+        redraw(w, cx);
+        press("enter", w, cx);
+        assert_empty(w, cx);
+    })
+    .unwrap();
+}
+
 fn check_sheet_scroll(side: crate::SheetSide, x: f32) {
     use gpui::{PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, Styled, TouchPhase, canvas};
 
