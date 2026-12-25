@@ -112,6 +112,7 @@ impl Gallery {
                 Component::Table if variant.standalone => 362.,
                 Component::Resizable if variant.standalone => 264.,
                 Component::DatePicker if variant.standalone => 196.,
+                Component::Command if section == 0 => 300.,
                 Component::VirtualList | Component::Table => 332.,
                 Component::Icon if section == 0 => 246.,
                 Component::Sidebar if section == 0 => 294.,

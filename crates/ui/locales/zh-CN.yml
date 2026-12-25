@@ -26,6 +26,9 @@ common:
   search: "搜索"
   select_all: "全选"
   show_password: "显示密码"
+command:
+  placeholder: "输入命令或搜索…"
+  palette: "命令面板"
 slider:
   lower: "下限"
   upper: "上限"

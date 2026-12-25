@@ -71,7 +71,7 @@ impl Kbd {
         label
     }
 
-    fn format_for(key: &Keystroke, os: OperatingSystem) -> String {
+    pub(crate) fn format_for(key: &Keystroke, os: OperatingSystem) -> String {
         let mut label = String::new();
         Self::push_key(&mut label, &key.modifiers, &key.key, os);
         label

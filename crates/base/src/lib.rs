@@ -5,6 +5,7 @@
 //! Use [`tab_list`] for manual tab activation and [`bind_keys`] once at startup for
 //! [`Modal`], [`menu()`], [`PopoverState`] and [`combo_box`] keyboard handling.
 //! Use [`select::SelectState`] for searchable single and multiple selection.
+//! Use [`command::CommandState`] for a searchable list of commands.
 //! Use [`MenuState`] with your own [`MenuPanel`] for nested menu navigation.
 //! Use [`VirtualList`] for uniform or measured rows, [`table`] for accessible structure and
 //! [`Scrollbar`] to attach pointer input to a scroll handle. [`ToastQueue`] tracks notification lifetimes.
@@ -22,6 +23,7 @@ pub mod test_support;
 
 pub mod calendar;
 mod choice;
+pub mod command;
 pub mod date_picker;
 mod disclosure;
 pub mod field;

@@ -51,6 +51,9 @@ pub struct TextState<const MULTI: bool> {
     validator: Option<Validator>,
     placeholder: SharedString,
     rows: usize,
+    // An editable combo box mounts this field's focus handle on the common
+    // ancestor of the editor surface and its options.
+    in_combo_box: bool,
     submit_on_secondary_enter: bool,
     disabled: bool,
     read_only: bool,
@@ -90,6 +93,7 @@ impl<const MULTI: bool> TextState<MULTI> {
             validator: None,
             placeholder: SharedString::default(),
             rows: if MULTI { 2 } else { 1 },
+            in_combo_box: false,
             submit_on_secondary_enter: false,
             disabled: false,
             read_only: false,

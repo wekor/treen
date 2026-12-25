@@ -30,6 +30,7 @@ pub(super) mod calendar;
 pub(super) mod card;
 pub(super) mod checkbox;
 pub(super) mod collapsible;
+pub(super) mod command;
 pub(super) mod context_menu;
 pub mod date_picker;
 pub(super) mod description_list;
@@ -163,6 +164,8 @@ pub(super) struct Examples {
     usage_number: Entity<InputState>,
     usage_area: Entity<TextareaState>,
     usage_select: Entity<treen::SelectState>,
+    usage_command: Entity<treen::CommandState>,
+    pub(super) commands: [Entity<treen::CommandState>; 2],
     usage_split: Pixels,
     usage_open: bool,
     usage_section: Option<SharedString>,
@@ -231,6 +234,8 @@ impl Examples {
             usage_select: cx.new(|cx| {
                 treen::SelectState::with_value(vec![treen::SelectItem::new("photo", tr("photo"))], Some("photo"), cx)
             }),
+            usage_command: command::usage(window, cx),
+            commands: command::states(window, cx),
             usage_split: px(180.),
             usage_open: true,
             usage_section: Some("sync".into()),

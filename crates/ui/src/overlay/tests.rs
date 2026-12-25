@@ -89,11 +89,11 @@ fn dialog_widths_respect_the_viewport_and_explicit_overrides() {
 }
 
 #[test]
-fn sheet_resolves_widths_against_the_whole_window() {
-    use crate::ActiveTheme as _;
+fn command_and_sheet_resolve_widths_against_the_whole_window() {
+    use crate::{ActiveTheme as _, Command, CommandGroup, CommandItem, CommandState};
     use gpui::{Length, Styled as _, canvas, prelude::FluentBuilder as _, relative};
 
-    for (viewport, rem, custom, _dialog, sheet) in [
+    for (viewport, rem, custom, dialog, sheet) in [
         (960., 16., None, 384., 384.),
         (640., 16., None, 384., 384.),
         (636., 16., None, 604., 477.),
@@ -125,6 +125,20 @@ fn sheet_resolves_widths_against_the_whole_window() {
                 px(viewport) - left.get() + inset,
                 px(sheet),
                 "sheet viewport={viewport}"
+            );
+            crate::close_sheet(w, cx);
+
+            let group = CommandGroup::untitled().item(CommandItem::new("Open"));
+            let state = cx.new(|cx| CommandState::new(vec![group], w, cx));
+            Command::new(&state)
+                .when_some(custom, |c, width| c.w(width))
+                .open(w, cx);
+            redraw(w, cx);
+            let rows = state.read(cx).scroll().bounds();
+            assert_eq!(
+                rows.size.width + cx.theme().space().s4 * 2.,
+                px(dialog),
+                "command viewport={viewport}"
             );
         })
         .unwrap();
@@ -801,6 +815,40 @@ fn closing_a_covered_form_keeps_the_alert_focused_and_skips_the_form_on_return()
         close_dialog(window, cx);
         super::forget(alert, window, cx);
         assert!(page.is_focused(window));
+    });
+}
+
+#[test]
+fn a_palette_reopened_during_exit_has_one_editor_and_keeps_the_original_return_target() {
+    let mut app = TestAppContext::single();
+    let cx = app.add_empty_window();
+    cx.update(|window, cx| {
+        let page = cx.focus_handle();
+        page.focus(window, cx);
+        let commands = cx.new(|cx| crate::CommandState::new(Vec::new(), window, cx));
+        let first = crate::open_command(&commands, window, cx);
+        first.close(window, cx);
+        let next = crate::open_command(&commands, window, cx);
+        assert_ne!(first, next);
+        assert_eq!(super::ModalStack::get(window, cx).unwrap().dialogs.len(), 1);
+        assert!(!first.close_for_action(window, cx));
+        assert!(next.close_for_action(window, cx));
+        assert!(page.is_focused(window));
+    });
+}
+
+#[test]
+fn reopening_a_covered_palette_cannot_steal_focus_or_dispatch_through_another_dialog() {
+    let mut app = TestAppContext::single();
+    app.add_empty_window().update(|window, cx| {
+        let commands = cx.new(|cx| crate::CommandState::new(Vec::new(), window, cx));
+        let palette = crate::open_command(&commands, window, cx);
+        let alert = open_alert_dialog(window, cx, |d, _, _| d);
+        let focus = window.focused(cx).unwrap();
+        assert_eq!(crate::open_command(&commands, window, cx), palette);
+        assert!(!palette.close_for_action(window, cx));
+        assert!(focus.is_focused(window));
+        assert_eq!(active_dialog(window, cx), Some(alert.0));
     });
 }
 

@@ -56,6 +56,7 @@ Base 从 [lib.rs](../crates/base/src/lib.rs) 注册按键并导出公共接口�
 | 数据表格 | [表格语义](../crates/base/src/table/mod.rs)、[活动行、焦点和过期事件检查](../crates/base/src/table/navigation.rs) | [数据和回调](../crates/ui/src/table/data_table/mod.rs)、[列布局与滚动](../crates/ui/src/table/data_table/view.rs) |
 | 指针与触摸拖动 | [拖动生命周期](../crates/base/src/interaction/drag.rs)、[面板尺寸](../crates/base/src/resize/panels.rs)、[滑块刻度](../crates/base/src/slider/scale.rs)和[输入](../crates/base/src/slider/mod.rs) | [分栏](../crates/ui/src/resizable/mod.rs)、[滑块](../crates/ui/src/slider/mod.rs) |
 | 窗口与弹层 | [窗口初始化](../crates/ui/src/surface/mod.rs)、[订阅清理](../crates/ui/src/surface/registration.rs)、[弹层顺序与焦点恢复](../crates/ui/src/overlay/) | [对话框](../crates/ui/src/dialog/)、[抽屉](../crates/ui/src/sheet/)、[通知](../crates/ui/src/notification/) |
+| 命令面板 | [查询、过滤和高亮](../crates/base/src/command/mod.rs)、[搜索框按键、列表语义和指针](../crates/base/src/command/rows.rs) | [条目与对话框入口](../crates/ui/src/command/mod.rs)、[搜索框、分组标题和行的外观](../crates/ui/src/command/view.rs) |
 | 多级菜单 | [层级和焦点恢复](../crates/base/src/menu/mod.rs)、[键盘导航](../crates/base/src/menu/keys.rs)、[悬停与指针路径](../crates/base/src/menu/pointer.rs) | [下拉菜单](../crates/ui/src/menu/dropdown.rs)、[右键菜单](../crates/ui/src/menu/context_menu.rs) |
 
 两种菜单分别处理触发方式和定位。每个打开的菜单拥有一个 `MenuState` 和一个焦点句柄。Base 通过 `MenuPanel` 直接读取各层的可用项、名称和子菜单标记，每层只保存一份条目。[UI 交互处理](../crates/ui/src/menu/interaction.rs)按需构建子菜单、调度计时器并派发命令。[共用视图](../crates/ui/src/menu/view.rs)负责绘制各层和标记当前活动项。

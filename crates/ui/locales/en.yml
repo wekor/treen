@@ -26,6 +26,9 @@ common:
   search: "Search"
   select_all: "Select all"
   show_password: "Show password"
+command:
+  placeholder: "Type a command or search…"
+  palette: "Command palette"
 slider:
   lower: "Minimum"
   upper: "Maximum"

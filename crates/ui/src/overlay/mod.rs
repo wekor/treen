@@ -21,6 +21,13 @@ pub(super) fn narrow_window(window: &Window) -> bool {
     window.viewport_size().width < rems(40.).to_pixels(window.rem_size())
 }
 
+/// Resolve percentage widths once, on the outer container that positions the panel.
+pub(super) fn move_width(from: &mut StyleRefinement, to: &mut StyleRefinement) {
+    to.size.width = from.size.width.take();
+    to.min_size.width = from.min_size.width.take();
+    to.max_size.width = from.max_size.width.take();
+}
+
 /// Rebuild the content each frame so open layers follow changes to application state.
 type Writes<T> = Rc<dyn Fn(T, &mut Window, &mut App) -> T>;
 type OnClose = Box<dyn FnOnce(&mut Window, &mut App)>;
@@ -80,13 +87,14 @@ impl Overlay {
 
     /// Present this layer in the window and return its identity.
     pub fn open(self, window: &mut Window, cx: &mut App) -> OverlayId {
-        open(window, cx, self)
+        open(window, cx, None, |_, _, _| self)
     }
 }
 
 /// A dialog keeps its content for the exit animation. A sheet leaves the stack on close.
 struct Layer {
     id: usize,
+    owner: Option<EntityId>,
     overlay: Overlay,
     focus: FocusHandle,
     back: Option<WeakFocusHandle>,
@@ -176,17 +184,45 @@ impl OverlayId {
     pub fn close(self, window: &mut Window, cx: &mut App) {
         close(self.0, window, cx);
     }
+
+    /// Actions dispatched by a command must see the return target before the exit animation ends.
+    pub(super) fn close_for_action(self, window: &mut Window, cx: &mut App) -> bool {
+        if active_dialog(window, cx) != Some(self.0) {
+            return false;
+        }
+        self.close(window, cx);
+        restore_focus(self.0, window, cx);
+        true
+    }
 }
 
-/// A sheet replaces the existing sheet and always stays below the dialogs.
-fn open(window: &mut Window, cx: &mut App, overlay: Overlay) -> OverlayId {
+/// A persistent dialog owner can only be mounted once per window.
+pub(super) fn open(
+    window: &mut Window,
+    cx: &mut App,
+    owner: Option<EntityId>,
+    build: impl FnOnce(OverlayId, &mut Window, &mut App) -> Overlay,
+) -> OverlayId {
+    if let Some(owner) = owner
+        && let Some(stack) = ModalStack::get_mut(window, cx)
+        && let Some(index) = stack.dialogs.iter().position(|l| l.owner == Some(owner))
+    {
+        let previous = &stack.dialogs[index];
+        if !previous.closing {
+            return OverlayId(previous.id);
+        }
+        // A quick reopen must not paint two copies of the same editor and focus handle.
+        // The new layer inherits the pending return target below.
+        stack.dialogs.remove(index);
+    }
+    let id = WindowLayers::next_modal(cx);
+    let overlay = build(OverlayId(id), window, cx);
     let sheet = matches!(overlay.writer, Writer::Sheet(_));
     if sheet {
         close_sheet(window, cx);
     }
     let focus = cx.focus_handle();
     let back = window.focused(cx).map(|f| f.downgrade());
-    let id = WindowLayers::next_modal(cx);
     let layers = &mut WindowLayers::for_window(window, cx).modals;
     // Inserting a sheet below a dialog changes only where that dialog returns focus.
     let (back, topmost) = if sheet && let Some(above) = layers.dialogs.iter_mut().find(|l| !l.closing) {
@@ -197,6 +233,7 @@ fn open(window: &mut Window, cx: &mut App, overlay: Overlay) -> OverlayId {
     };
     let layer = Layer {
         id,
+        owner,
         overlay,
         focus: focus.clone(),
         back,
@@ -279,6 +316,13 @@ fn forget(id: usize, window: &mut Window, cx: &mut App) {
     };
     // Sheets are detached synchronously in close. Only dialogs remain during exit.
     layers.dialogs.retain(|l| l.id != id);
+    restore_focus(id, window, cx);
+}
+
+fn restore_focus(id: usize, window: &mut Window, cx: &mut App) {
+    let Some(layers) = ModalStack::get_mut(window, cx) else {
+        return;
+    };
     if let Some((_, target)) = layers.restore_focus.take_if(|(owner, _)| *owner == id)
         && let Some(back) = target.upgrade().or_else(|| layers.top().map(|l| l.focus.clone()))
         && window.focused(cx).is_none()

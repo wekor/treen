@@ -421,7 +421,7 @@ Card::new()
 
 | 组件 | 窗口宽度小于 40 rem | 窗口宽度达到 40 rem |
 | --- | --- | --- |
-| `Dialog` | 窗口宽度减去 2 rem | 24 rem |
+| `Dialog`、弹窗形式的 `Command` | 窗口宽度减去 2 rem | 24 rem |
 | `AlertDialog` | 占满窗口宽度，最大 20 rem | 24 rem |
 | `AlertDialog` 小号 | 占满窗口宽度，最大 20 rem | 20 rem |
 | 左侧、右侧 `Sheet` | 窗口宽度的 75% | 24 rem |
@@ -431,11 +431,11 @@ Card::new()
 
 `DialogFooter` 和确认框底栏与对话框共用背景，和正文之间只留分区间距。窄窗口下，按钮反向纵排，确认操作在上方。宽窗口下，按钮靠右横排。`AlertDialog` 调用 `.small()` 后，标题居中，两个操作按钮始终等宽并排。
 
-三种组件都通过 GPUI 的 `Styled` 指定宽度。用 `.w(px(520.))` 指定逻辑像素，用 `.w(CONTAINER_SM)` 跟随根字号，用 `.w(relative(0.5))` 占窗口的一半。指定宽度会覆盖默认值，仍受可用宽度限制。`AlertDialog` 显式设置 `.w(...)` 后，与普通 `Dialog` 一样，默认在左右各留至少 1 rem。
+四种组件都通过 GPUI 的 `Styled` 指定宽度。用 `.w(px(520.))` 指定逻辑像素，用 `.w(CONTAINER_SM)` 跟随根字号，用 `.w(relative(0.5))` 占窗口的一半。指定宽度会覆盖默认值，仍受可用宽度限制。`AlertDialog` 显式设置 `.w(...)` 后，与普通 `Dialog` 一样，默认在左右各留至少 1 rem。命令弹窗可写成 `Command::new(&state).w(px(520.)).open(window, cx)`。内嵌 `Command` 的百分比宽度相对父容器计算。
 
 单独设置 `.max_w(...)` 只替换宽度上限。普通弹窗在窄窗下的默认上限包含两侧留白，替换后可能贴边。要随窗口变化并设定新的最大宽度，可组合 `.w_full().max_w(CONTAINER_SM)`。
 
-`Dialog` 和 `AlertDialog` 共用 1 个逻辑像素的外描边，颜色取主题前景色的 10% 不透明度。描边叠在遮罩上，不占面板的内容宽度。
+`Dialog`、`AlertDialog` 和命令弹窗共用 1 个逻辑像素的外描边，颜色取主题前景色的 10% 不透明度。描边叠在遮罩上，不占面板的内容宽度。内嵌的 `Command` 由调用方决定是否加边框，例如 `.border_1()`。
 
 通知默认靠窗口右下角，右侧和底部留 16 像素，最大宽度 384 像素。窗口宽度小于 40 rem 时，通知在底部水平居中。
 
@@ -479,6 +479,26 @@ DropdownMenu、Select、Popover 和 DatePicker 使用本帧的触发器边界定
 
 选项重新出现时使用最新的标签和展示内容。
 
+### 命令面板
+
+`CommandState` 保存命令、查询和高亮，在视图里创建一次。`Command::new(&state)` 把搜索框和列表内嵌到页面，`open_command(&state, window, cx)` 以对话框打开。宿主可以自行把 `open_command` 绑定到 Cmd-K 等快捷键。在同一窗口重复打开同一份状态时，会返回已有的 `OverlayId`，保留查询和高亮。关闭后再次打开才会清空查询。见[命令面板示例](../examples/gallery/src/pages/command.rs)。
+
+```rust
+let groups = vec![
+    CommandGroup::new("项目")
+        .item(CommandItem::new("新建项目").icon(IconName::Plus).on_select(|window, cx| { /* … */ }))
+        .item(CommandItem::new("文件").keywords(["docs"])),
+];
+let command = cx.new(|cx| CommandState::new(groups, window, cx));
+```
+
+内嵌的 `Command` 填满父容器的可用宽度。列表高度随匹配结果变化，默认上限为 18 rem，可用 `.max_height(...)` 调整。弹窗的顶部默认位于窗口高度的三分之一处，高度不足时向上移动。筛选时搜索框保持原位。分组底部的 4 像素留白和组间的 1 像素分隔线随列表一起滚动。筛选后的第一组上方不绘制分隔线。Gallery 的「可滚动列表」示例包含 5 组共 23 条命令，可以切换语言检查图标和快捷键。
+
+查询不区分大小写，按空格拆成多个词，每个词都要出现在标签或 `keywords` 中。结果保持原有顺序，没有匹配项的分组连同标题一起隐藏。`.disabled(true)` 的命令仍然显示，但不能高亮或执行。`.shortcut(...)` 只在行尾显示按键，不注册绑定。
+
+上下键在可用命令之间循环，回车执行高亮的命令，点击则执行指针下的命令。键盘焦点留在搜索框，读屏软件可以跟随高亮项。输入法组字期间，这些按键留给输入法。命令或语言变更后调用 `set_groups` 刷新，查询会保留，列表滚动到第一条匹配且可用的命令。刷新前按下、刷新后才松开的鼠标不会触发新命令。
+
+对话框先关闭，将焦点还给打开面板前的控件，再调用命令的 `on_select`。因此回调可以用 `window.dispatch_action` 向原来的编辑器发送操作。Esc 和点击遮罩只关闭面板。内嵌时可以用 `Command::on_select` 在执行命令前收起外层弹层。
 
 ### 日期范围
 
