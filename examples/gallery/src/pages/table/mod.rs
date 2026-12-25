@@ -139,7 +139,7 @@ impl Tables {
             .size_full()
             .flex()
             .flex_col()
-            .gap(cx.theme().space().sm)
+            .gap(cx.theme().space().s8)
             .child(div().flex_1().min_h_0().child(table::view(rows)))
             .child(
                 div().flex().justify_end().child(

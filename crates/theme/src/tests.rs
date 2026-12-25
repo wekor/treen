@@ -138,8 +138,21 @@ fn neutral_presets_match_the_registry() {
     assert_eq!(night.border, gpui::rgba(0xffffff1a).into());
     assert_eq!(night.input, gpui::rgba(0xffffff26).into());
     for theme in [day, night] {
-        let r = theme.tokens().radius;
-        assert_eq!([r.sm, r.md, r.lg, r.xl], [px(6.), px(8.), px(10.), px(14.)]);
+        let s = theme.space();
+        assert_eq!(
+            [s.s2, s.s4, s.s6, s.s8, s.s10, s.s12, s.s16, s.s20, s.s24, s.s32],
+            [2., 4., 6., 8., 10., 12., 16., 20., 24., 32.].map(px)
+        );
+        let r = theme.radius();
+        assert_eq!(
+            [r.r6, r.r8, r.r10, r.r14, r.r18, r.r22, r.r26],
+            [6., 8., 10., 14., 18., 22., 26.].map(px)
+        );
+        let i = theme.icon();
+        assert_eq!(
+            [i.i12, i.i14, i.i16, i.i20, i.i24].map(|side| side.to_pixels(px(16.))),
+            [12., 14., 16., 20., 24.].map(px)
+        );
         assert_eq!(theme.status(StatusColor::Destructive).text, theme.destructive);
         assert_eq!(theme.sidebar_border, theme.border);
     }
@@ -528,15 +541,86 @@ fn neutral_muted_and_destructive_contrast_matches_the_reference() {
 }
 
 #[test]
+fn spacing_steps_inherit_and_override_independently() {
+    let steps = |json| {
+        let s = ThemeConfig::from_json(json).unwrap().resolve().unwrap().space();
+        [s.s6, s.s10, s.s20]
+    };
+    assert_eq!(
+        steps(r#"{"tokens":{"spacing":{"s2":3,"s4":5,"s8":9,"s16":18}}}"#),
+        [6., 10., 20.].map(px)
+    );
+    assert_eq!(
+        steps(r#"{"mode":"dark","tokens":{"spacing":{"s6":5.5,"s10":9,"s20":22}}}"#),
+        [5.5, 9., 22.].map(px)
+    );
+}
+
+#[test]
+fn radius_steps_inherit_and_override_independently() {
+    let steps = |json| {
+        let r = ThemeConfig::from_json(json).unwrap().resolve().unwrap().radius();
+        [r.r6, r.r8, r.r10, r.r14, r.r18, r.r22, r.r26]
+    };
+    assert_eq!(
+        steps(r#"{"tokens":{"radius":{"r6":4,"r8":6,"r10":8,"r14":12}}}"#),
+        [4., 6., 8., 12., 18., 22., 26.].map(px)
+    );
+    assert_eq!(
+        steps(r#"{"tokens":{"radius":{"r18":16.5,"r22":20,"r26":24}}}"#),
+        [6., 8., 10., 14., 16.5, 20., 24.].map(px)
+    );
+}
+
+#[test]
+fn icon_overrides_use_the_default_rem_as_their_base() {
+    let mut config =
+        ThemeConfig::from_json(r#"{"mode":"dark","tokens":{"font":{"size":18},"icon":{"i16":18,"i20":21.5}}}"#)
+            .unwrap();
+    config.tokens.icon.i12 = px(10.);
+    let theme = config.resolve().unwrap();
+    let icon = theme.icon();
+    assert_eq!(
+        [icon.i12, icon.i14, icon.i16, icon.i20, icon.i24].map(|side| side.to_pixels(px(16.))),
+        [10., 14., 18., 21.5, 24.].map(px)
+    );
+    assert_eq!(icon.i16.to_pixels(theme.font().size), px(20.25));
+    assert_eq!(theme.space().s16, px(16.));
+}
+
+#[test]
+fn icon_sizes_reject_unknown_steps_and_invalid_lengths() {
+    assert!(ThemeConfig::from_json(r#"{"tokens":{"icon":{"i18":18}}}"#).is_err());
+    for key in ["i12", "i14", "i16", "i20", "i24"] {
+        let json = serde_json::json!({"tokens":{"icon":{(key):0}}});
+        let config: ThemeConfig = serde_json::from_value(json).unwrap();
+        assert!(config.resolve().unwrap_err().to_string().contains(key));
+    }
+    for value in [-1., f32::NAN, f32::INFINITY] {
+        let mut config = ThemeConfig::default();
+        config.tokens.icon.i16 = px(value);
+        assert!(config.resolve().is_err());
+    }
+}
+
+#[test]
 fn spacing_and_radius_share_inclusive_limits_and_reject_nonfinite_lengths() {
     for value in [0., 128., -1., 129., f32::NAN, f32::INFINITY] {
         let valid = (0.0..=128.0).contains(&value);
         let mut spacing = ThemeConfig::default();
-        spacing.tokens.spacing.xxl = px(value);
+        spacing.tokens.spacing.s32 = px(value);
         assert_eq!(spacing.resolve().is_ok(), valid);
         let mut radius = ThemeConfig::default();
-        radius.tokens.radius.sm = px(value);
+        radius.tokens.radius.r6 = px(value);
         assert_eq!(radius.resolve().is_ok(), valid);
+    }
+    let defaults: serde_json::Value = serde_json::from_str(include_str!("../default.json")).unwrap();
+    for scale in ["spacing", "radius"] {
+        for key in defaults["tokens"][scale].as_object().unwrap().keys() {
+            let json = serde_json::json!({"tokens": { (scale): { (key): 129 }}});
+            let config: ThemeConfig = serde_json::from_value(json).unwrap();
+            assert!(config.resolve().is_err(), "{scale}.{key}");
+        }
     }
 }
 
@@ -613,7 +697,8 @@ fn component_metrics_inherit_defaults_and_reject_invalid_dimensions() {
     .resolve()
     .unwrap();
     assert_eq!(theme.metrics().focus_ring_width, px(2.));
-    assert_eq!(theme.metrics().focus_halo_width, px(3.));
+    assert_eq!(theme.metrics().focus_halo_width, px(1.));
+    assert_eq!(theme.metrics().invalid_halo_width, px(3.));
     assert_eq!(theme.metrics().table_row_height, px(60.));
     assert_eq!(theme.metrics().table_compact_row_height, px(36.));
     assert_eq!(theme.metrics().notification_gap, px(0.));
@@ -622,6 +707,7 @@ fn component_metrics_inherit_defaults_and_reject_invalid_dimensions() {
     for invalid in [
         r#"{"tokens":{"metrics":{"focus_ring_width":0}}}"#,
         r#"{"tokens":{"metrics":{"focus_halo_width":-1}}}"#,
+        r#"{"tokens":{"metrics":{"invalid_halo_width":-1}}}"#,
         r#"{"tokens":{"metrics":{"table_row_height":0}}}"#,
         r#"{"tokens":{"metrics":{"table_compact_row_height":51}}}"#,
         r#"{"tokens":{"metrics":{"table_header_height":-1}}}"#,
@@ -650,7 +736,7 @@ fn sparse_themes_inherit_without_losing_explicit_values() {
             "secondary": "#fef3c7",
             "sidebar-accent-foreground": "#9f1239"
         },
-        "tokens": {"spacing": {"md": 15}, "control": {"sm": {"height": 30}}}
+        "tokens": {"spacing": {"s12": 15}, "control": {"sm": {"height": 30}}}
     }"##,
     )
     .unwrap();
@@ -662,8 +748,8 @@ fn sparse_themes_inherit_without_losing_explicit_values() {
     assert_eq!(t.color("ball.run"), Some(gpui::rgb(0x1f1f21).into()));
     assert_eq!(t.secondary, gpui::rgb(0xfef3c7).into());
     assert_ne!(t.sidebar_accent_foreground, t.accent_foreground);
-    assert_eq!(t.tokens().spacing.md, px(15.));
-    assert_eq!(t.tokens().spacing.sm, old.tokens().spacing.sm);
+    assert_eq!(t.tokens().spacing.s12, px(15.));
+    assert_eq!(t.tokens().spacing.s8, old.tokens().spacing.s8);
     assert_eq!(t.tokens().control.sm.height, px(30.));
     assert_eq!(t.tokens().control.sm.font_size, old.tokens().control.sm.font_size);
 }
@@ -685,6 +771,24 @@ fn changing_appearance_rebases_only_inherited_colors() {
 }
 
 #[test]
+fn prepared_themes_share_a_snapshot_while_configs_keep_independent_defaults() {
+    let mut config = ThemeConfig::for_mode(ThemeAppearance::Dark);
+    config.tokens.font.size = px(18.);
+    let night = config.resolve().unwrap();
+    let copy = night.clone();
+    assert!(std::ptr::eq(night.tokens(), copy.tokens()));
+    assert!(std::ptr::eq(&*night, &*copy));
+    assert_eq!(copy.appearance(), ThemeAppearance::Dark);
+    assert_eq!(copy.font().size, px(18.));
+
+    for json in [r#"{}"#, r#"{"mode":"dark","tokens":{}}"#] {
+        let defaults = ThemeConfig::from_json(json).unwrap();
+        assert_eq!(defaults.tokens.font.size, px(16.));
+        assert_eq!(defaults.tokens.font.family.as_ref(), "system");
+    }
+}
+
+#[test]
 fn theme_errors_distinguish_invalid_names_from_invalid_tokens() {
     use crate::ThemeError;
     let invalid = ThemeConfig {
@@ -692,7 +796,7 @@ fn theme_errors_distinguish_invalid_names_from_invalid_tokens() {
         ..ThemeConfig::default()
     };
     let error = invalid.resolve().unwrap_err();
-    assert_eq!(error, ThemeError::InvalidName);
+    assert!(matches!(error, ThemeError::InvalidName));
     assert_eq!(error.to_string(), "invalid theme name");
 
     let mut config = ThemeConfig::default();
@@ -708,6 +812,8 @@ fn theme_errors_distinguish_invalid_names_from_invalid_tokens() {
 #[test]
 fn bad_overrides_are_rejected_before_installation() {
     for invalid in [
+        r#"[]"#,
+        r#"["Nord","dark"]"#,
         r#"{"unknown":true}"#,
         r#"{"name":null}"#,
         r#"{"mode":"blue"}"#,
@@ -715,13 +821,70 @@ fn bad_overrides_are_rejected_before_installation() {
         r#"{"colors":{"primary":"blue"}}"#,
         r#"{"colors":{"ball.run":null}}"#,
         r#"{"colors":{"ball.run":"invalid"}}"#,
-        r#"{"tokens":{"radius":{"big":12}}}"#,
+        r#"{"tokens":{"spacing":{"md":12}}}"#,
+        r#"{"tokens":{"spacing":{"1.5":6}}}"#,
+        r#"{"tokens":{"radius":{"md":8}}}"#,
+        r#"{"tokens":{"radius":{"2xl":18}}}"#,
         r#"{"tokens":{"control":{"sm":{"height":"large"}}}}"#,
     ] {
         assert!(ThemeConfig::from_json(invalid).is_err(), "accepted {invalid}");
     }
-    for invalid in [r#"{"name":" "}"#, r#"{"tokens":{"spacing":{"sm":-1}}}"#] {
+    for invalid in [r#"{"name":" "}"#, r#"{"tokens":{"spacing":{"s8":-1}}}"#] {
         assert!(ThemeConfig::from_json(invalid).unwrap().resolve().is_err());
+    }
+}
+
+#[test]
+fn path_errors_keep_the_path_and_the_original_cause() {
+    use crate::{Theme, ThemeError};
+    use std::{error::Error as _, path::Path};
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    // A readable, non-JSON file exercises parsing without a temporary fixture.
+    let path = root.join("Cargo.toml");
+    let error = Theme::try_from(&path).unwrap_err();
+    assert!(error.to_string().contains(&path.display().to_string()));
+    let ThemeError::File { path: reported, source } = error else {
+        panic!("missing file context");
+    };
+    assert_eq!(reported, path);
+    assert!(source.source().unwrap().is::<serde_json::Error>());
+
+    let missing = root.join("missing-theme.json");
+    let error = Theme::try_from(&missing).unwrap_err();
+    let ThemeError::File { path, source } = error else {
+        panic!("missing file context");
+    };
+    assert_eq!(path, missing);
+    assert!(source.source().unwrap().is::<std::io::Error>());
+}
+
+#[test]
+fn file_text_and_object_inputs_resolve_to_the_same_theme() {
+    use crate::Theme;
+    use std::{fs::File, path::Path};
+
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("dark.json");
+    let json = include_str!("../dark.json").to_owned();
+    let object: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let expected = ThemeConfig::for_mode(ThemeAppearance::Dark).resolve().unwrap();
+    for result in [
+        Theme::try_from(path.as_path()),
+        Theme::try_from(&path),
+        Theme::try_from(File::open(&path).unwrap()),
+        Theme::try_from(path),
+        Theme::try_from(json.as_str()),
+        Theme::try_from(&json),
+        Theme::try_from(json),
+        Theme::try_from(&object),
+        Theme::try_from(object),
+    ] {
+        let theme = result.unwrap();
+        assert_eq!(theme.name(), expected.name());
+        assert_eq!(theme.appearance(), expected.appearance());
+        assert_eq!(*theme, *expected);
+        assert_eq!(theme.radius(), expected.radius());
+        assert_eq!(theme.icon(), expected.icon());
     }
 }
 
@@ -733,8 +896,8 @@ fn preset_files_and_programmatic_themes_resolve_identically() {
     ] {
         let preset = ThemeConfig::for_mode(mode).resolve().unwrap();
         let loaded = ThemeConfig::from_json(file).unwrap().resolve().unwrap();
-        assert_eq!(preset.appearance, loaded.appearance);
-        assert_eq!(preset.name, loaded.name);
+        assert_eq!(preset.appearance(), loaded.appearance());
+        assert_eq!(preset.name(), loaded.name());
         assert_eq!(*preset, *loaded);
         let mut fixed = ThemeConfig {
             colors: (*preset).clone().into(),

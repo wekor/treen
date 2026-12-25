@@ -66,7 +66,7 @@ impl RenderOnce for Spinner {
             // GPUI rotates the painted sprite without rebuilding its parent view.
             svg()
                 .data(IconName::Loader.svg())
-                .size(self.size.icon_length())
+                .size(self.size.icon_length(cx.theme()))
                 .flex_shrink_0()
                 .text_color(color)
                 .with_timed_transformation(rotation)
@@ -96,7 +96,7 @@ fn rotation(cx: &App) -> Option<TimedTransformation> {
 #[cfg(test)]
 mod tests {
     use super::Spinner;
-    use crate::{Sizable, tests::themed_app};
+    use crate::{ActiveTheme as _, Sizable, tests::themed_app};
     use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div, px, size};
 
     #[test]
@@ -128,8 +128,9 @@ mod tests {
                 .items_start()
                 .child(Spinner::new().small())
                 .child(Spinner::new().with_size(px(21.)))
-                .on_children_prepainted(|bounds, _, _| {
-                    assert_eq!(bounds[0].size, size(px(14.), px(14.)));
+                .on_children_prepainted(|bounds, w, cx| {
+                    let side = cx.theme().icon().i14.to_pixels(w.rem_size());
+                    assert_eq!(bounds[0].size, size(side, side));
                     assert_eq!(bounds[1].size, size(px(21.), px(21.)));
                 })
         }
@@ -138,6 +139,7 @@ mod tests {
     #[test]
     fn sibling_loaders_keep_separate_accessible_names_and_sizes() {
         let mut app = themed_app();
+        app.update(|cx| treen_theme::apply(r#"{"tokens":{"icon":{"i14":18}}}"#, cx).unwrap());
         let (_, cx) = app.add_window_view(|_, _| Loaders);
         cx.simulate_accessibility_activation();
         for reduced in [false, true] {

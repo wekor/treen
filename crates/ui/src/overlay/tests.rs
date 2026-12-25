@@ -18,57 +18,299 @@ impl Render for Host {
 }
 
 fn rendered_window() -> (HeadlessAppContext, AnyWindowHandle) {
+    window_with_width(960.)
+}
+
+fn window_with_width(width: f32) -> (HeadlessAppContext, AnyWindowHandle) {
     let mut app = HeadlessAppContext::new(Arc::new(NoopTextSystem::new()));
     let window = app
-        .open_window(size(px(960.), px(640.)), crate::init(|_, _| Host))
+        .open_window(size(px(width), px(640.)), crate::init(|_, _| Host))
         .unwrap();
     (app, window.into())
 }
 
 #[test]
-fn sheet_travel_matches_the_constrained_width() {
+fn dialog_widths_respect_the_viewport_and_explicit_overrides() {
     use crate::ActiveTheme as _;
-    use gpui::{Styled as _, canvas, relative};
-    for mode in 0..5 {
-        let (mut app, handle) = rendered_window();
-        let left = Rc::new(Cell::new(px(0.)));
-        let seen = left.clone();
-        let expected = app
-            .update_window(handle, |_, w, cx| {
-                cx.set_reduce_motion(mode == 4);
-                crate::open_sheet(w, cx, move |sheet, _, _| {
-                    let x = seen.clone();
-                    let sheet = match mode {
-                        0 => sheet.size(px(600.)),
-                        1 => sheet.w(px(600.)),
-                        2 => sheet.w(relative(0.5)),
-                        3 => sheet.w(px(1400.)),
-                        _ => sheet.w(px(600.)).size(px(400.)),
-                    };
-                    sheet.child(canvas(move |bounds, _, _| x.set(bounds.left()), |_, (), _, _| {}).h(px(10.)))
-                });
-                redraw(w, cx);
-                match mode {
-                    2 => px(480.),
-                    3 => w.viewport_size().width - cx.theme().space().xxl,
-                    4 => px(0.),
-                    _ => px(600.),
-                }
-            })
-            .unwrap();
-        let first = left.get();
-        if mode == 4 {
-            app.advance_clock(Duration::from_millis(20));
+    use gpui::{Styled as _, canvas, prelude::FluentBuilder as _};
+
+    for (viewport, width, max_width, dialog, alert) in [
+        (960., None, None, 384., 384.),
+        (640., None, None, 384., 384.),
+        (639., None, None, 607., 320.),
+        (500., None, None, 468., 320.),
+        (340., None, None, 308., 320.),
+        (320., None, None, 288., 320.),
+        (300., None, None, 268., 300.),
+        (960., Some(520.), None, 520., 520.),
+        (560., Some(448.), None, 448., 448.),
+        (300., Some(512.), None, 268., 268.),
+        (300., None, Some(240.), 240., 240.),
+        (960., None, Some(520.), 384., 384.),
+    ] {
+        for (is_alert, expected) in [(false, dialog), (true, alert)] {
+            let (mut app, handle) = window_with_width(viewport);
             app.update_window(handle, |_, w, cx| {
-                cx.set_reduce_motion(false);
+                cx.set_reduce_motion(true);
+                let measured = Rc::new(Cell::new(px(0.)));
+                let content = {
+                    let measured = measured.clone();
+                    move || {
+                        let measured = measured.clone();
+                        canvas(move |bounds, _, _| measured.set(bounds.size.width), |_, (), _, _| {})
+                            .w_full()
+                            .h(px(10.))
+                    }
+                };
+                if is_alert {
+                    open_alert_dialog(w, cx, move |d, _, _| {
+                        d.when_some(width, |d, w| d.w(px(w)))
+                            .when_some(max_width, |d, max| d.max_w(px(max)))
+                            .child(content())
+                    });
+                } else {
+                    open_dialog(w, cx, move |d, _, _| {
+                        d.when_some(width, |d, w| d.w(px(w)))
+                            .when_some(max_width, |d, max| d.max_w(px(max)))
+                            .child(content())
+                    });
+                }
                 redraw(w, cx);
+                let inset = cx.theme().space().s16;
+                assert_eq!(
+                    measured.get() + inset * 2.,
+                    px(expected),
+                    "viewport={viewport} width={width:?} max_width={max_width:?} alert={is_alert}"
+                );
             })
             .unwrap();
-            assert_eq!(left.get(), first, "restoring motion must not replay sheet entry");
         }
+    }
+}
+
+#[test]
+fn sheet_resolves_widths_against_the_whole_window() {
+    use crate::ActiveTheme as _;
+    use gpui::{Length, Styled as _, canvas, prelude::FluentBuilder as _, relative};
+
+    for (viewport, rem, custom, _dialog, sheet) in [
+        (960., 16., None, 384., 384.),
+        (640., 16., None, 384., 384.),
+        (636., 16., None, 604., 477.),
+        (500., 16., None, 468., 375.),
+        (120., 16., None, 88., 90.),
+        (560., 14., None, 336., 336.),
+        (640., 18., None, 604., 480.),
+        (720., 18., None, 432., 432.),
+        (960., 16., Some(Length::from(px(520.))), 520., 520.),
+        (960., 16., Some(Length::from(relative(0.5))), 480., 480.),
+        (300., 16., Some(Length::from(px(520.))), 268., 268.),
+    ] {
+        let (mut app, handle) = window_with_width(viewport);
+        app.update_window(handle, |_, w, cx| {
+            let mut theme = treen_theme::ThemeConfig::default();
+            theme.tokens.font.size = px(rem);
+            theme.resolve().unwrap().install(cx);
+            cx.set_reduce_motion(true);
+            let left = Rc::new(Cell::new(px(0.)));
+            let seen = left.clone();
+            crate::open_sheet(w, cx, move |s, _, _| {
+                let seen = seen.clone();
+                s.when_some(custom, |s, width| s.w(width))
+                    .child(canvas(move |bounds, _, _| seen.set(bounds.left()), |_, (), _, _| {}).h(px(10.)))
+            });
+            redraw(w, cx);
+            let inset = cx.theme().space().s16 + crate::style::BORDER_WIDTH;
+            assert_eq!(
+                px(viewport) - left.get() + inset,
+                px(sheet),
+                "sheet viewport={viewport}"
+            );
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn dialogs_share_a_one_pixel_outer_ring_in_both_themes() {
+    use crate::{ActiveTheme as _, AlertDialog, Dialog};
+    use gpui::{BoxShadow, Styled as _};
+    use treen_theme::{ThemeAppearance, ThemeConfig};
+
+    let (mut app, handle) = rendered_window();
+    app.update_window(handle, |_, w, cx| {
+        for mode in [ThemeAppearance::Light, ThemeAppearance::Dark] {
+            ThemeConfig::for_mode(mode).resolve().unwrap().install(cx);
+            let ring = BoxShadow::new(px(0.), px(0.), cx.theme().foreground.opacity(0.1)).spread_radius(px(1.));
+            for mut panel in [
+                crate::dialog::draw(Dialog::new(), 1, w, cx),
+                alert_dialog::draw(AlertDialog::new(), 2, w, cx),
+            ] {
+                assert_eq!(panel.style().box_shadow.as_deref(), Some(std::slice::from_ref(&ring)));
+            }
+        }
+    })
+    .unwrap();
+}
+
+#[test]
+fn dialog_scroll_mask_keeps_the_entire_field_outline_visible() {
+    use crate::{ActiveTheme as _, Input, InputState};
+
+    for (invalid, focus_width) in [(false, 1.), (true, 1.), (false, 4.)] {
+        let (mut app, handle) = rendered_window();
+        app.update_window(handle, |_, w, cx| {
+            let mut config = treen_theme::ThemeConfig::default();
+            config.tokens.metrics.focus_halo_width = px(focus_width);
+            config.resolve().unwrap().install(cx);
+            cx.set_reduce_motion(true);
+            let field = cx.new(|cx| InputState::new(w, cx));
+            open_dialog(w, cx, move |d, _, _| {
+                d.title("Project").child(Input::new(&field).invalid(invalid))
+            });
+            redraw(w, cx);
+        })
+        .unwrap();
+        app.update_window(handle, |_, w, cx| {
+            redraw(w, cx);
+            let theme = cx.theme();
+            let color = if invalid {
+                theme.destructive.opacity(0.2)
+            } else {
+                theme.ring.opacity(0.5)
+            };
+            let quads = w.painted_quads();
+            let outline = quads.iter().filter(|q| q.border_color == color);
+            let bounds = outline.clone().next().expect("field outline").bounds;
+            // GPUI can split a rounded outline across several masks.
+            let visible = outline
+                .map(|q| q.bounds.intersect(&q.content_mask.bounds))
+                .reduce(|a, b| a.union(&b));
+            assert_eq!(visible, Some(bounds), "invalid={invalid} focus_width={focus_width}");
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn sheets_enter_from_their_own_edge_and_fit_the_window() {
+    use crate::{ActiveTheme as _, SheetSide};
+    use gpui::{Styled as _, canvas};
+
+    for side in [SheetSide::Left, SheetSide::Right, SheetSide::Top, SheetSide::Bottom] {
+        let (mut app, handle) = rendered_window();
+        let marker = Rc::new(Cell::new(Default::default()));
+        let seen = marker.clone();
+        app.update_window(handle, |_, w, cx| {
+            cx.set_reduce_motion(false);
+            crate::open_sheet(w, cx, move |sheet, _, _| {
+                let seen = seen.clone();
+                sheet
+                    .side(side)
+                    .title("Panel")
+                    .child(canvas(move |bounds, _, _| seen.set(bounds.origin), |_, (), _, _| {}).h(px(60.)))
+            });
+            redraw(w, cx);
+        })
+        .unwrap();
+        let first = marker.get();
         app.advance_clock(Duration::from_millis(800));
-        app.update_window(handle, |_, w, cx| redraw(w, cx)).unwrap();
-        assert_eq!(first - left.get(), expected, "width case {mode}");
+        app.update_window(handle, |_, w, cx| {
+            redraw(w, cx);
+            let panel = w
+                .painted_quads()
+                .iter()
+                .find(|q| q.border_color == cx.theme().border)
+                .expect("sheet with an edge border")
+                .bounds
+                .map(|v| px(v.as_f32() / w.scale_factor()));
+            let room = w.viewport_size();
+            let top = crate::title_bar::caption_height(w);
+            let offset = first - marker.get();
+            match side {
+                SheetSide::Left | SheetSide::Right => {
+                    let left = side == SheetSide::Left;
+                    assert_eq!(panel.size, size(px(384.), room.height - top));
+                    assert_eq!(panel.top(), top);
+                    assert_eq!(panel.left(), if left { px(0.) } else { room.width - panel.size.width });
+                    assert_eq!(offset, point(if left { px(-40.) } else { px(40.) }, px(0.)));
+                }
+                SheetSide::Top | SheetSide::Bottom => {
+                    assert_eq!(panel.size.width, room.width);
+                    assert_eq!(panel.size.height, px(149.));
+                    if side == SheetSide::Top {
+                        assert_eq!(panel.top(), top);
+                        assert_eq!(offset, point(px(0.), px(-40.)));
+                    } else {
+                        assert_eq!(panel.bottom(), room.height);
+                        assert_eq!(offset, point(px(0.), px(40.)));
+                    }
+                }
+            }
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn restoring_motion_does_not_replay_sheet_entry() {
+    use gpui::{Styled as _, canvas};
+    let (mut app, handle) = rendered_window();
+    let left = Rc::new(Cell::new(px(0.)));
+    let seen = left.clone();
+    app.update_window(handle, |_, w, cx| {
+        cx.set_reduce_motion(true);
+        crate::open_sheet(w, cx, move |sheet, _, _| {
+            let seen = seen.clone();
+            sheet
+                .w(px(400.))
+                .child(canvas(move |bounds, _, _| seen.set(bounds.left()), |_, (), _, _| {}).h(px(10.)))
+        });
+        redraw(w, cx);
+    })
+    .unwrap();
+    let first = left.get();
+    app.advance_clock(Duration::from_millis(20));
+    app.update_window(handle, |_, w, cx| {
+        cx.set_reduce_motion(false);
+        redraw(w, cx);
+        assert_eq!(left.get(), first);
+    })
+    .unwrap();
+}
+
+#[test]
+fn small_alert_actions_share_a_row_in_both_narrow_and_wide_windows() {
+    use crate::ActiveTheme as _;
+    use gpui::Styled as _;
+    for width in [300., 500., 960.] {
+        let (mut app, handle) = window_with_width(width);
+        app.update_window(handle, |_, w, cx| {
+            cx.set_reduce_motion(true);
+            open_alert_dialog(w, cx, |d, _, cx| {
+                d.small().title("Archive?").show_cancel(true).bg(cx.theme().success)
+            });
+            redraw(w, cx);
+            let quads = w.painted_quads();
+            let bounds = |color| {
+                quads
+                    .iter()
+                    .find(|q| q.background.as_solid() == Some(color))
+                    .expect("alert element")
+                    .bounds
+                    .map(|v| px(v.as_f32() / w.scale_factor()))
+            };
+            let panel = bounds(cx.theme().success);
+            let action = bounds(cx.theme().primary);
+            let panel_width = px(width.min(320.));
+            let inset = cx.theme().space().s16;
+            assert_eq!(panel.size.width, panel_width);
+            assert_eq!(action.size, size((panel_width - px(40.)) * 0.5, px(32.)));
+            assert_eq!(action.right(), panel.right() - inset);
+            assert_eq!(action.bottom(), panel.bottom() - inset);
+            assert_eq!(action.top() - panel.top(), inset * 2. + px(24.));
+        })
+        .unwrap();
     }
 }
 
@@ -454,6 +696,18 @@ fn horizontal_swipes_move_the_nested_strip_without_scrolling_the_dialog_or_sheet
 
 #[test]
 fn sheet_scrolls_only_its_body_and_stops_building_as_soon_as_it_closes() {
+    use crate::SheetSide;
+    for (side, x) in [
+        (SheetSide::Right, 850.),
+        (SheetSide::Left, 100.),
+        (SheetSide::Top, 480.),
+        (SheetSide::Bottom, 480.),
+    ] {
+        check_sheet_scroll(side, x);
+    }
+}
+
+fn check_sheet_scroll(side: crate::SheetSide, x: f32) {
     use gpui::{PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, Styled, TouchPhase, canvas};
 
     let (mut app, handle) = rendered_window();
@@ -468,6 +722,7 @@ fn sheet_scrolls_only_its_body_and_stops_building_as_soon_as_it_closes() {
                 canvas(move |bounds, _, _| observed[index].set(bounds.top()), |_, _, _, _| {}).h(px(32.))
             };
             sheet
+                .side(side)
                 .title(marker(0))
                 .child(marker(1))
                 .child(div().h(px(2000.)))
@@ -483,7 +738,7 @@ fn sheet_scrolls_only_its_body_and_stops_building_as_soon_as_it_closes() {
             let before = positions.each_ref().map(Cell::get);
             w.dispatch_event(
                 PlatformInput::Scroll(ScrollEvent {
-                    position: point(px(850.), px(200.)),
+                    position: point(px(x), px(200.)),
                     delta: ScrollDelta::Pixels(point(px(0.), px(-405.))),
                     modifiers: Default::default(),
                     touch_phase: TouchPhase::Moved,

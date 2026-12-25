@@ -81,7 +81,7 @@ pub(crate) struct NotificationList {
     timer: Option<(Instant, Task<()>)>,
 }
 
-/// Show a notification at the top right of the current window.
+/// Show a notification at the bottom right, centered in narrow windows.
 pub fn push_notification(window: &mut Window, note: Notification, cx: &mut App) {
     let toasts = match WindowLayers::get(window, cx).and_then(|l| l.toasts.clone()) {
         Some(toasts) => toasts,
@@ -191,7 +191,6 @@ impl NotificationList {
 
 #[cfg(test)]
 mod tests {
-    use super::view::notice_top;
     use super::{MOST, Notification, NotificationList, STAY, WindowLayers, notification_list, push_notification};
     use gpui::{
         App, EmptyView, Entity, HeadlessAppContext, InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent,
@@ -315,7 +314,7 @@ mod tests {
             render(w, cx);
             assert_eq!(list.read(cx).list.items().len(), 1);
             assert_eq!(list.read(cx).list.items().next().unwrap().id, 0);
-            let position = point(px(600.), notice_top(w) + px(20.));
+            let position = point(px(600.), w.viewport_size().height - px(36.));
             let button = MouseButton::Middle;
             w.dispatch_event(
                 MouseDownEvent {
@@ -402,7 +401,7 @@ mod tests {
             .unwrap();
         let hover = |app: &mut HeadlessAppContext, inside| {
             app.update_window(handle, |_, w, cx| {
-                let position = point(px(if inside { 600. } else { 30. }), notice_top(w) + px(20.));
+                let position = point(px(if inside { 600. } else { 30. }), w.viewport_size().height - px(36.));
                 w.dispatch_event(
                     MouseMoveEvent {
                         position,
@@ -447,7 +446,7 @@ mod tests {
                 render(w, cx);
                 render(w, cx);
                 let list = toasts(w, cx);
-                let position = point(px(600.), notice_top(w) + px(20.));
+                let position = point(px(600.), w.viewport_size().height - px(36.));
                 for focused in [true, false] {
                     if focused {
                         list.read(cx).focus.clone().focus(w, cx);
@@ -511,8 +510,9 @@ mod tests {
             cards.sort_by_key(|b| b.top());
             cards.dedup();
             assert_eq!(cards.len(), 4);
-            assert_eq!(cards[0].top(), notice_top(w));
-            assert!(cards[0].size.height > cards[1].size.height);
+            assert_eq!(cards[3].bottom(), w.viewport_size().height - px(16.));
+            assert_eq!(cards[3].right(), w.viewport_size().width - px(16.));
+            assert!(cards[3].size.height > cards[2].size.height);
             for pair in cards.windows(2) {
                 assert_eq!(pair[1].top(), pair[0].bottom() + metrics.notification_gap);
             }
@@ -521,7 +521,7 @@ mod tests {
     }
 
     #[test]
-    fn visible_notifications_follow_the_themed_width_and_stack_gap() {
+    fn visible_notifications_follow_the_themed_width_gap_and_radius() {
         use treen_theme::{ActiveTheme as _, ThemeConfig};
 
         let (mut app, handle) = window();
@@ -529,23 +529,26 @@ mod tests {
             cx.set_reduce_motion(true);
             push_notification(w, Notification::info("First"), cx);
             push_notification(w, Notification::info("Second"), cx);
-            for (width, gap) in [(320., 10.), (240., 18.)] {
+            for (width, gap, radius) in [(320., 10., 18.), (240., 18., 12.5)] {
                 let mut config = ThemeConfig::default();
                 config.tokens.metrics.notification_width = px(width);
                 config.tokens.metrics.notification_gap = px(gap);
+                config.tokens.radius.r18 = px(radius);
                 config.resolve().unwrap().install(cx);
                 render(w, cx);
                 render(w, cx);
                 let cards = w.painted_quads();
-                let first = f32::from(notice_top(w));
-                for (top, expected) in [(first, width), (first + gap, width * 0.95)] {
+                let corners = gpui::Corners::all(px(radius)).scale(w.scale_factor());
+                let first = f32::from(w.viewport_size().height - cx.theme().space().s16);
+                for (bottom, expected) in [(first, width), (first - gap, width * 0.9)] {
                     assert!(
                         cards.iter().any(|q| {
                             q.background.as_solid() == Some(cx.theme().popover)
-                                && q.bounds.origin.y.as_f32() / w.scale_factor() == top
+                                && q.bounds.bottom().as_f32() / w.scale_factor() == bottom
                                 && q.bounds.size.width.as_f32() / w.scale_factor() == expected
+                                && q.corner_radii == corners
                         }),
-                        "missing card at {top} with width {expected}"
+                        "missing card at bottom {bottom} with width {expected} and radius {radius}"
                     );
                 }
             }

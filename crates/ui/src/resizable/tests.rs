@@ -77,10 +77,10 @@ fn drag_keeps_the_grab_offset_and_stops_on_release_or_disable() {
         let at = |x| point(px(30.), px(30.)).apply_along(axis, |_| px(x));
         let mods = Modifiers::default();
         cx.update(|w, cx| w.draw(cx).clear(cx));
-        cx.simulate_mouse_down(at(122.), MouseButton::Left, mods);
-        drag_before_draw(cx, &[at(160.), at(122.)]);
+        cx.simulate_mouse_down(at(121.), MouseButton::Left, mods);
+        drag_before_draw(cx, &[at(160.), at(121.)]);
         cx.update(|_, cx| assert_eq!(view.read(cx).preferred, px(120.)));
-        for (x, expected) in [(160., 158.), (500., 220.), (-10., 60.)] {
+        for (x, expected) in [(160., 159.), (500., 220.), (-10., 60.)] {
             cx.simulate_mouse_move(at(x), Some(MouseButton::Left), mods);
             cx.update(|w, cx| {
                 w.draw(cx).clear(cx);

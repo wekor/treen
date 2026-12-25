@@ -18,6 +18,8 @@ fn fill_at(window: &Window, at: gpui::Point<gpui::Pixels>) -> Option<gpui::Hsla>
     window
         .painted_quads()
         .into_iter()
-        .rfind(|q| q.bounds.contains(&point) && q.content_mask.bounds.contains(&point))
+        .rfind(|q| {
+            !q.background.is_transparent() && q.bounds.contains(&point) && q.content_mask.bounds.contains(&point)
+        })
         .and_then(|q| q.background.as_solid())
 }

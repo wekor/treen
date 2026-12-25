@@ -38,6 +38,81 @@ impl Render for Fields {
 }
 
 #[test]
+fn editor_focus_uses_one_unfilled_outline_outside_the_field() {
+    use crate::ActiveTheme as _;
+
+    let mut app = themed_app();
+    let (view, cx) = app.add_window_view(Fields::new);
+    cx.update(|w, cx| {
+        let fields = view.read(cx);
+        let handles = [
+            fields.name.focus_handle(cx),
+            fields.count.focus_handle(cx),
+            fields.notes.focus_handle(cx),
+        ];
+        for (focus, height) in handles.into_iter().zip([32., 32., 64.]) {
+            focus.focus(w, cx);
+            w.draw(cx).clear(cx);
+            let color = cx.theme().ring.opacity(0.5);
+            let mut outlines = w.painted_quads().into_iter().filter(|q| q.border_color == color);
+            let ring = outlines.next().expect("focus outline");
+            // GPUI can split one rounded outline into multiple clipped quads.
+            assert!(outlines.all(|part| part.bounds == ring.bounds));
+            assert!(ring.background.is_transparent());
+            assert_eq!(ring.border_widths.left.as_f32(), w.scale_factor());
+            assert_eq!(ring.bounds.size.width.as_f32(), 242. * w.scale_factor());
+            assert_eq!(ring.bounds.size.height.as_f32(), (height + 2.) * w.scale_factor());
+            assert_eq!(ring.corner_radii.top_left.as_f32(), 11. * w.scale_factor());
+        }
+    });
+}
+
+#[test]
+fn validation_wins_over_focus_and_embedded_search_omits_the_outline() {
+    use crate::ActiveTheme as _;
+    use treen_theme::{ThemeAppearance, ThemeConfig};
+
+    struct Editors(Fields);
+    impl Render for Editors {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .w(px(240.))
+                .child(Input::new(&self.0.name).invalid(true).rounded(px(6.)))
+                .child(Input::new(&self.0.password).disabled(true))
+                .child(crate::inline_search(&self.0.count))
+        }
+    }
+    let mut app = themed_app();
+    let (view, cx) = app.add_window_view(|w, cx| Editors(Fields::new(w, cx)));
+    cx.update(|w, cx| {
+        for mode in [ThemeAppearance::Light, ThemeAppearance::Dark] {
+            let mut config = ThemeConfig::for_mode(mode);
+            config.tokens.metrics.focus_halo_width = px(4.);
+            config.resolve().unwrap().install(cx);
+            let fields = &view.read(cx).0;
+            for focus in [fields.name.focus_handle(cx), fields.count.focus_handle(cx)] {
+                focus.focus(w, cx);
+                w.refresh();
+                w.draw(cx).clear(cx);
+                let t = cx.theme();
+                let (edge, ring, disabled) = if t.is_dark() { (0.5, 0.4, 0.8) } else { (1., 0.2, 0.5) };
+                let quads = w.painted_quads();
+                assert!(quads.iter().any(|q| q.border_color == t.destructive.opacity(edge)));
+                assert!(quads.iter().all(|q| q.border_color != t.ring.opacity(0.5)));
+                let outline = quads
+                    .iter()
+                    .find(|q| q.border_color == t.destructive.opacity(ring))
+                    .unwrap();
+                assert_eq!(outline.border_widths.left.as_f32(), 3. * w.scale_factor());
+                assert_eq!(outline.corner_radii.top_left.as_f32(), 9. * w.scale_factor());
+                let fill = t.input.opacity(disabled).opacity(t.tokens().disabled_opacity);
+                assert!(quads.iter().any(|q| q.background.as_solid() == Some(fill)));
+            }
+        }
+    });
+}
+
+#[test]
 fn textarea_submit_shortcut_is_opt_in_and_leaves_composition_to_the_input_method() {
     use crate::InputEvent;
     struct Notes {

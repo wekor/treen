@@ -78,8 +78,8 @@ fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
             .w_full()
             .when(expandable, |d| d.aria_expanded(expanded))
             .when(!expanded, |d| d.h(height))
-            .when(expanded, |d| d.py(space.sm))
-            .px(space.md)
+            .when(expanded, |d| d.py(space.s8))
+            .px(space.s12)
             .flex()
             .items_center()
             .justify_between()
@@ -94,7 +94,7 @@ fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(space.xs)
+                    .gap(space.s4)
                     .child(label)
                     .child(div().text_xs().text_color(cx.theme().muted_foreground).child(format!(
                         "{} B-{:04} · {} MB",

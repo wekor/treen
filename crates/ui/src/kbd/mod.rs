@@ -1,6 +1,7 @@
 //! Keyboard shortcuts using the host's modifier names and symbols.
 
 use gpui::*;
+use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::ActiveTheme as _;
 use crate::style::badge_height;
@@ -45,6 +46,17 @@ impl Kbd {
     pub fn shortcut_for(action: &dyn Action, target: &FocusHandle, window: &Window, cx: &App) -> Option<SharedString> {
         let binding = window.highest_precedence_binding_for_action_in(action, target)?;
         Some(Self::format_binding(binding.keystrokes(), cx.platform_info().os).into())
+    }
+
+    /// Shortcut hints use 0.1 em tracking at 0.75 rem. Keep the original
+    /// string on the menu item's accessibility node, including multi-key bindings.
+    pub(crate) fn hint(label: &str) -> Div {
+        let tracking = rems(0.075);
+        div().flex_none().flex().text_xs().gap(tracking).pr(tracking).children(
+            label
+                .graphemes(true)
+                .map(|g| Text::new_inaccessible(g.to_owned().into())),
+        )
     }
 
     fn format_binding(strokes: &[KeybindingKeystroke], os: OperatingSystem) -> String {
@@ -137,8 +149,8 @@ impl RenderOnce for Kbd {
             .justify_center()
             .h(height)
             .min_w(height)
-            .px(t.space().xs)
-            .rounded(t.radius().sm)
+            .px(t.space().s4)
+            .rounded(t.radius().r6)
             .bg(t.muted)
             .text_color(t.muted_foreground)
             .text_size(t.typography().small.text_size())

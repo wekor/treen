@@ -60,7 +60,7 @@ impl Tooltip {
 impl Render for Tooltip {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme();
-        let margin = t.space().md;
+        let margin = t.space().s12;
         let fade = t.motion_tokens().duration_fade;
         let bubble = div()
             .id("tooltip")
@@ -70,17 +70,17 @@ impl Render for Tooltip {
             Content::Words(words) => bubble
                 .aria_label(words.clone())
                 .max_w(MAX_WIDTH)
-                .px(t.space().md)
-                .py(t.space().xs + t.space().xxs)
-                .rounded(t.radius().md)
+                .px(t.space().s12)
+                .py(t.space().s6)
+                .rounded(t.radius().r8)
                 .bg(t.foreground)
                 .text_color(t.background)
                 .text_xs()
                 .child(words.clone()),
             Content::Element(build) => bubble
-                .px(t.space().sm)
-                .py(t.space().xxs)
-                .rounded(t.radius().md)
+                .px(t.space().s8)
+                .py(t.space().s2)
+                .rounded(t.radius().r8)
                 .border_1()
                 .border_color(t.border)
                 .bg(t.popover)

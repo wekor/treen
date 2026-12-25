@@ -67,7 +67,7 @@ impl RenderOnce for GroupBox {
             .w_full()
             .flex()
             .flex_col()
-            .gap(cx.theme().space().md)
+            .gap(cx.theme().space().s12)
             .map(crate::overrides(&self.style))
             .when_some(self.title, |group, title| {
                 group

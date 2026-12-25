@@ -2,6 +2,35 @@ use super::*;
 use crate::tests::dispatch_swipe;
 
 #[test]
+fn submenus_use_the_larger_gpui_shadow_below_the_same_outer_ring() {
+    use crate::ActiveTheme as _;
+
+    let mut app = themed_app();
+    app.add_empty_window().update(|window, cx| {
+        let menu = PopupMenu::build(window, cx, |menu, _, _| {
+            menu.item(submenu("Share", |child, _, _| child.item(item("Link"))))
+        });
+        menu.update(cx, |menu, cx| {
+            let open = menu.state().activate(0, 0, false);
+            menu.apply(open, None, window, cx);
+            for (depth, blur) in [(0, [3., 2.]), (1, [7.5, 3.])] {
+                let mut panel = menu.panel(depth, div().id(("menu", depth)), window, cx);
+                let layers = panel.style().box_shadow.as_deref().unwrap();
+                let [far, near, ring] = layers else {
+                    panic!("expected two shadows and a ring")
+                };
+                assert_eq!([far.blur_radius, near.blur_radius], blur.map(px));
+                assert_eq!(ring.spread_radius, px(1.));
+                assert_eq!(ring.color, cx.theme().foreground.opacity(0.1));
+                if depth == 0 {
+                    assert_eq!(layers, crate::surface_shadow(cx));
+                }
+            }
+        });
+    });
+}
+
+#[test]
 fn root_and_submenu_keep_their_own_scroll_handles_and_share_focus() {
     let mut app = TestAppContext::single();
     app.add_empty_window().update(|window, cx| {
@@ -18,6 +47,11 @@ fn root_and_submenu_keep_their_own_scroll_handles_and_share_focus() {
         menu.update(cx, |menu, cx| {
             let open = menu.state().activate(0, 0, false);
             menu.apply(open, None, window, cx);
+            assert_eq!(menu.minimum_width(0, window), px(128.));
+            assert_eq!(menu.minimum_width(1, window), px(96.));
+            menu.context_menu = true;
+            assert_eq!(menu.minimum_width(0, window), px(144.));
+            assert_eq!(menu.minimum_width(1, window), px(144.));
             let levels = menu.state().levels();
             assert_eq!(levels.len(), 2);
             assert_eq!(levels[0].scroll.offset().y, px(-8.));
@@ -38,7 +72,7 @@ fn menu_dimensions_use_the_last_configured_values() {
                 .max_height(px(300.))
                 .max_height(px(240.))
         });
-        assert_eq!(menu.read(cx).state().levels()[0].panel.min_w, px(180.));
+        assert_eq!(menu.read(cx).state().levels()[0].panel.min_w, Some(px(180.)));
         assert_eq!(menu.read(cx).state().levels()[0].panel.max_h, Some(px(240.)));
     });
 }
@@ -74,7 +108,7 @@ fn horizontal_swipes_do_not_scroll_a_height_limited_menu() {
 }
 
 #[test]
-fn menu_icon_defaults_to_one_rem_and_respects_explicit_sizes() {
+fn menu_icons_follow_the_theme_and_respect_explicit_sizes() {
     use crate::{Icon, IconName, Sizable as _};
 
     struct Menu(Entity<PopupMenu>);
@@ -94,9 +128,14 @@ fn menu_icon_defaults_to_one_rem_and_respects_explicit_sizes() {
                 .item(item("custom").icon(Icon::new(IconName::Check).with_size(px(12.))))
         }))
     });
-    cx.update(|window, cx| window.draw(cx).clear(cx));
-    let mut start = |name| cx.debug_bounds(name).unwrap().left();
-    assert_eq!(start("default") - start("custom"), px(8.));
+    for (json, difference) in [("{}", 8.), (r#"{"tokens":{"icon":{"i16":20}}}"#, 13.)] {
+        cx.update(|window, cx| {
+            treen_theme::apply(json, cx).unwrap();
+            window.draw(cx).clear(cx);
+        });
+        let mut start = |name| cx.debug_bounds(name).unwrap().left();
+        assert_eq!(start("default") - start("custom"), px(difference));
+    }
 }
 
 #[test]

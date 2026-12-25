@@ -34,7 +34,7 @@ fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .gap(cx.theme().space().sm)
+        .gap(cx.theme().space().s8)
         .selected_id(preview.examples.radio.clone())
         .disabled(i != 0)
         .on_change(cx.listener(|this, id: &ElementId, _, cx| {

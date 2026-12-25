@@ -9,7 +9,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 pub use treen_assets::{IconName, IconNamed};
 
-use crate::{LayoutDirection, Sizable, Size};
+use crate::{ActiveTheme as _, LayoutDirection, Sizable, Size};
 
 pub(crate) trait DirectionIcons {
     fn forward(self) -> IconName;
@@ -38,6 +38,8 @@ enum Source {
 }
 
 /// A monochrome SVG that inherits text size and color by default.
+/// Use `.size(cx.theme().icon().i20)` for a themed size that scales with the window.
+/// The five steps are `i12`, `i14`, `i16`, `i20` and `i24`.
 /// Each unspecified dimension follows the font size unless an aspect ratio
 /// determines it. [`Sizable::with_size`] overrides both dimensions.
 /// Use [`gpui::img`] for multicolor SVGs, PNGs and other full-color images.
@@ -124,10 +126,10 @@ impl Sizable for Icon {
 }
 
 impl RenderOnce for Icon {
-    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let text = window.text_style();
         let color = self.color.unwrap_or(text.color);
-        let size = self.size.map(Size::icon_length);
+        let size = self.size.map(|size| size.icon_length(cx.theme()));
         // Plain embedded glyphs need no hit testing or interactive styles.
         if let Source::BuiltIn(name) = self.source
             && self.style.is_none()
@@ -215,6 +217,64 @@ mod tests {
         let _ = PopupMenuItem::new("Invoice").icon(AppIcon::Invoice);
         let _ = RowAction::new("Invoice", AppIcon::Invoice, |_, _| {});
         let _ = Alert::info("ready", "Invoice ready").icon(AppIcon::Invoice);
+    }
+
+    #[test]
+    fn themed_icon_sizes_follow_the_window_rem_and_keep_explicit_sizes() {
+        use crate::{ActiveTheme as _, Sizable as _, Size};
+        use gpui::size;
+
+        struct Icons([f32; 5]);
+        impl Render for Icons {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let icon = || Icon::new(IconName::Check);
+                let i = cx.theme().icon();
+                let expected = self.0;
+                let scale = window.rem_size().as_f32() / 16.;
+                div()
+                    .flex()
+                    .items_start()
+                    .children([i.i12, i.i14, i.i16, i.i20, i.i24].map(|side| icon().size(side)))
+                    .children([
+                        icon().xsmall(),
+                        icon().small(),
+                        icon().with_size(Size::Medium),
+                        icon().large(),
+                    ])
+                    .child(icon().with_size(px(20.)))
+                    .child(icon().size_5())
+                    .on_children_prepainted(move |bounds, _, _| {
+                        for (i, side) in expected.into_iter().enumerate() {
+                            let side = px(side * scale);
+                            assert_eq!(bounds[i].size, size(side, side));
+                        }
+                        for (preset, step) in bounds[5..9].iter().zip([0, 1, 2, 4]) {
+                            assert_eq!(preset.size, bounds[step].size);
+                        }
+                        assert_eq!(bounds[9].size, size(px(20.), px(20.)));
+                        assert_eq!(bounds[10].size, size(px(20. * scale), px(20. * scale)));
+                    })
+            }
+        }
+
+        for (json, expected) in [
+            ("{}", [12., 14., 16., 20., 24.]),
+            (
+                r#"{"tokens":{"icon":{"i12":10,"i14":12,"i16":18,"i20":22,"i24":26}}}"#,
+                [10., 12., 18., 22., 26.],
+            ),
+        ] {
+            let mut app = themed_app();
+            app.update(|cx| treen_theme::apply(json, cx).unwrap());
+            let (_, cx) = app.add_window_view(|_, _| Icons(expected));
+            for rem in [16., 24.] {
+                cx.update(|window, cx| {
+                    window.set_rem_size(px(rem));
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                });
+            }
+        }
     }
 
     #[test]

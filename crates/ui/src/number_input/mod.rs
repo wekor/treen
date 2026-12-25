@@ -125,31 +125,25 @@ impl RenderOnce for NumberInput {
                     });
                 })
         };
-        frame(
-            &state,
-            ("number-input", state.entity_id()),
-            self.size,
-            focused,
-            options,
-            cx,
-        )
-        .h(height)
-        .map(crate::overrides(&self.style))
-        .flex()
-        .items_center()
-        .child(step(Spin::Decrease).rounded_l(inner))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .h_full()
-                .items_center()
-                .gap(theme.space().xs)
-                .px(theme.space().xs)
-                .child(field.flex_1().min_w_0())
-                .children(self.suffix.map(|s| div().flex_none().text_color(muted).child(s))),
-        )
-        .child(step(Spin::Increase).rounded_r(inner))
+        frame(&state, ("number-input", state.entity_id()), self.size, options, cx)
+            .h(height)
+            .map(crate::overrides(&self.style))
+            .map(|d| crate::field::field_outline(d, focused, options, cx))
+            .flex()
+            .items_center()
+            .child(step(Spin::Decrease).rounded_l(inner))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .h_full()
+                    .items_center()
+                    .gap(theme.space().s4)
+                    .px(theme.space().s4)
+                    .child(field.flex_1().min_w_0())
+                    .children(self.suffix.map(|s| div().flex_none().text_color(muted).child(s))),
+            )
+            .child(step(Spin::Increase).rounded_r(inner))
     }
 }

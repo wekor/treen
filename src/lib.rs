@@ -11,7 +11,7 @@
 //!
 //! impl Render for Home {
 //!     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-//!         div().flex().items_center().gap(cx.theme().space().sm)
+//!         div().flex().items_center().gap(cx.theme().space().s8)
 //!             .child(text!("Project"))
 //!             .child(Button::new("save").small().icon(IconName::Save).label("Save"))
 //!     }
@@ -38,7 +38,7 @@ pub use gpui;
 pub use gpui_platform::{self as platform, application};
 pub use rust_i18n;
 pub use treen_base as base;
-pub use treen_theme as theme;
+pub use treen_theme::{self as theme, apply as apply_theme};
 pub use treen_ui::*;
 
 /// Common GPUI view types, layout functions and Treen extension traits.

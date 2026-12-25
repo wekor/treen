@@ -10,12 +10,6 @@ use gpui::*;
 
 use treen_base::OnToggle;
 
-const TRACK: Size<Pixels> = Size {
-    width: px(32.),
-    height: px(18.),
-};
-const THUMB: Pixels = px(16.);
-
 /// On or off.
 #[derive(IntoElement)]
 #[must_use]
@@ -24,6 +18,7 @@ pub struct Switch {
     label: Option<SharedString>,
     name: Option<SharedString>,
     checked: bool,
+    small: bool,
     disabled: bool,
     on_change: Option<OnToggle>,
 }
@@ -36,9 +31,16 @@ impl Switch {
             label: None,
             name: None,
             checked: false,
+            small: false,
             disabled: false,
             on_change: None,
         }
+    }
+
+    /// Use the 24 by 14 pixel track with a 12 pixel thumb.
+    pub fn small(mut self) -> Self {
+        self.small = true;
+        self
     }
 
     /// Supply the current on or off state.
@@ -77,7 +79,12 @@ impl RenderOnce for Switch {
         let mut control = treen_base::switch(self.id.clone(), self.checked, self.on_change);
         let options = crate::field::control_state(false, self.disabled, false);
         let ringed = !self.disabled && choice::focus_visible(&mut control, window, cx);
-        let travel = TRACK.width - BORDER_WIDTH * 2. - THUMB;
+        let (width, height, diameter) = if self.small {
+            (px(24.), px(14.), px(12.))
+        } else {
+            (px(32.), px(18.4), px(16.))
+        };
+        let travel = width - BORDER_WIDTH * 2. - diameter;
         let duration = cx.theme().motion_tokens().duration_normal;
         let phase = toggle_phase((self.id, "thumb"), self.checked, duration, window, cx);
         let x = phase.interpolate(Pixels::ZERO, travel);
@@ -103,8 +110,8 @@ impl RenderOnce for Switch {
             });
         let track = div()
             .flex_none()
-            .w(TRACK.width)
-            .h(TRACK.height)
+            .w(width)
+            .h(height)
             .flex()
             .items_center()
             .rounded_full()
@@ -118,17 +125,11 @@ impl RenderOnce for Switch {
             })
             .bg(if self.checked { t.primary } else { t.input })
             .shadow(control_shadow(ringed, cx))
-            .child(div().ml(x).size(THUMB).rounded_full().bg(thumb));
+            .child(div().ml(x).size(diameter).rounded_full().bg(thumb));
         match self.label {
             Some(label) => {
                 let metrics = LabelMetrics::new(window, t);
-                choice::row(
-                    control,
-                    track.my(metrics.mark_margin(TRACK.height)),
-                    Some(label),
-                    metrics,
-                    cx,
-                )
+                choice::row(control, track.mt(metrics.mark_margin(height)), Some(label), metrics, cx)
             }
             None => control.child(track),
         }

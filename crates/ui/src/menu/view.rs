@@ -7,7 +7,7 @@ use super::{
     PopupMenu, PopupMenuEntry, PopupMenuItem, Row,
     item::{Command, Label},
 };
-use crate::{ActiveTheme as _, Icon, IconName, ScrollableElement as _, Size, overlay::popup, style::inline_gap};
+use crate::{ActiveTheme as _, Icon, IconName, ScrollableElement as _, overlay::popup};
 
 impl PopupMenuItem {
     fn shortcut(&self, target: Option<&FocusHandle>, window: &Window, cx: &App) -> Option<SharedString> {
@@ -21,9 +21,10 @@ impl PopupMenuItem {
 impl PopupMenu {
     fn rows(&self, depth: usize, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let t = cx.theme();
-        let gap = inline_gap(t);
         let disabled_opacity = t.tokens().disabled_opacity;
         let space = t.space();
+        let icon_size = t.icon().i16;
+        let gap = space.s6;
         let radius = t.radius();
         let (destructive, destructive_bg) = (
             t.status(StatusColor::Destructive).text,
@@ -44,7 +45,7 @@ impl PopupMenu {
             let Row::Entry(entry) = entry else {
                 rows.push(
                     div()
-                        .py(space.xs)
+                        .py(space.s4)
                         .child(div().h(crate::style::BORDER_WIDTH).bg(border))
                         .into_any_element(),
                 );
@@ -64,8 +65,8 @@ impl PopupMenu {
             let icon = |icon: Icon| {
                 div()
                     .flex_none()
-                    .text_size(Size::Medium.icon_length())
-                    .text_color(fg.unwrap_or(muted))
+                    .text_size(icon_size)
+                    .text_color(fg.unwrap_or(if highlighted { accent_fg } else { muted }))
                     .child(icon)
             };
             let label = match &item.label {
@@ -77,9 +78,9 @@ impl PopupMenu {
                 .items_center()
                 .gap(gap)
                 .px(gap)
-                .py(space.xs)
+                .py(space.s4)
                 .line_height(rems(1.25))
-                .rounded(radius.sm)
+                .rounded(radius.r8)
                 .whitespace_nowrap()
                 .when_some(fg, |d, c| d.text_color(c))
                 .when(highlighted, |d| match fg {
@@ -87,11 +88,15 @@ impl PopupMenu {
                     None => d.bg(accent).text_color(accent_fg),
                 })
                 .when(item.disabled, |d| d.opacity(disabled_opacity))
-                .when(!item.disabled, |d| d.cursor_pointer())
                 .children(item.icon.clone().map(icon))
                 .child(label)
                 .when_some(shortcut.clone(), |d, label| {
-                    d.child(div().ml_auto().pl(gap).text_xs().child(label))
+                    d.child(
+                        crate::Kbd::hint(&label)
+                            .ml_auto()
+                            .pl(gap)
+                            .when(!highlighted, |d| d.text_color(muted)),
+                    )
                 })
                 .when(is_submenu, |d| d.child(icon(Icon::new(arrow)).ml_auto().pl(gap)));
 
@@ -127,7 +132,7 @@ impl PopupMenu {
         rows
     }
 
-    fn panel(
+    pub(super) fn panel(
         &self,
         depth: usize,
         surface: Stateful<Div>,
@@ -137,8 +142,8 @@ impl PopupMenu {
         let rows = self.rows(depth, window, cx);
         let t = cx.theme();
         let level = &self.state().levels()[depth];
-        let padding = t.space().xs;
-        let available = (window.viewport_size().height - (padding + t.space().sm) * 2.).max(px(0.));
+        let padding = t.space().s4;
+        let available = (window.viewport_size().height - (padding + t.space().s8) * 2.).max(px(0.));
         let height = level.panel.max_h.unwrap_or(available).min(available);
         let items = div()
             .id("popup-menu-items")
@@ -167,15 +172,15 @@ impl PopupMenu {
                 }
             }))
             .children(rows);
-        surface
-            .relative()
-            .min_w(level.panel.min_w)
+        let surface = if depth == 0 {
+            surface.shadow_md()
+        } else {
+            surface.shadow_lg()
+        };
+        popup::surface(surface, cx)
+            .min_w(self.minimum_width(depth, window))
             .p(padding)
-            .rounded(t.radius().md)
-            .bg(t.popover)
-            .text_color(t.popover_foreground)
             .text_sm()
-            .shadow(crate::surface_shadow(cx))
             .child(div().relative().child(items).vertical_scrollbar(&level.scroll))
     }
 

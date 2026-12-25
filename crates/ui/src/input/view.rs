@@ -12,7 +12,7 @@ fn end_mark(id: &'static str, icon: IconName, name: &'static str, size: Size, cx
     let theme = cx.theme();
     clickable(id, cx)
         .flex_none()
-        .rounded(theme.radius().sm)
+        .rounded(theme.radius().r6)
         .text_color(theme.muted_foreground)
         .hover(|s| s.text_color(theme.foreground))
         .accessibility_label(name)
@@ -39,7 +39,7 @@ impl RenderOnce for Input {
             }
         };
 
-        frame(&state, ("input", state.entity_id()), self.size, focused, options, cx)
+        frame(&state, ("input", state.entity_id()), self.size, options, cx)
             .flex()
             .items_center()
             .gap(self.size.icon_padding(cx.theme()))
@@ -50,6 +50,7 @@ impl RenderOnce for Input {
                 d.border_color(cx.theme().strong_border())
             })
             .map(crate::overrides(&self.style))
+            .map(|d| crate::field::field_outline(d, focused, options, cx))
             .children(self.prefix.map(|p| {
                 div()
                     .flex_none()

@@ -78,21 +78,15 @@ impl RenderOnce for Textarea {
         let field = editor(&state, options, Role::MultilineTextInput, self.label, window, cx);
         let theme = cx.theme();
         let focused = !self.disabled && state.read(cx).focus_handle(cx).is_focused(window);
-        frame(
-            &state,
-            ("textarea", state.entity_id()),
-            Size::Medium,
-            focused,
-            options,
-            cx,
-        )
-        .py(theme.space().sm)
-        .px(Size::Medium.control_padding(theme))
-        .min_h(MIN_HEIGHT)
-        .when(self.strong_border && !focused && !options.invalid, |d| {
-            d.border_color(theme.strong_border())
-        })
-        .map(crate::overrides(&self.style))
-        .child(field)
+        frame(&state, ("textarea", state.entity_id()), Size::Medium, options, cx)
+            .py(theme.space().s8)
+            .px(Size::Medium.control_padding(theme))
+            .min_h(MIN_HEIGHT)
+            .when(self.strong_border && !focused && !options.invalid, |d| {
+                d.border_color(theme.strong_border())
+            })
+            .map(crate::overrides(&self.style))
+            .map(|d| crate::field::field_outline(d, focused, options, cx))
+            .child(field)
     }
 }

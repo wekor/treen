@@ -24,7 +24,7 @@ fn navigation(cx: &App) -> impl IntoElement {
     Sidebar::new("navigation")
         .item(SidebarItem::new("overview", "概览").active(true))
         .footer(Button::new("settings").secondary().label("设置"))
-        .footer_style(|s| s.p(cx.theme().space().md))
+        .footer_style(|s| s.p(cx.theme().space().s12))
 }
 ```
 
@@ -176,6 +176,25 @@ let home = handle.read(cx)?.content().clone();
 
 只绘制自定义形状的原生透明工具窗可以复用 `transparent_surface(window, cx)`。它按当前主题设置排版并保留透明背景，要求宿主已经安装主题。这个样式工具不会安装快捷键或挂载弹层。
 
+### 设置主题
+
+应用启动和切换主题都用 `theme::apply(source, cx)`。直接导入时写 `use treen::apply_theme;`，调用 `apply_theme(source, cx)`。两种写法指向同一个函数。
+
+| 输入 | 调用方式 |
+| --- | --- |
+| 运行时文件路径 | `theme::apply(Path::new("themes/ocean.json"), cx)?` |
+| 已打开的文件 | `theme::apply(file, cx)?` |
+| 编译时嵌入的文件 | `theme::apply(include_str!("themes/ocean.json"), cx)?` |
+| JSON 字符串 | `theme::apply(json, cx)?` |
+| JSON 对象 | `theme::apply(serde_json::json!({ "name": "Ocean", "mode": "dark" }), cx)?` |
+| Rust 配置或已经生成的主题 | `theme::apply(config, cx)?` |
+
+字符串始终按 JSON 内容解析。文件路径用 `std::path::Path` 或 `PathBuf` 表示，读取在当前线程同步完成。每次传入一个主题对象。`{}` 使用默认预设。应用自己决定如何保存选择。
+
+Treen 先读取、解析并校验主题。成功后替换当前主题并刷新所有窗口，失败时返回 `theme::ThemeError` 并保留原主题。传入路径时，`ThemeError::File` 会保留路径和具体错误。
+
+修改主题时编辑 `ThemeConfig`。解析后的 `Theme` 只读，组件用 `cx.theme().name()` 和 `cx.theme().appearance()` 读取名称和外观。预览前可用 `let previous = cx.theme().clone();` 保存当前主题，取消预览时调用 `theme::apply(previous, cx)?;`。克隆只增加引用计数，恢复时无需重新解析。
+
 ### 主题颜色
 
 在 [浅色](../crates/theme/default.json) 和 [深色](../crates/theme/dark.json) 主题中，`colors` 同时容纳内置颜色和应用自己命名的颜色。可以只写需要覆盖的键。名称区分大小写，点号就是名字的一部分，无需注册或添加前缀。拼写有误的键也会作为自定义名字保留，不会报错。颜色值使用 `#RRGGBB` 或带透明度的 `#RRGGBBAA`。
@@ -192,13 +211,12 @@ let home = handle.read(cx)?.content().clone();
 ```
 
 ```rust
-use treen::{prelude::*, theme::ThemeConfig};
+use treen::{prelude::*, theme};
 
-fn install(json: &str, cx: &mut App) -> Result<(), Box<dyn std::error::Error>> {
-    let mut config = ThemeConfig::from_json(json)?;
+fn customize(json: &str, cx: &mut App) -> Result<(), theme::ThemeError> {
+    let mut config = theme::ThemeConfig::from_json(json)?;
     config.colors.insert("ball.idle", config.colors.muted);
-    config.resolve()?.install(cx);
-    Ok(())
+    theme::apply(config, cx)
 }
 
 fn running(cx: &App) -> impl IntoElement {
@@ -224,6 +242,46 @@ fn running(cx: &App) -> impl IntoElement {
 四组状态色都用 `-foreground` 指定实心底色上的文字和图标。只改底色时，主题会自动从黑白中选择对比度更高的前景色。默认的 `.destructive()` 按钮使用淡色背景，`.filled(ButtonVariant::Destructive)` 使用实心背景。
 
 预设和自定义状态色都按 [shadcn/ui Base Nova 按钮](https://ui.shadcn.com/r/styles/base-nova/button.json) 的方式计算淡色背景。浅色主题使用底色的 10%，悬停时为 20%。深色主题分别为 20% 和 30%。自绘组件可通过 `t.status(StatusColor::Destructive)` 获取。单个组件需要独立配色时，可使用 `Button::colors` 或 `Badge::custom`。见 [Gallery 的按钮示例](../examples/gallery/src/pages/button.rs)。
+
+### 迁移间距和圆角
+
+从 v0.0.2 升级时，按分组更新 Rust 字段名和主题 JSON 键，保留自定义数值。例如，`spacing.md` 改为 `spacing.s12`，`radius.md` 改为 `radius.r8`。控件尺寸 `control.md` 沿用原名。
+
+| v0.0.2 原名 | `tokens.spacing` 新名称 | `tokens.radius` 新名称 |
+| --- | --- | --- |
+| `xxs` | `s2` | — |
+| `xs` | `s4` | — |
+| `sm` | `s8` | `r6` |
+| `md` | `s12` | `r8` |
+| `lg` | `s16` | `r10` |
+| `xl` | `s24` | `r14` |
+| `xxl` | `s32` | — |
+
+### 主题间距
+
+浅色和深色主题共用[十档间距](../crates/theme/README.md#spacing)。`s` 后的数字表示默认的逻辑像素值。默认按钮的图文间距用 `s6`，输入框的水平内边距用 `s10`，表单分组间距用 `s20`。
+
+设置 `{"tokens":{"spacing":{"s6":7,"s10":11,"s20":22}}}` 后，`cx.theme().space().s6` 读到的就是 7 个逻辑像素。其余七档沿用默认值。
+
+### 主题圆角
+
+浅色和深色主题共用[七档圆角](../crates/theme/README.md#corner-radii)。`r` 后的数字表示默认的逻辑像素值。圆角和间距可以独立设置，例如调整 `r8` 不会影响 `s8`。
+
+通知卡片读取 `cx.theme().radius().r18`。使用 `{"tokens":{"radius":{"r18":20}}}` 可以把通知圆角改为 20 像素，卡片和对话框的 `r14` 仍为 14 像素。
+
+### 主题图标尺寸
+
+用 `let t = cx.theme();` 取得当前主题，通过 `t.icon()` 读取[五档图标尺寸](../crates/theme/README.md#icon-sizes)。例如，搜索图标可以写成 `Icon::new(IconName::Search).size(t.icon().i16)`。
+
+| Rust 写法 | `tokens.icon` 下的 JSON 键 | 默认尺寸 |
+| --- | --- | --- |
+| `t.icon().i12` | `i12` | 12 px |
+| `t.icon().i14` | `i14` | 14 px |
+| `t.icon().i16` | `i16` | 16 px |
+| `t.icon().i20` | `i20` | 20 px |
+| `t.icon().i24` | `i24` | 24 px |
+
+每档都能独立设置。JSON 中写 `{"tokens":{"icon":{"i16":18}}}`，Rust 配置中写 `config.tokens.icon.i16 = px(18.);`。配置值以 16 像素的根字号为基准，必须是有限正数。主题解析时统一换算为 GPUI 的 `Rems`。上例中的 `i16` 在根字号为 16 像素时显示为 18 像素，根字号为 24 像素时显示为 27 像素。
 
 ### 切换语言与窗口装饰
 
@@ -279,11 +337,23 @@ fn running(cx: &App) -> impl IntoElement {
 
 Switch 的 `label` 可点击，显式 `accessibility_label` 优先。Popover、Progress 和 ProgressCircle 可通过 `accessibility_label` 指明面板和任务名称。列表循环里的 DescriptionList 用 `id` 区分同一调用位置的多个实例。
 
+### 紧凑尺寸和分隔线
+
+`Switch::new("sync").small()` 的轨道是 24 × 14 像素，滑块直径为 12 像素。默认轨道是 32 × 18.4 像素，滑块直径为 16 像素。GPUI 绘制时会按屏幕缩放比例取整。
+
+导入 `treen::Sizable` 后，`Avatar::new().small()`、`Avatar::new()` 和 `Avatar::new().large()` 在默认字号下的直径分别为 24、32 和 40 像素。用 `.size(px(56.))` 自定义尺寸。
+
+图标用 `Icon::new(IconName::Calendar).size(cx.theme().icon().i20)` 跟随[主题图标尺寸](#主题图标尺寸)。`.xsmall()`、`.small()`、`.with_size(Size::Medium)`、`.large()` 分别读取 `i12`、`i14`、`i16`、`i24`。未指定尺寸时继承周围的文字大小。GPUI 的 `.size_5()` 仍为 1.25 rem，独立于主题的 `i20`。需要固定 20 像素时用 `.with_size(px(20.))`。
+
+`Separator::horizontal()` 撑满父容器的宽度，`Separator::vertical()` 撑满父容器的高度。两种分隔线的粗细都是 1 像素。竖线放在有明确高度的横排容器里，例如 `h_flex().h_6().child(Separator::vertical())`。
+
 ### 表单和只读输入
 
 #### 数字与多行输入
 
 数字框用 `InputState::numeric_value()` 读取最近已提交的有限数字。空文本和 `-`、`.`、`-.` 等未完成输入返回 `None`，可用 `value()` 读取原文。运行中可调用 `set_min(Some(1.), window, cx)`、`set_max(Some(10.), window, cx)` 和 `set_step(0.25, window, cx)`。传入 `None` 清除对应边界。非法参数保留旧设置。设置本身不会改写输入或触发 `Change`，步进与失焦时应用边界。数字框按当前值增减，Slider 按最小值起算的刻度吸附。
+
+默认主题下，Input 高 32 像素，Textarea 默认显示两行，最小高度 64 像素。两者的默认圆角都是 10 像素。可用 `TextareaState::new(window, cx).rows(4)` 指定显示行数，内容溢出后在编辑框内滚动。
 
 多行输入默认使用 Enter、Shift+Enter 和平台提交组合键换行。`TextareaState::new(window, cx).submit_on_secondary_enter(true)` 让 macOS 的 Cmd+Enter、其他平台的 Ctrl+Enter 发出 `InputEvent::PressEnter { secondary: true, shift: false }`。该操作不插入新行，输入法组合中、只读或禁用时不提交。
 
@@ -303,7 +373,7 @@ Switch 的 `label` 可点击，显式 `accessibility_label` 优先。Popover、P
 
 正文里的滚动区域需要靠右时，用 `.content_style(|s| s.pr_0())` 保留左侧留白。左右都要贴边时用 `.content_style(|s| s.px_0())`。分区之间的距离由卡片的 `.gap(...)` 控制。Gallery 的[分区示例](../examples/gallery/src/pages/card.rs)用 `.gap_0()` 让表格紧贴分隔线。
 
-标题栏的下边框和页脚的上边框会横贯卡片，默认在文字与分隔线之间留出间距，可分别用 `.pb(...)` 和 `.pt(...)` 调整。
+卡片默认绘制 1 像素外描边，不占内容宽度。设置 `.border_1()` 可换成实边框。页脚与卡片共用背景，和正文之间只留分区间距。标题栏的下边框按需添加，可用 `.pb(...)` 调整标题与分隔线的间距。
 
 ### 表格与分页
 
@@ -326,8 +396,8 @@ Card::new()
 
 `.content_style(|s| s.px_0())` 只清除卡片正文的左右留白。首列文字与标题是否对齐，还取决于表格自己的留白。
 
-- 固定表格的 `TableHead` 和 `TableCell` 默认留出 `space.sm`。可给首列的表头和单元格设置相同的 `.pl(...)`，见 [Gallery 卡片示例](../examples/gallery/src/pages/card.rs)。
-- `DataTable` 的 `Embedded` 和 `Fit` 模式使用 `space.sm` 作为单元格的左右内边距。`Paged` 模式在表格两侧各留出 `space.sm`，单元格内部再留出 `space.md`。需要对齐时，可通过 `.header_style(...)` 调整标题栏的内边距。
+- 固定表格的 `TableHead` 默认高 40 像素，左右各留 `space.s8`。`TableCell` 四周默认留出 `space.s8`。`table::row()` 随单元格内容确定行高，可用 `.min_h(...)` 指定最小高度。可给首列的表头和单元格设置相同的 `.pl(...)`，见 [Gallery 卡片示例](../examples/gallery/src/pages/card.rs)。
+- `DataTable` 的 `Embedded` 和 `Fit` 模式使用 `space.s8` 作为单元格的左右内边距。`Paged` 模式在表格两侧各留出 `space.s8`，单元格内部再留出 `space.s12`。需要对齐时，可通过 `.header_style(...)` 调整标题栏的内边距。
 
 ### 按业务字段排序
 
@@ -343,9 +413,35 @@ Card::new()
 
 如果子元素需要撑开父级高度，把 [`measure(&self.room, cx)`](../crates/ui/src/layout/measure.rs) 作为 `.relative()` 容器的子元素，和内容放在同一层。宿主为每个容器保存一份 `Rc<Cell<Pixels>>`。首次渲染先按未知宽度布局，之后读取 `self.room.get()`。实测宽度按逻辑像素取整，只有结果改变才通知视图重绘。
 
+### 容器与对话框宽度
+
+`treen::theme::CONTAINER_SM` 和 `CONTAINER_XS` 分别为 24 rem 和 20 rem。默认字号下对应 384 和 320 个逻辑像素。用 `div().w_full().max_w(CONTAINER_SM)` 表示随父容器收窄、最大宽度为 24 rem，等价于 GPUI 的 `.w_full().max_w_96()`。
+
+弹层默认宽度参考 [shadcn/ui Base Nova](https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/styles/style-nova.css)。断点和百分比以整个窗口的宽度为准，包含侧栏。默认字号下，40 rem 对应 640 个逻辑像素。
+
+| 组件 | 窗口宽度小于 40 rem | 窗口宽度达到 40 rem |
+| --- | --- | --- |
+| `Dialog` | 窗口宽度减去 2 rem | 24 rem |
+| `AlertDialog` | 占满窗口宽度，最大 20 rem | 24 rem |
+| `AlertDialog` 小号 | 占满窗口宽度，最大 20 rem | 20 rem |
+| 左侧、右侧 `Sheet` | 窗口宽度的 75% | 24 rem |
+| 顶部、底部 `Sheet` | 整个窗口宽度 | 整个窗口宽度 |
+
+`Sheet` 默认从右侧打开。用 `.side(SheetSide::Left)`、`.side(SheetSide::Top)` 或 `.side(SheetSide::Bottom)` 改变方向。上下两侧的面板根据内容确定高度，支持 `.h(...)`。面板保留窗口自绘标题栏，正文过长时单独滚动。
+
+`DialogFooter` 和确认框底栏与对话框共用背景，和正文之间只留分区间距。窄窗口下，按钮反向纵排，确认操作在上方。宽窗口下，按钮靠右横排。`AlertDialog` 调用 `.small()` 后，标题居中，两个操作按钮始终等宽并排。
+
+三种组件都通过 GPUI 的 `Styled` 指定宽度。用 `.w(px(520.))` 指定逻辑像素，用 `.w(CONTAINER_SM)` 跟随根字号，用 `.w(relative(0.5))` 占窗口的一半。指定宽度会覆盖默认值，仍受可用宽度限制。`AlertDialog` 显式设置 `.w(...)` 后，与普通 `Dialog` 一样，默认在左右各留至少 1 rem。
+
+单独设置 `.max_w(...)` 只替换宽度上限。普通弹窗在窄窗下的默认上限包含两侧留白，替换后可能贴边。要随窗口变化并设定新的最大宽度，可组合 `.w_full().max_w(CONTAINER_SM)`。
+
+`Dialog` 和 `AlertDialog` 共用 1 个逻辑像素的外描边，颜色取主题前景色的 10% 不透明度。描边叠在遮罩上，不占面板的内容宽度。
+
+通知默认靠窗口右下角，右侧和底部留 16 像素，最大宽度 384 像素。窗口宽度小于 40 rem 时，通知在底部水平居中。
+
 ### 跟随触发器的弹层
 
-DropdownMenu、Select、Popover 和 DatePicker 使用本帧的触发器边界定位。GPUI 预绘制时确定位置并安排延迟绘制，面板跟随滚动和尺寸变化。Popover 的 `content` 闭包在面板展开且触发器完成布局后执行，闭包里的 `state.bounds()` 可读取这次布局结果。`on_open_change` 仍只报告用户的开关请求。
+DropdownMenu、Select、Popover 和 DatePicker 使用本帧的触发器边界定位。GPUI 预绘制时确定位置并安排延迟绘制，面板跟随滚动和尺寸变化。Popover 默认在触发器下方居中，宽 18 rem，窄窗会自动收窄。下拉菜单默认跟随触发器宽度，最小 8 rem，子菜单最小 96 像素。右键菜单及其子菜单、Select 下拉面板的默认最小宽度为 9 rem。Popover 的 `content` 闭包在面板展开且触发器完成布局后执行，闭包里的 `state.bounds()` 可读取这次布局结果。`on_open_change` 仍只报告用户的开关请求。
 
 直接使用 Base 时，`PopoverState::host_with_panel` 和 `date_picker::DatePicker::host_with_panel` 把第一个子元素作为触发器，向预绘制回调传入边界和带焦点、关闭行为的面板。自定义视图可参照 [UI 定位代码](../crates/ui/src/overlay/popup.rs)在回调中安排绘制。原有的 `DatePicker::host` 和 `panel` 可继续分别调用，构建时只能读取上一次完成的布局。
 
@@ -382,6 +478,7 @@ DropdownMenu、Select、Popover 和 DatePicker 使用本帧的触发器边界定
 | `MissingSelection::KeepInMenu` | 将缺失的已选项追加到菜单，用户可以取消选择。下次刷新时移除已取消且仍缺失的项 |
 
 选项重新出现时使用最新的标签和展示内容。
+
 
 ### 日期范围
 
@@ -446,15 +543,15 @@ impl Render for Workspace {
 - 各组、各层共用同一套 ID。使用稳定的业务键，语言切换或搜索结果重排时焦点仍跟随原来的条目。
 - `.group(label, items)` 加入标题和一组导航项。`.child(...)` 可穿插自定义 GPUI 元素，保留自己的键盘行为。`.header(...)` 和 `.footer(...)` 固定在滚动区外。
 - Tab 进入列表时优先定位当前可用页面。上下键、Home 和 End 仅移动焦点，Enter 或空格执行点击回调。禁用项会被跳过。
-- 展开和折叠的默认宽度分别为 `Sidebar::DEFAULT_WIDTH`（240 像素）和 `Sidebar::COLLAPSED_WIDTH`（48 像素）。宽度和组标题使用主题的面板动效时长，默认 200 毫秒。开启「减少动态效果」后立即切换。显式 `.w(...)` 在两种状态下都生效。
+- 展开和折叠的默认宽度分别为 `Sidebar::DEFAULT_WIDTH`（256 像素）和 `Sidebar::COLLAPSED_WIDTH`（48 像素）。宽度和组标题使用主题的面板动效时长，默认 200 毫秒。开启「减少动态效果」后立即切换。显式 `.w(...)` 在两种状态下都生效。
 - 折叠后保留图标、悬停提示和读屏名称，缺少图标时使用标签的第一个字形簇。组标题在视觉上隐藏，仍可通过读屏访问。宿主负责调整头尾和自定义行的内容。
 - 如需从搜索或外部按钮定位页面，可传入 `.track_scroll(&handle)`。调用 `handle.scroll_to_item(index)` 时，按显示顺序计算可见导航项、组标题和自定义行。父项排在已展开的子项之前，收起的子项不占索引。见 [Gallery 的导航实现](../examples/gallery/src/shell/navigation.rs)。
 
 #### 分区样式
 
-侧边栏沿用 shadcn 的分区方式。外框和滚动内容默认没有内边距，头部、每个分组和底部各有 `space.sm` 的内边距（默认 8 像素）。相邻分组之间默认也留出 `space.sm`。外框继续用 `.p(...)`、`.bg(...)` 等方法设置。
+侧边栏沿用 shadcn 的分区方式。外框和滚动内容默认没有内边距，头部、每个分组和底部各有 `space.s8` 的内边距（默认 8 像素）。相邻分组之间默认也留出 `space.s8`。外框继续用 `.p(...)`、`.bg(...)` 等方法设置。
 
-下面把头部、内容和底部的内边距设为 `space.md`（默认 12 像素），清除分组的默认内边距以免叠加，再给“项目”组单独加上背景和内边距。
+下面把头部、内容和底部的内边距设为 `space.s12`（默认 12 像素），清除分组的默认内边距以免叠加，再给“项目”组单独加上背景和内边距。
 
 ```rust
 use treen::{Sidebar, SidebarItem, prelude::*};
@@ -462,20 +559,20 @@ use treen::{Sidebar, SidebarItem, prelude::*};
 let t = cx.theme();
 let sidebar = Sidebar::new("workspace")
     .header("工作区")
-    .header_style(|s| s.p(t.space().md).border_b_1().border_color(t.sidebar_border))
-    .content_style(|s| s.p(t.space().md).gap(t.space().sm))
+    .header_style(|s| s.p(t.space().s12).border_b_1().border_color(t.sidebar_border))
+    .content_style(|s| s.p(t.space().s12).gap(t.space().s8))
     .group_style(|s| s.p_0())
     .group("文件", [SidebarItem::new("photos", "照片")])
     .group_with_style("项目", [SidebarItem::new("report", "周报")], |s| {
-        s.p(t.space().xs).rounded(t.radius().md).bg(t.background)
+        s.p(t.space().s4).rounded(t.radius().r8).bg(t.background)
     })
     .footer("设置")
-    .footer_style(|s| s.p(t.space().md));
+    .footer_style(|s| s.p(t.space().s12));
 ```
 
 同一区域可多次设置，后一次只覆盖指定的属性。`.group_style(...)` 对所有分组生效，`.group_with_style(...)` 的局部样式始终优先，范围包括组标题和已展开的子项。组内行距用 `.group_style(|s| s.gap(...))`，分组之间的间距用 `.content_style(|s| s.gap(...))`。
 
-直接使用 `.item(...)`、`.items(...)`、`.child(...)` 的平铺列表以及 `Sidebar::virtualized` 都可通过 `.content_style(|s| s.p(cx.theme().space().sm))` 添加内边距。虚拟列表支持头部、内容和底部样式。
+直接使用 `.item(...)`、`.items(...)`、`.child(...)` 的平铺列表以及 `Sidebar::virtualized` 都可通过 `.content_style(|s| s.p(cx.theme().space().s8))` 添加内边距。虚拟列表支持头部、内容和底部样式。
 
 #### 行尾元素
 

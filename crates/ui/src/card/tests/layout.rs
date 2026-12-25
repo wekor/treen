@@ -31,7 +31,7 @@ fn a_paged_table_fills_the_space_between_the_title_and_footer() {
     });
     let inset = cx.update(|w, cx| {
         w.draw(cx).clear(cx);
-        cx.theme().space().lg
+        cx.theme().space().s16
     });
     let title = cx.debug_bounds("title").unwrap();
     let pager = cx.debug_bounds("pager").unwrap();
@@ -135,12 +135,12 @@ fn a_scroll_view_can_reach_the_right_edge_without_moving_the_title() {
     let (_, cx) = app.add_window_view(|_, _| List(scroll.clone()));
     let inset = cx.update(|w, cx| {
         w.draw(cx).clear(cx);
-        cx.theme().space().lg
+        cx.theme().space().s16
     });
     let title = cx.debug_bounds("title").unwrap();
     let list = scroll.bounds();
     assert_eq!((title.left(), title.right()), (inset, px(240.) - inset));
-    assert_eq!((list.left(), list.right()), (inset, px(239.)));
+    assert_eq!((list.left(), list.right()), (inset, px(240.)));
     assert_eq!((list.top(), list.bottom()), (title.bottom() + inset, px(160.) - inset));
     assert!(scroll.max_offset().y > px(40.));
     cx.simulate_event(gpui::ScrollEvent {
@@ -212,7 +212,7 @@ fn tables_share_the_card_surface_and_leave_paging_to_the_footer() {
     for id in ["heading", "cell", "data-heading", "data-cell"] {
         let bounds = cx.debug_bounds(id).unwrap();
         cx.update(|w, cx| {
-            assert_eq!(bounds.left(), px(1.) + cx.theme().space().sm, "{id}");
+            assert_eq!(bounds.left(), cx.theme().space().s8, "{id}");
             assert_eq!(fill_at(w, bounds.center()), Some(cx.theme().card), "{id}");
         });
     }

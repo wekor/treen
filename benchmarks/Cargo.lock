@@ -7312,14 +7312,14 @@ dependencies = [
 
 [[package]]
 name = "treen-assets"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "gpui",
 ]
 
 [[package]]
 name = "treen-base"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "chrono",
  "gpui",
@@ -7340,7 +7340,7 @@ dependencies = [
 
 [[package]]
 name = "treen-theme"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "gpui",
  "log",
@@ -7352,7 +7352,7 @@ dependencies = [
 
 [[package]]
 name = "treen-ui"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "chrono",
  "gpui",

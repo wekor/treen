@@ -22,7 +22,7 @@ use treen::theme::ActiveTheme as _;
 fn open_gallery(size: Size<Pixels>) -> (HeadlessAppContext, treen::WindowHandle<Gallery>) {
     let mut app =
         HeadlessAppContext::with_asset_source(Arc::new(NoopTextSystem::new()), Arc::new(crate::assets::source()));
-    app.update(|cx| super::gallery_theme(theme::ThemeAppearance::Light).install(cx));
+    app.update(|cx| super::apply_gallery_theme(theme::ThemeAppearance::Light, cx));
     let window = app
         .open_window(size, treen::init(|w, cx| Gallery::new(None, w, cx)))
         .unwrap();
@@ -71,7 +71,7 @@ fn preview_item(view: &Entity<Gallery>, item: usize, w: &mut Window, cx: &mut Ap
     redraw(w, cx);
     let section = scroll.bounds_for_item(item).expect("example section");
     // The preview starts after the tab bar and its gap.
-    let toolbar = cx.theme().controls().sm.height + cx.theme().space().md;
+    let toolbar = cx.theme().controls().sm.height + cx.theme().space().s12;
     let center = section.center() + scroll.offset() + point(px(0.), toolbar / 2.);
     assert!(scroll.bounds().contains(&center), "item {item} is outside the viewport");
     center

@@ -1,18 +1,34 @@
 //! Theme documents override a preset. Hosts choose when to install the resolved result.
 
-use std::{collections::BTreeMap, sync::LazyLock};
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    sync::{Arc, LazyLock},
+};
 
 use gpui::Hsla;
 
+use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
-use crate::{ColorConfig, Colors, Theme, Tokens};
+use crate::{ColorConfig, Colors, ResolvedColors, ResolvedTheme, Theme, Tokens};
 
 /// A configuration rejected before it can be installed.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 #[non_exhaustive]
 pub enum ThemeError {
+    /// A path was supplied and the file could not be read, parsed or validated.
+    File {
+        /// Path provided by the caller.
+        path: PathBuf,
+        /// The underlying read, parse or validation error.
+        source: Box<ThemeError>,
+    },
+    /// The caller's theme file could not be read.
+    ReadFile(std::io::Error),
+    /// The input is malformed or does not match the theme document format.
+    InvalidJson(serde_json::Error),
     /// The name is empty, padded or contains a control character.
     InvalidName,
     /// A token or a combination of tokens failed validation.
@@ -22,13 +38,31 @@ pub enum ThemeError {
 impl std::fmt::Display for ThemeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::File { path, source } => write!(f, "{}: {source}", path.display()),
+            Self::ReadFile(error) => write!(f, "could not read theme file: {error}"),
+            Self::InvalidJson(error) => write!(f, "invalid theme JSON: {error}"),
             Self::InvalidName => f.write_str("invalid theme name"),
             Self::InvalidTokens(message) => f.write_str(message),
         }
     }
 }
 
-impl std::error::Error for ThemeError {}
+impl std::error::Error for ThemeError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::File { source, .. } => Some(source.as_ref()),
+            Self::ReadFile(error) => Some(error),
+            Self::InvalidJson(error) => Some(error),
+            Self::InvalidName | Self::InvalidTokens(_) => None,
+        }
+    }
+}
+
+impl From<serde_json::Error> for ThemeError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::InvalidJson(error)
+    }
+}
 
 /// Appearance selects both the base palette and the shades used for tinted controls.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, Deserialize)]
@@ -47,7 +81,22 @@ struct Preset {
     name: String,
     mode: ThemeAppearance,
     colors: Colors,
-    tokens: Option<Value>,
+    tokens: Option<PresetTokens>,
+}
+
+// The preset's LazyLock parses the defaults once. Only partial overrides need
+// the JSON tree to merge nested fields before deserializing.
+struct PresetTokens {
+    defaults: Tokens,
+    json: Value,
+}
+
+impl<'de> Deserialize<'de> for PresetTokens {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let json = Value::deserialize(deserializer)?;
+        let defaults = Tokens::deserialize(&json).map_err(serde::de::Error::custom)?;
+        Ok(Self { defaults, json })
+    }
 }
 
 static LIGHT: LazyLock<Preset> =
@@ -70,7 +119,8 @@ impl ThemeAppearance {
     }
 }
 
-/// An editable theme. Read final, inherited colors from the resolved theme.
+/// An editable theme. Pass it to [`crate::apply`] after making changes in Rust.
+/// Read final, inherited colors from the resolved theme.
 #[derive(Clone, Debug)]
 pub struct ThemeConfig {
     /// Display name for the resolved theme.
@@ -113,27 +163,48 @@ fn merge_tokens(base: &mut Value, changes: Map<String, Value>) {
 impl Document {
     fn into_config(self) -> Result<ThemeConfig, serde_json::Error> {
         let preset = self.mode.preset();
-        let mut tokens = preset
+        let base = preset
             .tokens
             .as_ref()
-            .or(LIGHT.tokens.as_ref())
-            .expect("missing default tokens")
-            .clone();
-        merge_tokens(&mut tokens, self.tokens);
+            .or_else(|| LIGHT.tokens.as_ref())
+            .expect("missing default tokens");
+        let tokens = if self.tokens.is_empty() {
+            base.defaults.clone()
+        } else {
+            let mut json = base.json.clone();
+            merge_tokens(&mut json, self.tokens);
+            serde_json::from_value(json)?
+        };
         Ok(ThemeConfig {
             name: self.name.unwrap_or_else(|| preset.name.clone()),
             mode: self.mode,
             colors: ColorConfig::new(self.mode, self.colors),
-            tokens: serde_json::from_value(tokens)?,
+            tokens,
         })
+    }
+}
+
+// Serde also accepts positional arrays for structs. An empty array must not
+// silently replace the current theme with all the preset defaults.
+struct ThemeVisitor;
+
+impl<'de> Visitor<'de> for ThemeVisitor {
+    type Value = ThemeConfig;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a theme object")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+        Document::deserialize(MapAccessDeserializer::new(map))?
+            .into_config()
+            .map_err(serde::de::Error::custom)
     }
 }
 
 impl<'de> Deserialize<'de> for ThemeConfig {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Document::deserialize(deserializer)?
-            .into_config()
-            .map_err(serde::de::Error::custom)
+        deserializer.deserialize_map(ThemeVisitor)
     }
 }
 
@@ -166,11 +237,12 @@ impl ThemeConfig {
         }
         self.tokens.validate().map_err(ThemeError::InvalidTokens)?;
         let colors = self.colors.resolve(self.mode);
-        Ok(Theme {
-            name: self.name.into(),
+        Ok(Theme(Arc::new(ResolvedTheme {
+            name: self.name,
             appearance: self.mode,
-            colors: crate::ResolvedColors::new(colors, self.mode).into(),
+            colors: ResolvedColors::new(colors, self.mode),
+            icon: self.tokens.icon.to_rems(),
             tokens: self.tokens,
-        })
+        })))
     }
 }

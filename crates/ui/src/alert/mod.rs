@@ -5,7 +5,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use treen_theme::StatusColor;
 
-use crate::style::{LABEL_MARK_SIZE, LabelMetrics};
+use crate::style::LabelMetrics;
 use crate::{ActiveTheme as _, Icon, IconName};
 
 pub(crate) fn status_icon(status: StatusColor) -> IconName {
@@ -163,10 +163,10 @@ impl RenderOnce for Alert {
             .w_full()
             .flex()
             .items_start()
-            .gap(t.space().md)
-            .px(t.space().lg)
-            .py(t.space().md)
-            .rounded(t.radius().lg)
+            .gap(t.space().s8)
+            .px(t.space().s10)
+            .py(t.space().s8)
+            .rounded(t.radius().r10)
             .border_1()
             .border_color(t.border)
             .bg(t.card)
@@ -181,7 +181,7 @@ impl RenderOnce for Alert {
                 .h(first_line)
                 .flex()
                 .items_center()
-                .text_size(LABEL_MARK_SIZE)
+                .text_size(t.icon().i16)
                 .child(self.icon),
         )
         .child(
@@ -190,7 +190,7 @@ impl RenderOnce for Alert {
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(t.space().xxs)
+                .gap(t.space().s2)
                 .when_some(self.title, |d, title| {
                     d.child(div().font_weight(FontWeight::MEDIUM).child(title))
                 })
@@ -211,7 +211,7 @@ impl RenderOnce for Alert {
                 div()
                     .id("alert-action")
                     .flex_none()
-                    .mt(-t.space().xxs)
+                    .mt(-t.space().s2)
                     // Keep the action reachable without announcing it as another error.
                     .when(self.announce, |d| {
                         d.role(Role::Group).a11y_synthetic_children(|tree| {

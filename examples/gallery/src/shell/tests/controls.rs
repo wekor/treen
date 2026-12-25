@@ -97,7 +97,7 @@ fn review_buttons_update_the_status_and_code_without_affecting_the_other_example
             }
             // The pointer is still over the warning action.
             let warning = button_bounds(cx.theme().status(StatusColor::Warning).soft_hover, w, cx);
-            let reset = warning.right() + cx.theme().space().sm + cx.theme().controls().sm.height / 2.;
+            let reset = warning.right() + cx.theme().space().s8 + cx.theme().controls().sm.height / 2.;
             click(point(reset, warning.center().y), w, cx);
             assert_eq!(view.read(cx).examples.buttons.review, Review::Pending);
         }
@@ -154,9 +154,9 @@ fn checkbox_and_switch_previews_keep_independent_state_and_ignore_disabled_click
             } else {
                 click(preview(&view, 0, w, cx), w, cx);
                 redraw(w, cx);
-                assert_eq!(view.read(cx).examples.switches, [false, false, true]);
+                assert_eq!(view.read(cx).examples.switches, [false, false, true, true]);
                 click(preview(&view, 2, w, cx), w, cx);
-                assert_eq!(view.read(cx).examples.switches, [false, false, true]);
+                assert_eq!(view.read(cx).examples.switches, [false, false, true, true]);
             }
         })
         .unwrap();
@@ -174,7 +174,7 @@ fn switch_transition_shares_one_phase_and_reverses_in_place() {
             let index = Component::Switch.variants().iter().position(|v| v.standalone).unwrap();
             let center = preview(&view, index, w, cx);
             let row = cx.theme().controls().md.height;
-            let at = center - point(px(0.), (row + cx.theme().space().sm) / 2.);
+            let at = center - point(px(0.), (row + cx.theme().space().s8) / 2.);
             (at, cx.theme().motion_tokens().duration_enter, row)
         })
         .unwrap();

@@ -100,8 +100,9 @@ impl RenderOnce for Breadcrumb {
             .role(Role::Navigation)
             .aria_label(crate::tr("common.breadcrumb"))
             .flex()
+            .flex_wrap()
             .items_center()
-            .gap(t.space().xs + t.space().xxs)
+            .gap(t.space().s6)
             .text_sm()
             .text_color(muted);
         if direction.is_rtl() {

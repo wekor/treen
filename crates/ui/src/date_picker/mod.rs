@@ -7,7 +7,7 @@ use treen_base::date_picker::DatePicker as Picker;
 
 use crate::{
     ActiveTheme as _, Button, ButtonVariants as _, Calendar, DateSelection, Icon, IconName, Sizable as _, Size,
-    overlay::popup, surface_shadow, tr,
+    overlay::popup, tr,
 };
 
 /// A single-day or inclusive-range picker. Keep the accepted value with the surrounding form.
@@ -130,7 +130,6 @@ impl RenderOnce for DatePicker {
             .or_else(crate::field::control_name)
             .unwrap_or_else(|| tr("calendar.date").into());
         let field = crate::field::picker_with_state("field", Size::Medium, picker.focused(window, cx), options, cx)
-            .bg(cx.theme().background)
             .child(div().flex_1().min_w_0().truncate().child(label.clone()))
             .child(
                 Icon::new(IconName::Calendar)
@@ -143,18 +142,13 @@ impl RenderOnce for DatePicker {
             .aria_label(name.clone())
             .aria_value(label)
             .w_full()
+            .rounded(Size::Medium.control_radius(cx.theme()))
+            .bg(cx.theme().background)
             .child(field);
         let mut host = picker
             .host_with_panel(self.id, cx, move |picker, bounds, panel, window, cx| {
                 let select = picker.selection(calendar.select.take());
-                let mut panel = panel
-                    .aria_label(name)
-                    .relative()
-                    .flex()
-                    .bg(cx.theme().popover)
-                    .text_color(cx.theme().popover_foreground)
-                    .rounded(cx.theme().radius().md)
-                    .shadow(surface_shadow(cx));
+                let mut panel = popup::surface(panel.shadow_md(), cx).aria_label(name).flex();
                 if !self.presets.is_empty() {
                     let buttons = self.presets.into_iter().enumerate().map(|(i, (label, value))| {
                         let select = select.clone();
@@ -173,8 +167,8 @@ impl RenderOnce for DatePicker {
                         div()
                             .flex()
                             .flex_col()
-                            .gap(space.xxs)
-                            .p(space.sm)
+                            .gap(space.s2)
+                            .p(space.s8)
                             .border_r_1()
                             .border_color(cx.theme().border)
                             .children(buttons),
@@ -182,13 +176,13 @@ impl RenderOnce for DatePicker {
                 }
                 calendar.opening_from = Some(picker.panel_focus(cx));
                 calendar.select = Some(select);
-                panel = panel.child(div().p(space.sm).child(calendar));
+                panel = panel.child(calendar);
                 let panel = panel.with_animation(
                     "date-in",
                     Animation::new(cx.theme().motion_tokens().duration_popup).with_easing(ease_out_quint()),
-                    crate::animation::fade_slide(-space.sm),
+                    crate::animation::fade_slide(-space.s8),
                 );
-                popup::show(bounds, Anchor::TopLeft, space.xs, panel, window, cx);
+                popup::show(bounds, Anchor::TopLeft, space.s4, panel, window, cx);
             })
             .relative()
             .w_full()

@@ -10,7 +10,7 @@ use gpui::*;
 
 use crate::ActiveTheme as _;
 pub use frame::picker_trigger;
-pub(crate) use frame::{apply_state, field_frame, picker_with_state};
+pub(crate) use frame::{field_frame, field_outline, picker_with_state};
 use treen_base::field::FieldInfo;
 pub(crate) use treen_base::field::{control_name, control_state, describe, feedback, outside_field, register_focus};
 use treen_theme::StatusColor;
@@ -168,7 +168,7 @@ impl RenderOnce for Field {
         let t = cx.theme();
         let space = t.space();
         let (destructive, muted) = (t.status(StatusColor::Destructive).text, t.muted_foreground);
-        let small = t.typography().small;
+        let body = t.font().body();
         let wrong = self.error.is_some();
         let name = self.name.or_else(|| self.label.as_ref().and_then(Words::text));
         let help = self.description.as_ref().and_then(Words::text);
@@ -189,7 +189,7 @@ impl RenderOnce for Field {
                     .when(wrong, |d| d.text_color(destructive))
                     .flex()
                     .items_center()
-                    .gap(space.xs)
+                    .gap(space.s4)
                     .font_weight(FontWeight::MEDIUM)
                     .line_height(relative(t.typography().leading_snug))
                     .child(div().min_w_0().overflow_x_hidden().child(words.element(window, cx)))
@@ -200,25 +200,25 @@ impl RenderOnce for Field {
         let description = self.description.map(|words| {
             div()
                 .min_w_0()
-                .text_size(small.text_size())
-                .line_height(relative(small.line_height))
+                .text_size(body.text_size())
+                .line_height(relative(body.line_height))
                 .text_color(muted)
                 .child(words.element(window, cx))
         });
         let error = self.error.map(|e| {
             div()
                 .min_w_0()
-                .text_size(small.text_size())
-                .line_height(relative(small.line_height))
+                .text_size(body.text_size())
+                .line_height(relative(body.line_height))
                 .text_color(destructive)
                 .child(e)
         });
         let under = (description.is_some() || error.is_some()).then(|| {
             div()
-                .mt(space.xs)
+                .mt(space.s8)
                 .flex()
                 .flex_col()
-                .gap(space.xxs)
+                .gap(space.s2)
                 .children(description)
                 .children(error)
         });
@@ -229,7 +229,7 @@ impl RenderOnce for Field {
             .flex_col()
             .col_span(self.col_span)
             .map(crate::overrides(&self.style))
-            .children(label.map(|l| l.mb(space.sm)))
+            .children(label.map(|l| l.mb(space.s8)))
             .child(info.group(self.index, div().w_full().min_w_0().children(self.children)))
             .children(under)
     }

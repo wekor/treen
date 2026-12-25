@@ -75,15 +75,16 @@ pub struct Sidebar<B = SidebarRows> {
 
 impl Sidebar {
     /// Default width of an expanded sidebar, including padding.
-    pub const DEFAULT_WIDTH: Pixels = px(240.);
+    pub const DEFAULT_WIDTH: Pixels = px(256.);
 
     /// Default width of an icon rail, including padding.
     pub const COLLAPSED_WIDTH: Pixels = px(48.);
 
     /// Width required by the default rail, including the current icon size and both insets.
     pub fn collapsed_width(window: &Window, cx: &App) -> Pixels {
-        let icon = Size::Medium.icon_length().to_pixels(window.rem_size());
-        Self::COLLAPSED_WIDTH.max(icon + cx.theme().space().sm * 2.)
+        let theme = cx.theme();
+        let icon = theme.icon().i16.to_pixels(window.rem_size());
+        Self::COLLAPSED_WIDTH.max(icon + theme.space().s8 * 2.)
     }
 
     /// Create a sidebar whose scroll position and navigation focus are scoped to this ID.
@@ -236,7 +237,7 @@ impl<B> Sidebar<B> {
         self
     }
 
-    /// Override the fixed header's style. The default padding is `space.sm`.
+    /// Override the fixed header's style. The default padding is `space.s8`.
     pub fn header_style(mut self, style: impl FnOnce(StyleRefinement) -> StyleRefinement) -> Self {
         refine_section(&mut self.header_style, style);
         self
@@ -255,7 +256,7 @@ impl<B> Sidebar<B> {
         self
     }
 
-    /// Override the fixed footer's style. The default padding is `space.sm`.
+    /// Override the fixed footer's style. The default padding is `space.s8`.
     pub fn footer_style(mut self, style: impl FnOnce(StyleRefinement) -> StyleRefinement) -> Self {
         refine_section(&mut self.footer_style, style);
         self

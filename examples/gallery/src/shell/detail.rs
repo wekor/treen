@@ -24,7 +24,7 @@ impl Gallery {
             .size_full()
             .flex()
             .flex_col()
-            .px(cx.theme().space().xxl)
+            .px(cx.theme().space().s32)
             .pb(px(64.))
             .overflow_y_scroll()
             .restrict_scroll_to_axis()
@@ -34,7 +34,7 @@ impl Gallery {
                     .w_full()
                     .max_w(CONTENT_WIDTH)
                     .mx_auto()
-                    .pb(cx.theme().space().xl),
+                    .pb(cx.theme().space().s24),
             )
             .children(
                 sections
@@ -90,17 +90,17 @@ impl Gallery {
                 )
             })
             .child(tabs)
-            .child(div().ml(space.sm).child(Button::copy("copy-code", snippet)));
+            .child(div().ml(space.s8).child(Button::copy("copy-code", snippet)));
         let panel = div()
             .w_full()
-            .rounded(cx.theme().radius().lg)
+            .rounded(cx.theme().radius().r10)
             .border_1()
             .border_color(cx.theme().border);
         let panel = if show_code {
             panel
                 .bg(cx.theme().muted.opacity(0.46))
-                .px(space.xl)
-                .py(space.lg)
+                .px(space.s24)
+                .py(space.s16)
                 .child(code(snippet, cx))
         } else {
             let preview = self.examples.render(page, variant, index, false, cx);
@@ -137,8 +137,8 @@ impl Gallery {
                 .items_center()
                 .justify_center()
                 .h(px(height))
-                .px(space.xl)
-                .py(space.lg)
+                .px(space.s24)
+                .py(space.s16)
                 .child(
                     div()
                         .flex()
@@ -154,7 +154,7 @@ impl Gallery {
             .flex_none()
             .flex()
             .flex_col()
-            .gap(space.md)
+            .gap(space.s12)
             .w_full()
             .max_w(CONTENT_WIDTH)
             .mx_auto()

@@ -7,7 +7,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use treen_base::{PopoverChange, PopoverState};
 
-use crate::{overlay::popup, surface_shadow};
+use crate::overlay::popup;
+use crate::style::{BORDER_WIDTH, surface_ring};
 
 /// Space between the trigger and the panel or its arrow tip.
 const OFFSET: Pixels = px(4.);
@@ -18,7 +19,7 @@ const TRAVEL: Pixels = px(8.);
 
 type Content = Box<dyn FnOnce(&mut PopoverState, &mut Window, &mut Context<PopoverState>) -> AnyElement>;
 
-/// A panel opening from its trigger.
+/// A panel centered below its trigger by default, with a preferred width of 18 rem.
 #[derive(IntoElement)]
 #[must_use]
 pub struct Popover {
@@ -45,7 +46,7 @@ impl Popover {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
-            anchor: Anchor::TopLeft,
+            anchor: Anchor::TopCenter,
             offset: None,
             arrow: false,
             open: None,
@@ -145,23 +146,30 @@ impl RenderOnce for Popover {
             let content = self
                 .content
                 .map(|build| content_state.update(cx, |s, cx| build(s, window, cx)));
-            let bg = cx.theme().popover;
-            let ring = cx.theme().foreground.opacity(0.1);
-            let mut panel = panel
+            let mut panel = popup::surface(panel.shadow_md(), cx)
                 .when_some(self.name, |panel, name| panel.aria_label(name))
-                .relative()
                 .flex()
                 .flex_col()
-                .gap(space.lg)
-                .p(space.lg)
-                .rounded(cx.theme().radius().md)
-                .bg(bg)
-                .text_color(cx.theme().popover_foreground)
+                .w(rems(18.))
+                .max_w((window.viewport_size().width - space.s8 * 2.).max(Pixels::ZERO))
+                .gap(space.s10)
+                .p(space.s10)
                 .text_sm()
-                .shadow(surface_shadow(cx))
-                .children(content)
-                .when(self.arrow, |d| d.child(arrow_canvas(anchor, bounds, bg, ring)));
+                .children(content);
             panel.style().refine(&self.style);
+            if self.arrow {
+                let style = panel.style();
+                let radii = Corners::<AbsoluteLength>::from(style.corner_radii.clone()).to_pixels(window.rem_size());
+                let bg = style
+                    .background
+                    .as_ref()
+                    .and_then(Fill::color)
+                    .unwrap_or_else(|| cx.theme().popover.into());
+                let ring = style
+                    .border_color
+                    .or_else(|| self.style.box_shadow.is_none().then(|| surface_ring(cx).color));
+                panel = panel.child(arrow_canvas(anchor, bounds, radii, bg, ring));
+            }
             let travel = match anchor {
                 Anchor::BottomLeft | Anchor::BottomCenter | Anchor::BottomRight => TRAVEL,
                 Anchor::TopLeft | Anchor::TopCenter | Anchor::TopRight => -TRAVEL,
@@ -180,24 +188,47 @@ impl RenderOnce for Popover {
     }
 }
 
-/// Draw a pointer on the edge facing the trigger, including after GPUI flips the panel.
-fn arrow_canvas(anchor: Anchor, trigger: Bounds<Pixels>, bg: Hsla, ring: Hsla) -> impl IntoElement {
+// Use the radii on the edge that faces the trigger after GPUI positions the panel.
+fn arrow_center(
+    bounds: Bounds<Pixels>,
+    radii: Corners<Pixels>,
+    axis: Axis,
+    leading: bool,
+    target: Pixels,
+) -> Option<Pixels> {
+    let r = radii.clamp_radii_for_quad_size(bounds.size);
+    let (start, end) = match (axis, leading) {
+        (Axis::Vertical, true) => (r.top_left, r.top_right),
+        (Axis::Vertical, false) => (r.bottom_left, r.bottom_right),
+        (Axis::Horizontal, true) => (r.top_left, r.bottom_left),
+        (Axis::Horizontal, false) => (r.top_right, r.bottom_right),
+    };
+    let along = axis.invert();
+    let min = bounds.origin.along(along) + start + ARROW;
+    let max = bounds.bottom_right().along(along) - end - ARROW;
+    (min <= max).then(|| target.clamp(min, max))
+}
+
+fn arrow_canvas(
+    anchor: Anchor,
+    trigger: Bounds<Pixels>,
+    radii: Corners<Pixels>,
+    bg: Background,
+    ring: Option<Hsla>,
+) -> impl IntoElement {
     canvas(
         |_, _, _| {},
-        move |bounds, _, window, cx| {
+        move |bounds, _, window, _| {
             let side = matches!(anchor, Anchor::LeftCenter | Anchor::RightCenter);
             let axis = if side { Axis::Horizontal } else { Axis::Vertical };
             let along = axis.invert();
             let at = |x, y| if side { point(y, x) } else { point(x, y) };
             let target = trigger.corner(anchor).along(along);
-            let inset = cx.theme().radius().md + ARROW;
-            let start = bounds.origin.along(along) + inset;
-            let end = bounds.bottom_right().along(along) - inset;
-            if start > end {
+            let leading = bounds.center().along(axis) > trigger.center().along(axis);
+            let Some(x) = arrow_center(bounds, radii, axis, leading, target) else {
                 return;
-            }
-            let x = target.clamp(start, end);
-            let (edge, direction) = if bounds.center().along(axis) > trigger.center().along(axis) {
+            };
+            let (edge, direction) = if leading {
                 (bounds.origin.along(axis), -1.)
             } else {
                 (bounds.bottom_right().along(axis), 1.)
@@ -215,13 +246,14 @@ fn arrow_canvas(anchor: Anchor, trigger: Bounds<Pixels>, bg: Hsla, ring: Hsla) -
             if let Ok(path) = fill.build() {
                 window.paint_path(path, bg);
             }
+            let Some(ring) = ring else { return };
             // Cover the panel border at the base before drawing the two outer edges.
             let cover = Bounds::from_corners(
-                at(x - ARROW + px(1.), edge - px(1.)),
-                at(x + ARROW - px(1.), edge + px(1.)),
+                at(x - ARROW + BORDER_WIDTH, edge - BORDER_WIDTH),
+                at(x + ARROW - BORDER_WIDTH, edge + BORDER_WIDTH),
             );
             window.paint_quad(gpui::fill(cover, bg));
-            let mut outline = PathBuilder::stroke(px(1.));
+            let mut outline = PathBuilder::stroke(BORDER_WIDTH);
             outline.move_to(points[0]);
             outline.line_to(points[1]);
             outline.line_to(points[2]);
@@ -245,6 +277,27 @@ mod tests {
         Anchor, Context, FocusHandle, InteractiveElement, IntoElement, Modifiers, Render, Styled, Window, canvas, div,
         point, px,
     };
+
+    #[test]
+    fn the_arrow_clears_both_corners_on_the_edge_facing_the_trigger() {
+        use gpui::{Axis, Bounds, Corners, size};
+
+        let bounds = Bounds::new(point(px(10.), px(20.)), size(px(100.), px(60.)));
+        let radii = Corners {
+            top_left: px(10.),
+            top_right: px(12.),
+            bottom_left: px(4.),
+            bottom_right: px(8.),
+        };
+        let center = |axis, leading, target| super::arrow_center(bounds, radii, axis, leading, px(target));
+        assert_eq!(center(Axis::Vertical, true, 10.), Some(px(26.)));
+        assert_eq!(center(Axis::Vertical, false, 10.), Some(px(20.)));
+        assert_eq!(center(Axis::Horizontal, true, 80.), Some(px(70.)));
+        assert_eq!(center(Axis::Horizontal, false, 80.), Some(px(66.)));
+        assert_eq!(center(Axis::Horizontal, false, 50.), Some(px(50.)));
+        let narrow = Bounds::new(bounds.origin, size(px(22.), px(60.)));
+        assert_eq!(super::arrow_center(narrow, radii, Axis::Vertical, true, px(20.)), None);
+    }
 
     struct Form {
         trigger: FocusHandle,
@@ -354,7 +407,12 @@ mod tests {
                 let dropdown = self.dropdown;
                 div().p(px(20.)).pl(self.left).child(
                     Popover::new("options")
-                        .trigger(Button::new("show").label("Open").debug_selector(|| "show".into()))
+                        .trigger(
+                            Button::new("show")
+                                .label("Open")
+                                .w(px(100.))
+                                .debug_selector(|| "show".into()),
+                        )
                         .on_open_change(cx.listener(|host, &open, _, _| host.requests.push(open)))
                         .content(move |_, _, _| {
                             if dropdown {
@@ -402,7 +460,7 @@ mod tests {
                 dropdown,
                 clicked: Default::default(),
                 requests: vec![],
-                left: px(20.),
+                left: px(220.),
             });
             draw(cx);
             click(cx, "show");

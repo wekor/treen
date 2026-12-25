@@ -17,8 +17,6 @@ pub use item::{PopupMenuEntry, PopupMenuItem, PopupMenuSub};
 use gpui::*;
 use treen_base::{MenuPanel, MenuRow, MenuState};
 
-const MIN_W: Pixels = px(128.);
-
 actions!(
     menu,
     [
@@ -41,7 +39,7 @@ enum Row {
 
 struct Panel {
     entries: Vec<Row>,
-    min_w: Pixels,
+    min_w: Option<Pixels>,
     max_h: Option<Pixels>,
 }
 
@@ -82,13 +80,16 @@ impl MenuPanel for Panel {
 ///
 /// Each builder populates one panel. Submenus join the root's navigation stack
 /// when opened and share its focus target.
-pub struct PopupMenu(MenuState<Panel>);
+pub struct PopupMenu {
+    state: MenuState<Panel>,
+    context_menu: bool,
+}
 
 impl EventEmitter<DismissEvent> for PopupMenu {}
 
 impl Focusable for PopupMenu {
     fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.0.focus().clone()
+        self.state.focus().clone()
     }
 }
 
@@ -101,10 +102,14 @@ impl PopupMenu {
     ) -> Self {
         let panel = Panel {
             entries: Vec::new(),
-            min_w: MIN_W,
+            min_w: None,
             max_h: None,
         };
-        let mut menu = build(Self(MenuState::new(panel, focus)), window, cx);
+        let root = Self {
+            state: MenuState::new(panel, focus),
+            context_menu: false,
+        };
+        let mut menu = build(root, window, cx);
         let entries = &mut menu.panel_mut().entries;
         if matches!(entries.last(), Some(Row::Separator)) {
             entries.pop();
@@ -122,15 +127,15 @@ impl PopupMenu {
     }
 
     fn panel_mut(&mut self) -> &mut Panel {
-        self.0.root_mut()
+        self.state.root_mut()
     }
 
     fn state(&self) -> &MenuState<Panel> {
-        &self.0
+        &self.state
     }
 
     fn state_mut(&mut self) -> &mut MenuState<Panel> {
-        &mut self.0
+        &mut self.state
     }
 
     /// Append a [`PopupMenuItem`] or a [`PopupMenuSub`].
@@ -159,9 +164,21 @@ impl PopupMenu {
         self
     }
 
-    /// Set the minimum width of the popup.
+    fn minimum_width(&self, depth: usize, window: &Window) -> Pixels {
+        self.state.levels()[depth].panel.min_w.unwrap_or_else(|| {
+            if self.context_menu {
+                rems(9.).to_pixels(window.rem_size())
+            } else if depth == 0 {
+                rems(8.).to_pixels(window.rem_size())
+            } else {
+                px(96.)
+            }
+        })
+    }
+
+    /// Set the minimum width of this panel. The root dropdown also follows its trigger.
     pub fn min_width(mut self, width: impl Into<Pixels>) -> Self {
-        self.panel_mut().min_w = width.into();
+        self.panel_mut().min_w = Some(width.into());
         self
     }
 

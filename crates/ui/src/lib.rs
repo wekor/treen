@@ -26,7 +26,7 @@
 //! use treen::{Button, IconName, Sizable};
 //!
 //! fn toolbar(label: SharedString, saving: bool, cx: &gpui::App) -> impl IntoElement + use<> {
-//!     div().flex().items_center().gap(cx.theme().space().sm).child(
+//!     div().flex().items_center().gap(cx.theme().space().s8).child(
 //!         Button::new("save").small().icon(IconName::Check).label(label).disabled(saving),
 //!     )
 //! }
@@ -172,7 +172,7 @@ pub use resizable::{Resizable, ResizableGroup, ResizablePanel};
 pub use scrollbar::{ScrollableElement, Scrollbar};
 pub use select::{MissingSelection, Select, SelectEvent, SelectItem, SelectState, SelectableItem};
 pub use separator::Separator;
-pub use sheet::{Sheet, cancel_sheet, close_sheet, open_sheet};
+pub use sheet::{Sheet, SheetSide, cancel_sheet, close_sheet, open_sheet};
 pub use sidebar::{Sidebar, SidebarItem, VirtualSidebar};
 pub use skeleton::{
     Skeleton, figure_line, or_bar, or_figure, skeleton_bar, skeleton_block, skeleton_control, text_line,

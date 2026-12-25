@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn body_and_footer_share_the_card_surface_and_insets() {
+fn footer_shares_the_card_background_and_body_inset() {
     struct Cards;
     impl Render for Cards {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -28,18 +28,18 @@ fn body_and_footer_share_the_card_surface_and_insets() {
         cx.theme().space()
     });
     for (id, inset) in [
-        ("regular", space.lg),
-        ("footer", space.lg),
-        ("small", space.md),
-        ("custom", px(6.)),
-        ("borderless", space.lg),
+        ("regular", space.s16),
+        ("footer", space.s16),
+        ("small", space.s12),
+        ("custom", px(5.)),
+        ("borderless", space.s16),
     ] {
         let bounds = cx.debug_bounds(id).unwrap();
         assert_eq!(bounds.origin.x, inset, "{id}");
         assert_eq!(bounds.size.width, px(200.) - inset * 2., "{id}");
     }
     let footer = cx.debug_bounds("footer").unwrap();
-    assert_eq!(footer.top() - cx.debug_bounds("regular").unwrap().bottom(), space.lg);
+    assert_eq!(footer.top() - cx.debug_bounds("regular").unwrap().bottom(), space.s16);
     cx.update(|w, cx| assert_eq!(fill_at(w, footer.center()), Some(cx.theme().success)));
 }
 
@@ -61,7 +61,7 @@ fn section_styles_keep_the_heading_and_footer_inset_around_full_width_content() 
                     .child(strip("first"))
                     .child(strip("second"))
                     .footer(strip("footer"))
-                    .footer_style(|s| s.px(px(12.)).border_t_1())
+                    .footer_style(|s| s.px(px(12.)).pt(px(6.)).bg(cx.theme().muted))
                     .px(px(20.)),
             )
         }
@@ -77,7 +77,7 @@ fn section_styles_keep_the_heading_and_footer_inset_around_full_width_content() 
             .unwrap();
         (
             rule.bounds.map(|v| px(v.as_f32() / w.scale_factor())),
-            cx.theme().space().lg,
+            cx.theme().space().s16,
         )
     });
     let title = cx.debug_bounds("title").unwrap();
@@ -85,15 +85,16 @@ fn section_styles_keep_the_heading_and_footer_inset_around_full_width_content() 
     let first = cx.debug_bounds("first").unwrap();
     let second = cx.debug_bounds("second").unwrap();
     let footer = cx.debug_bounds("footer").unwrap();
-    assert_eq!((title.left(), action.right()), (px(21.), px(239.)));
+    assert_eq!((title.left(), action.right()), (px(20.), px(240.)));
     assert_eq!(title.top(), inset);
     assert_eq!(header.bottom() - title.bottom(), px(7.));
-    assert_eq!((header.left(), header.right()), (px(1.), px(259.)));
+    assert_eq!((header.left(), header.right()), (px(0.), px(260.)));
     assert_eq!((first.left(), first.right()), (header.left(), header.right()));
     assert_eq!(first.top(), header.bottom());
     assert_eq!(second.top() - first.bottom(), px(3.));
-    assert_eq!(footer.top() - second.bottom(), inset + px(1.));
-    assert_eq!((footer.left(), footer.right()), (px(13.), px(247.)));
+    assert_eq!(footer.top() - second.bottom(), px(6.));
+    assert_eq!((footer.left(), footer.right()), (px(12.), px(248.)));
+    cx.update(|w, cx| assert_eq!(fill_at(w, footer.center()), Some(cx.theme().muted)));
 }
 
 #[test]
@@ -108,7 +109,7 @@ fn missing_sections_leave_no_gap_and_body_children_keep_the_card_gap() {
                     Card::new()
                         .header_style(|s| s.border_b_1())
                         .content_style(|s| s.p_0())
-                        .footer_style(|s| s.border_t_1())
+                        .footer_style(|s| s.pt_2())
                         .gap(px(5.))
                         .child(strip("first"))
                         .child(strip("second")),
@@ -122,10 +123,10 @@ fn missing_sections_leave_no_gap_and_body_children_keep_the_card_gap() {
     let first = cx.debug_bounds("first").unwrap();
     let second = cx.debug_bounds("second").unwrap();
     let next = cx.debug_bounds("next").unwrap();
-    assert_eq!(first.origin, point(px(1.), px(1.)));
-    assert_eq!(first.right(), px(199.));
+    assert_eq!(first.origin, point(px(0.), px(0.)));
+    assert_eq!(first.right(), px(200.));
     assert_eq!(second.top() - first.bottom(), px(5.));
-    assert_eq!(next.top() - second.bottom(), px(2.));
+    assert_eq!(next.top() - second.bottom(), px(0.));
     assert_eq!((next.left(), next.right()), (first.left(), first.right()));
 }
 
@@ -164,20 +165,20 @@ fn the_cover_reaches_the_corners_while_custom_captions_keep_their_insets() {
         assert!(w.painted_quads().iter().any(|q| {
             let r = q.corner_radii.map(|r| px(r.as_f32() / w.scale_factor()));
             q.background.as_solid() == Some(cx.theme().success)
-                && (r.top_left, r.top_right) == (px(7.), px(7.))
+                && (r.top_left, r.top_right) == (px(8.), px(8.))
                 && (r.bottom_left, r.bottom_right) == (px(0.), px(0.))
         }));
-        cx.theme().space().xs
+        cx.theme().space().s4
     });
     let cover = cx.debug_bounds("cover").unwrap();
     let title = cx.debug_bounds("title").unwrap();
     let description = cx.debug_bounds("description").unwrap();
-    assert_eq!((cover.left(), cover.top(), cover.right()), (px(1.), px(1.), px(239.)));
+    assert_eq!((cover.left(), cover.top(), cover.right()), (px(0.), px(0.), px(240.)));
     assert_eq!(cover.size.height, px(60.));
     assert_eq!(title.top() - cover.bottom(), px(6.));
     assert_eq!(description.top() - title.bottom(), spacing);
     for caption in [title, description] {
-        assert_eq!((caption.left(), caption.right()), (px(11.), px(221.)));
+        assert_eq!((caption.left(), caption.right()), (px(10.), px(222.)));
     }
 }
 

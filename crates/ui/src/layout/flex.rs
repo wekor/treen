@@ -23,7 +23,7 @@ pub fn abreast(lines: Vec<AnyElement>, across: usize, cx: &App) -> Div {
     let missing = across.saturating_sub(lines.len());
     div()
         .flex()
-        .gap(cx.theme().space().xxl)
+        .gap(cx.theme().space().s32)
         .children(lines.into_iter().map(|l| div().flex_1().min_w_0().child(l)))
         .children((0..missing).map(|_| div().flex_1()))
 }

@@ -104,7 +104,7 @@ pub fn read_only_state<V: 'static>(
 pub fn form_error(error: Option<SharedString>, cx: &App) -> impl IntoElement {
     div().children(error.map(|e| {
         div()
-            .text_xs()
+            .text_size(cx.theme().font().body_size())
             .text_color(cx.theme().status(StatusColor::Destructive).text)
             .child(e)
     }))
@@ -163,7 +163,7 @@ impl Saving {
 /// A dialog footer with Cancel and Submit buttons. Pending submissions disable Submit.
 pub fn form_buttons(
     id: &'static str,
-    ok: &'static str,
+    ok: impl Into<SharedString>,
     pending: bool,
     on_ok: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> DialogFooter {
@@ -193,7 +193,7 @@ pub fn fixed_field(label: &'static str, note: &'static str, input: impl IntoElem
             div()
                 .flex()
                 .items_center()
-                .gap(cx.theme().space().xs)
+                .gap(cx.theme().space().s4)
                 .child(label)
                 .child(Badge::secondary().label(note))
         })
@@ -202,7 +202,7 @@ pub fn fixed_field(label: &'static str, note: &'static str, input: impl IntoElem
 
 /// Stack field groups vertically using the theme's spacing.
 pub fn form_groups(groups: impl IntoIterator<Item = GroupBox>, cx: &App) -> Div {
-    div().flex().flex_col().gap(cx.theme().space().xl).children(groups)
+    div().flex().flex_col().gap(cx.theme().space().s20).children(groups)
 }
 
 #[cfg(test)]

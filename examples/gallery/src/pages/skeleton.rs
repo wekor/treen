@@ -11,7 +11,7 @@ pub(crate) const VARIANTS: &[Variant] = &[
 
 div().flex().items_center().gap_2()
     .child(div().flex().flex_col().gap_2()
-        .child(treen::skeleton_bar(px(124.), px(12.)))
+        .child(treen::skeleton_bar(px(124.), px(16.)))
         .child(treen::skeleton_bar(px(78.), px(12.))))"#
     }),
     variant("examples.with_avatar", render, |_| {
@@ -20,7 +20,7 @@ div().flex().items_center().gap_2()
 div().flex().items_center().gap_2()
     .child(treen::skeleton_bar(px(34.), px(34.)).rounded_full())
     .child(div().flex().flex_col().gap_2()
-        .child(treen::skeleton_bar(px(124.), px(12.)))
+        .child(treen::skeleton_bar(px(124.), px(16.)))
         .child(treen::skeleton_bar(px(78.), px(12.))))"#
     }),
 ];
@@ -35,8 +35,8 @@ fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
             div()
                 .flex()
                 .flex_col()
-                .gap(cx.theme().space().sm)
-                .child(treen::skeleton_bar(px(124.), px(12.)))
+                .gap(cx.theme().space().s8)
+                .child(treen::skeleton_bar(px(124.), px(16.)))
                 .child(treen::skeleton_bar(px(78.), px(12.))),
         )
         .into_any_element()

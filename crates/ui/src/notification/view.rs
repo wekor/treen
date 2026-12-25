@@ -3,14 +3,8 @@ use gpui::*;
 use treen_base::{PopupAction, Transition};
 
 use super::{CONTEXT, Notification, NotificationList};
-use crate::style::{LABEL_MARK_SIZE, LabelMetrics};
-use crate::{ActiveTheme as _, Button, ButtonVariants as _, Icon, IconName, Sizable as _};
-
-const NOTICE_RIGHT: Pixels = px(21.);
-
-pub(super) fn notice_top(window: &Window) -> Pixels {
-    crate::title_bar::caption_height(window) + NOTICE_RIGHT
-}
+use crate::style::{LabelMetrics, theme_shadow};
+use crate::{ActiveTheme as _, Button, ButtonVariants as _, Icon, IconName, Sizable as _, Size};
 
 const TRAVEL: f32 = 96.;
 const PEEK: usize = 3;
@@ -44,10 +38,10 @@ impl NotificationList {
             .relative()
             .w_full()
             .flex()
-            .items_start()
-            .gap(t.space().sm)
-            .p(t.space().lg)
-            .rounded(t.radius().lg + t.space().sm)
+            .items_center()
+            .gap(t.space().s12)
+            .p(t.space().s16)
+            .rounded(t.radius().r18)
             .border_1()
             .border_color(t.border)
             .bg(t.popover)
@@ -66,7 +60,7 @@ impl NotificationList {
                     .flex()
                     .items_center()
                     .flex_none()
-                    .child(Icon::new(icon).with_size(LABEL_MARK_SIZE)),
+                    .child(Icon::new(icon).with_size(Size::Medium)),
             )
             .child(
                 div()
@@ -82,8 +76,8 @@ impl NotificationList {
             .child(
                 div()
                     .absolute()
-                    .top(t.space().xs)
-                    .right(t.space().xs)
+                    .top(t.space().s4)
+                    .right(t.space().s4)
                     .when(!self.focused, |d| d.invisible().group_hover(group, |s| s.visible()))
                     .child(
                         Button::new(("toast-close", id))
@@ -113,10 +107,9 @@ impl NotificationList {
             cx,
         );
         // Fade the shadow faster than the card so it never shows through the content.
-        let layers = crate::style::large_shadow(shadow.opacity(shown.0.powi(3)));
-        card.opacity(shown.0)
-            .top(shown.interpolate(px(-TRAVEL), px(0.)))
-            .shadow(layers.into())
+        theme_shadow(card.shadow_lg(), shadow.opacity(shown.0.powi(3)))
+            .opacity(shown.0)
+            .top(shown.interpolate(px(TRAVEL), px(0.)))
             .into_any_element()
     }
 }
@@ -135,15 +128,20 @@ impl Render for NotificationList {
         let expanded = self.hovered || self.focused;
         let metrics = cx.theme().metrics();
         let gap = metrics.notification_gap;
-        let width = metrics
-            .notification_width
-            .min((window.viewport_size().width - NOTICE_RIGHT * 2.).max(px(0.)));
+        let margin = cx.theme().space().s16;
+        let room = window.viewport_size().width;
+        let width = metrics.notification_width.min((room - margin * 2.).max(Pixels::ZERO));
+        let right = if crate::overlay::narrow_window(window) {
+            (room - width) * 0.5
+        } else {
+            margin
+        };
         let mut height = px(0.);
         let motion = cx.theme().motion_tokens();
         let position = Transition::new(motion.duration_enter).with_easing(motion.easing_standard);
         let mut cards = Vec::with_capacity(self.list.items().len());
         let label = LabelMetrics::new(window, cx.theme());
-        // Position from the newest down, then paint in reverse so it sits above the older cards.
+        // Position from the newest up, then paint in reverse so it sits above the older cards.
         for (rank, item) in self.list.items().rev().enumerate() {
             let id = item.id;
             let visible = expanded || rank < PEEK;
@@ -151,17 +149,17 @@ impl Render for NotificationList {
             let inset = if expanded {
                 px(0.)
             } else {
-                width * (0.025 * rank.min(PEEK - 1) as f32)
+                width * (0.05 * rank.min(PEEK - 1) as f32)
             };
             if visible {
                 height = height.max(offset + item.value.height.get() + if expanded { gap } else { px(0.) });
             }
-            let top = position.sample(("toast-top", id), offset, window, cx);
+            let bottom = position.sample(("toast-bottom", id), offset, window, cx);
             let side = position.sample(("toast-side", id), inset, window, cx);
             let card = div()
                 .id(("toast-item", id))
                 .absolute()
-                .top(top)
+                .bottom(bottom)
                 .left(side)
                 .right(side)
                 .when(!visible, |d| d.invisible())
@@ -200,8 +198,8 @@ impl Render for NotificationList {
             .role(Role::Region)
             .aria_label(crate::tr("common.notifications"))
             .absolute()
-            .top(notice_top(window))
-            .right(NOTICE_RIGHT)
+            .bottom(margin)
+            .right(right)
             .w(width)
             .h(height)
             .track_focus(&self.focus)

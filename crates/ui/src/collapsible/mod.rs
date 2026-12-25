@@ -123,6 +123,7 @@ impl ParentElement for Collapsible {
 }
 
 pub(crate) struct Header {
+    accordion: bool,
     label: SharedString,
     pub icon: Option<Icon>,
     pub title: Option<AnyElement>,
@@ -132,8 +133,16 @@ pub(crate) struct Header {
 }
 
 impl Header {
+    pub(crate) fn accordion(label: SharedString) -> Self {
+        Self {
+            accordion: true,
+            ..Self::new(label)
+        }
+    }
+
     pub(crate) fn new(label: SharedString) -> Self {
         Self {
+            accordion: false,
             label,
             icon: None,
             title: None,
@@ -159,7 +168,6 @@ impl Header {
         let disabled = button.is_disabled();
         let ringed = focus_visible(button.focus_handle(window, cx), window);
         let t = cx.theme();
-        let hover = t.muted;
         let button = button
             .accessibility_label(self.label.clone())
             .flex()
@@ -174,7 +182,8 @@ impl Header {
             .when(!disabled, |b| {
                 b.cursor_pointer().hover(|s| match self.hover_style {
                     Some(style) => *style,
-                    None => s.bg(hover),
+                    None if self.accordion => s.underline(),
+                    None => s.bg(t.muted),
                 })
             });
         if let Some(custom) = self.custom {
@@ -182,14 +191,24 @@ impl Header {
         }
         let arrow = direction.disclosure(open);
         let (icon_size, padding_y) = match size {
-            Size::XSmall => (Size::XSmall, t.space().xxs),
-            Size::Small => (Size::Small, t.space().xxs),
-            Size::Large => (Size::Medium, t.space().xs),
-            _ => (Size::Small, t.space().xs),
+            Size::Large if self.accordion => (Size::Medium, t.space().s12),
+            Size::Medium if self.accordion => (Size::Medium, t.space().s10),
+            Size::XSmall => (Size::XSmall, t.space().s2),
+            Size::Small => (Size::Small, t.space().s2),
+            Size::Large => (Size::Medium, t.space().s4),
+            _ => (Size::Small, t.space().s4),
         };
         let mut button = button
             .when(direction.is_rtl(), |b| b.flex_row_reverse())
-            .px(size.icon_padding(t))
+            .when_else(
+                self.accordion,
+                |b| {
+                    b.border_1()
+                        .border_color(gpui::transparent_black())
+                        .line_height(rems(1.25))
+                },
+                |b| b.px(size.icon_padding(t)),
+            )
             .py(padding_y)
             .gap(size.icon_padding(t))
             .text_size(size.control_text_size(t))
@@ -283,7 +302,7 @@ impl Reveal {
 impl RenderOnce for Collapsible {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (button, panel) = disclosure(self.id.clone(), self.open, self.disabled, self.change, window, cx);
-        let panel = panel.map(|panel| self.header.panel(panel).pt(cx.theme().space().xs));
+        let panel = panel.map(|panel| self.header.panel(panel).pt(cx.theme().space().s4));
         let direction = self.direction.unwrap_or_else(|| LayoutDirection::global(cx));
         let mut root = div()
             .id(self.id.clone())

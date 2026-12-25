@@ -11,17 +11,17 @@ fn applying_a_theme_rescales_an_open_window_without_replacing_its_root() {
     app.update_window(window.into(), |_, w, cx| {
         let original = cx.theme().clone();
         let size = w.rem_size();
-        let mut reading = theme::ThemeConfig {
-            name: "Reading".into(),
-            mode: theme::ThemeAppearance::Dark,
-            ..Default::default()
-        };
-        reading.tokens.font.size = px(18.);
-        reading.resolve().unwrap().install(cx);
+        let reading = serde_json::json!({
+            "name": "Reading",
+            "mode": "dark",
+            "tokens": { "font": { "size": 18 } }
+        });
+        theme::apply(reading, cx).unwrap();
         redraw(w, cx);
+        assert_eq!(cx.theme().name(), "Reading");
         assert!(cx.theme().is_dark());
         assert_eq!(w.rem_size(), px(18.));
-        original.install(cx);
+        theme::apply(original, cx).unwrap();
         redraw(w, cx);
         assert_eq!(w.rem_size(), size);
     })
@@ -447,7 +447,7 @@ fn sidebar_restores_the_user_width_after_a_collapse_cycle() {
         let position = |x| point(px(x), px(250.));
         w.dispatch_event(
             MouseDownEvent {
-                position: position(240.),
+                position: position(f32::from(treen::Sidebar::DEFAULT_WIDTH)),
                 button: MouseButton::Left,
                 ..Default::default()
             }

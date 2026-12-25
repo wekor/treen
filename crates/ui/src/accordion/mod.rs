@@ -81,7 +81,7 @@ impl Accordion {
         self
     }
 
-    /// Wrap the sections in a shared rounded border.
+    /// Wrap the sections in a shared rounded border and inset their contents.
     pub fn bordered(mut self, bordered: bool) -> Self {
         self.bordered = bordered;
         self
@@ -153,7 +153,7 @@ impl Styled for Accordion {
 ///         .large()
 ///         .rounded_md()
 ///         .title_style(|s| s.px_3())
-///         .hover(|s| s.underline())
+///         .hover(|s| s.font_weight(gpui::FontWeight::SEMIBOLD))
 ///         .content_style(|s| s.p_3().text_sm())
 ///         .child("كل ساعة"));
 /// ```
@@ -175,7 +175,7 @@ impl AccordionItem {
                 open: false,
                 disabled: false,
             },
-            header: Header::new(label.into()),
+            header: Header::accordion(label.into()),
             size: None,
             style: None,
             content_style: None,
@@ -201,7 +201,7 @@ impl AccordionItem {
         self
     }
 
-    /// Replace the default hover treatment of this item's enabled trigger.
+    /// Replace the default underline when hovering over an enabled header.
     pub fn hover(mut self, style: impl FnOnce(StyleRefinement) -> StyleRefinement) -> Self {
         self.header.hover_style = Some(Box::new(style(StyleRefinement::default())));
         self
@@ -252,6 +252,7 @@ impl ParentElement for AccordionItem {
 impl RenderOnce for Accordion {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let space = cx.theme().space();
+        let inset = if self.bordered { space.s16 } else { Pixels::ZERO };
         let (group, sections) = treen_base::accordion(
             self.id.clone(),
             &self.items,
@@ -271,9 +272,8 @@ impl RenderOnce for Accordion {
                 s.text_align(direction.text_align())
             })
             .border_color(border)
-            .when(!self.items.is_empty(), |s| s.pb(space.xs).border_b_1())
             .when(self.bordered, |s| {
-                s.border_1().rounded(cx.theme().radius().md).overflow_hidden()
+                s.border_1().rounded(cx.theme().radius().r10).overflow_hidden()
             });
         if let Some(style) = self.style {
             group.style().refine(&style);
@@ -285,7 +285,7 @@ impl RenderOnce for Accordion {
                 let open = panel.is_some();
                 let size = item.size.unwrap_or(self.size);
                 let panel = panel.map(|panel| {
-                    let mut panel = item.header.panel(panel).px(size.icon_padding(cx.theme())).py(space.xs);
+                    let mut panel = item.header.panel(panel).px(inset).pb(space.s10);
                     if let Some(style) = item.content_style {
                         panel.style().refine(&style);
                     }
@@ -297,8 +297,8 @@ impl RenderOnce for Accordion {
                     .role(Role::Heading)
                     .aria_level(self.heading_level)
                     .flex_none()
-                    .pt(space.xs)
-                    .when(i > 0, |s| s.mt(space.xs).border_t_1().border_color(border))
+                    .px(inset)
+                    .when(i > 0, |s| s.border_t_1().border_color(border))
                     .child(item.header.render(button, open, size, direction, w, cx));
                 let content = self.reveal.render(key.into(), panel, item.children, w, cx);
                 group = if let Some(style) = item.style {

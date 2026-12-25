@@ -25,7 +25,7 @@ fn main() {
     let initial = std::env::args().nth(1).and_then(|name| Component::from_title(&name));
     let app = treen::application().with_assets(assets::source());
     app.run(move |cx| {
-        shell::gallery_theme(treen::theme::ThemeAppearance::Light).install(cx);
+        shell::apply_gallery_theme(treen::theme::ThemeAppearance::Light, cx);
         treen::set_locale("zh-CN", cx);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         cx.activate(true);

@@ -20,6 +20,11 @@ pub(crate) const VARIANTS: &[Variant] = &[
         r#"treen::Switch::new("sync").label("同步")
     .checked(true).disabled(true)"#
     }),
+    variant(
+        "examples.small",
+        render,
+        |_| r#"treen::Switch::new("sync").small().label("同步").checked(true)"#,
+    ),
     standalone(
         "examples.transition",
         |p, _| super::demo(&p.examples.transition_example, example::SyncSettings::new),
@@ -29,7 +34,9 @@ pub(crate) const VARIANTS: &[Variant] = &[
 
 fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     let i = preview.index;
-    treen::Switch::new(preview.id)
+    let switch = treen::Switch::new(preview.id);
+    let switch = if i == 3 { switch.small() } else { switch };
+    switch
         .checked(preview.examples.switches[i])
         .disabled(i == 2)
         .label(tr("sync"))

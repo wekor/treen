@@ -24,7 +24,7 @@ fn target(p: Preview, cx: &App) -> Stateful<Div> {
         .justify_center()
         .w(px(220.))
         .h(if p.compact { px(56.) } else { px(96.) })
-        .rounded(t.radius().md)
+        .rounded(t.radius().r8)
         .border_1()
         .border_color(t.border)
         .focus_visible(|s| s.border_color(t.ring))

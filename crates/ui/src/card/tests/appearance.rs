@@ -43,13 +43,13 @@ fn repeated_cards_keep_their_text_and_caller_styles() {
 }
 
 #[test]
-fn a_custom_shadow_keeps_the_themed_border_and_caller_overrides_win() {
+fn explicit_borders_use_the_theme_or_the_callers_color() {
     struct Cards;
     impl Render for Cards {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             div()
                 .w(px(200.))
-                .child(Card::new().shadow(crate::soft_shadow(cx)).title("Report"))
+                .child(Card::new().border_1().shadow(crate::soft_shadow(cx)).title("Report"))
                 .child(Card::new().border_color(cx.theme().success).title("Ready"))
         }
     }

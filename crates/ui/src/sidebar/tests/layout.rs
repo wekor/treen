@@ -17,17 +17,19 @@ fn a_collapsed_rail_reserves_room_for_icons_and_both_insets() {
                 .on_children_prepainted(|bounds, w, cx| {
                     let width = bounds[0].size.width;
                     assert_eq!(width, Sidebar::collapsed_width(w, cx));
-                    assert!(width - cx.theme().space().sm * 2. >= px(16.));
+                    let icon = cx.theme().icon().i16.to_pixels(w.rem_size());
+                    assert!(width - cx.theme().space().s8 * 2. >= icon);
                 })
         }
     }
     let mut app = themed_app();
     let (_, cx) = app.add_window_view(|_, _| Rail);
-    for (height, padding) in [(32., 8.), (48., 8.), (48., 20.)] {
+    for (height, padding, icon) in [(32., 8., 16.), (48., 8., 16.), (48., 20., 16.), (48., 20., 24.)] {
         cx.update(|w, cx| {
             let mut cfg = treen_theme::ThemeConfig::default();
             cfg.tokens.control.md.height = px(height);
-            cfg.tokens.spacing.sm = px(padding);
+            cfg.tokens.spacing.s8 = px(padding);
+            cfg.tokens.icon.i16 = px(icon);
             cfg.resolve().unwrap().install(cx);
             cx.set_reduce_motion(true);
             w.refresh();
@@ -49,7 +51,7 @@ impl Render for Panel {
             let tops = self.tops.clone();
             canvas(
                 move |bounds, _, cx| {
-                    let inset = if index == 1 { px(0.) } else { cx.theme().space().sm };
+                    let inset = if index == 1 { px(0.) } else { cx.theme().space().s8 };
                     assert_eq!(bounds.size.width + inset * 2., width);
                     tops[index].set(bounds.top());
                 },
@@ -123,7 +125,7 @@ fn width_and_group_label_follow_the_same_transition() {
             w.draw(cx).clear(cx);
             let scroll = &view.read(cx).scroll;
             let width = scroll.bounds().size.width;
-            let inset = cx.theme().space().sm;
+            let inset = cx.theme().space().s8;
             let heading = scroll.bounds_for_item(0).unwrap();
             let first = scroll.bounds_for_item(1).unwrap();
             assert_eq!(first.top(), heading.bottom());

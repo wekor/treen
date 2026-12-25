@@ -1,4 +1,4 @@
-use super::typography::text_rems;
+use super::typography::scaled_rems;
 use gpui::{Pixels, Rems};
 use serde::Deserialize;
 
@@ -17,7 +17,7 @@ pub struct ControlSize {
 impl ControlSize {
     /// Font size in rem units, scaled by the active window.
     pub fn text_size(self) -> Rems {
-        text_rems(self.font_size)
+        scaled_rems(self.font_size)
     }
 }
 

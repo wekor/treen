@@ -38,19 +38,19 @@ impl Gallery {
             .w_full()
             .flex()
             .flex_col()
-            .gap(t.space().sm)
+            .gap(t.space().s8)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(t.space().sm)
+                    .gap(t.space().s8)
                     .h(height)
                     .child(
                         Icon::from_path("mark.svg")
-                            .size(px(16.))
+                            .size(t.icon().i16)
                             .text_color(t.sidebar_primary_foreground)
                             .with_background(height, t.sidebar_primary)
-                            .rounded(t.radius().md),
+                            .rounded(t.radius().r8),
                     )
                     .when(!collapsed, |d| {
                         d.child(
@@ -67,7 +67,7 @@ impl Gallery {
                     .flex()
                     .items_center()
                     .h(height)
-                    .gap(t.space().sm)
+                    .gap(t.space().s8)
                     .when(collapsed, |d| d.w(height).justify_center())
                     .when(!collapsed, |d| {
                         d.child(
@@ -96,20 +96,20 @@ impl Gallery {
                 } else {
                     ThemeAppearance::Light
                 };
-                super::gallery_theme(mode).install(cx);
+                super::apply_gallery_theme(mode, cx);
             });
         let footer = div()
             .w_full()
-            .h(height + t.space().sm)
+            .h(height + t.space().s8)
             .flex()
             .items_center()
             .border_t_1()
             .border_color(t.sidebar_border)
-            .pt(t.space().sm)
+            .pt(t.space().s8)
             .when(collapsed, |d| d.w(height).justify_center())
             .when(!collapsed, |d| {
-                d.px(t.space().sm)
-                    .gap(t.space().sm)
+                d.px(t.space().s8)
+                    .gap(t.space().s8)
                     .text_sm()
                     .child(
                         Icon::new(if t.is_dark() { IconName::Moon } else { IconName::Sun })
@@ -123,7 +123,7 @@ impl Gallery {
             .collapsed(collapsed)
             .track_scroll(&self.nav)
             .header(header)
-            .content_style(|s| s.p(t.space().sm))
+            .content_style(|s| s.p(t.space().s8))
             .items(self.filtered.iter().map(|&item| self.nav_row(Some(item), cx)))
             .footer(footer)
     }
@@ -141,9 +141,9 @@ impl Gallery {
             .flex()
             .items_center()
             .justify_between()
-            .gap(t.space().md)
+            .gap(t.space().s12)
             .child(treen::Typography::h1(title).font_weight(FontWeight::SEMIBOLD));
-        let mut actions = div().flex().items_center().gap(t.space().xs).flex_none();
+        let mut actions = div().flex().items_center().gap(t.space().s4).flex_none();
         if let Some(at) = self
             .page
             .and_then(|page| self.filtered.iter().position(|item| *item == page))
@@ -181,7 +181,7 @@ impl Gallery {
             .flex()
             .flex_col()
             .flex_none()
-            .gap(t.space().xs)
+            .gap(t.space().s4)
             .child(head.child(actions.child(language)))
             .child(div().text_base().text_color(muted).child(description))
     }

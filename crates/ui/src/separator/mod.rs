@@ -4,17 +4,29 @@ use gpui::*;
 
 use crate::{ActiveTheme as _, style::BORDER_WIDTH};
 
-/// A horizontal rule. Only its optional label appears in the accessibility tree.
+/// A horizontal or vertical rule. Only its optional label appears in the accessibility tree.
 #[derive(IntoElement)]
 #[must_use]
 pub struct Separator {
+    axis: Axis,
     label: Option<(ElementId, SharedString)>,
 }
 
 impl Separator {
     /// Create a horizontal dividing line.
     pub fn horizontal() -> Self {
-        Self { label: None }
+        Self {
+            axis: Axis::Horizontal,
+            label: None,
+        }
+    }
+
+    /// Create a vertical dividing line that fills its parent's height.
+    pub fn vertical() -> Self {
+        Self {
+            axis: Axis::Vertical,
+            label: None,
+        }
     }
 
     /// Center text over the line. An empty string restores the plain rule.
@@ -35,14 +47,18 @@ impl Separator {
 impl RenderOnce for Separator {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
-        let rule = || div().flex_1().h(BORDER_WIDTH).bg(t.border);
-        let row = div()
-            .w_full()
-            .flex_none()
-            .flex()
-            .items_center()
-            .min_h(BORDER_WIDTH)
-            .child(rule());
+        let rule = || {
+            let line = div().flex_1().bg(t.border);
+            match self.axis {
+                Axis::Horizontal => line.h(BORDER_WIDTH),
+                Axis::Vertical => line.w(BORDER_WIDTH),
+            }
+        };
+        let row = div().flex_none().flex().items_center().child(rule());
+        let row = match self.axis {
+            Axis::Horizontal => row.w_full().min_h(BORDER_WIDTH),
+            Axis::Vertical => row.flex_col().h_full().min_w(BORDER_WIDTH),
+        };
         match self.label {
             None => row,
             Some((id, label)) => {
@@ -51,10 +67,12 @@ impl RenderOnce for Separator {
                 } else {
                     Text::new_inaccessible(label)
                 };
+                let caption = match self.axis {
+                    Axis::Horizontal => div().px(t.space().s8).py(t.space().s4),
+                    Axis::Vertical => div().py(t.space().s8),
+                };
                 row.child(
-                    div()
-                        .px(t.space().sm)
-                        .py(t.space().xs)
+                    caption
                         .text_size(t.typography().small.text_size())
                         .line_height(relative(t.typography().small.line_height))
                         .text_color(t.muted_foreground)
@@ -88,6 +106,15 @@ mod tests {
                 .child(Separator::horizontal().label("Or"))
                 .child(Separator::horizontal().label("Or").label(""))
                 .child(div().flex().h(px(33.)).items_end().child(Separator::horizontal()))
+                .child(
+                    div()
+                        .flex()
+                        .h(px(24.))
+                        .child(Separator::vertical())
+                        .on_children_prepainted(|children, _, _| {
+                            assert_eq!(children[0].size, size(px(1.), px(24.)));
+                        }),
+                )
                 .on_children_prepainted(|rows, _, _| {
                     assert_eq!(rows[0].size, size(px(160.), px(1.)));
                     assert!(rows[2].size.height > px(1.));

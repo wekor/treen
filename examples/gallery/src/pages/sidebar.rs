@@ -47,7 +47,7 @@ let guides = Switch::new("guides").label("缩进引导线")
         cx.notify();
     }));
 Sidebar::new("nav")
-    .content_style(|s| s.p(cx.theme().space().sm))
+    .content_style(|s| s.p(cx.theme().space().s8))
     .indent_guides(self.guides)
     .item(SidebarItem::new("workspace", "工作区").icon(IconName::PanelsTopLeft)
         .default_expanded(true)
@@ -88,7 +88,7 @@ let projects: Rc<[SidebarItem]> = (0..500usize)
     .map(|i| SidebarItem::new(i, format!("项目 {}", i + 1)).icon(IconName::Folder))
     .collect();
 Sidebar::virtualized("projects", projects.clone())
-    .content_style(|s| s.p(cx.theme().space().sm))
+    .content_style(|s| s.p(cx.theme().space().s8))
     .active_index(0)"#
     }),
     variant("examples.section_styles", sections, |_| {
@@ -100,9 +100,9 @@ let t = cx.theme();
 let settings = SidebarItem::new("settings", "设置").icon(IconName::Settings);
 Sidebar::new("workspace")
     .header("工作区")
-    .header_style(|s| s.p(t.space().md).font_weight(FontWeight::SEMIBOLD)
+    .header_style(|s| s.p(t.space().s12).font_weight(FontWeight::SEMIBOLD)
         .border_b_1().border_color(t.sidebar_border))
-    .content_style(|s| s.p(t.space().md).gap(t.space().sm))
+    .content_style(|s| s.p(t.space().s12).gap(t.space().s8))
     .group_style(|s| s.p_0())
     .group("文件", [
         SidebarItem::new("photo", "照片").icon(IconName::Image).active(true),
@@ -110,10 +110,10 @@ Sidebar::new("workspace")
     ])
     .group_with_style("项目", [
         SidebarItem::new("report", "周报").icon(IconName::FileText),
-    ], |s| s.p(t.space().xs).rounded(t.radius().md).bg(t.background)
+    ], |s| s.p(t.space().s4).rounded(t.radius().r8).bg(t.background)
         .border_1().border_color(t.sidebar_border))
     .footer(settings.into_button(false, cx))
-    .footer_style(|s| s.px(t.space().md).py(t.space().sm)
+    .footer_style(|s| s.px(t.space().s12).py(t.space().s8)
         .border_t_1().border_color(t.sidebar_border))"#
     }),
 ];
@@ -139,9 +139,9 @@ fn nested(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
         .when(!preview.compact, |row| row.child(page("report", IconName::FileText)));
     Sidebar::new(preview.id)
         .accessibility_label(tr("examples.nested"))
-        .content_style(|s| s.p(cx.theme().space().sm))
+        .content_style(|s| s.p(cx.theme().space().s8))
         .indent_guides(!preview.compact && preview.examples.sidebar_guides)
-        .rounded(cx.theme().radius().md)
+        .rounded(cx.theme().radius().r8)
         .item(workspace)
         .when(preview.compact, |s| s.w_full())
         .when(!preview.compact, |s| {
@@ -156,8 +156,8 @@ fn nested(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
             s.item(page("settings", IconName::Settings)).footer(
                 div()
                     .h(t.controls().md.height)
-                    .px(t.space().sm)
-                    .pt(t.space().sm)
+                    .px(t.space().s8)
+                    .pt(t.space().s8)
                     .border_t_1()
                     .border_color(t.sidebar_border)
                     .child(guides),
@@ -189,7 +189,7 @@ fn render<const COLLAPSED: bool>(preview: Preview, cx: &mut Context<Gallery>) ->
     let sidebar = Sidebar::new(preview.id)
         .accessibility_label(tr("settings"))
         .collapsed(COLLAPSED)
-        .rounded(cx.theme().radius().md);
+        .rounded(cx.theme().radius().r8);
     if COLLAPSED {
         sidebar.items(items)
     } else {
@@ -213,10 +213,10 @@ fn projects(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
             .collect()
     });
     Sidebar::virtualized(preview.id, items.clone())
-        .content_style(|s| s.p(cx.theme().space().sm))
+        .content_style(|s| s.p(cx.theme().space().s8))
         .active_index(preview.examples.active_project)
         .accessibility_label(tr("examples.many_projects"))
-        .rounded(cx.theme().radius().md)
+        .rounded(cx.theme().radius().r8)
         .into_any_element()
 }
 
@@ -233,31 +233,31 @@ fn sections(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     };
     Sidebar::new(preview.id)
         .accessibility_label(tr("examples.section_styles"))
-        .rounded(t.radius().md)
+        .rounded(t.radius().r8)
         .header(tr("title_sample"))
         .header_style(|s| {
-            s.p(t.space().md)
+            s.p(t.space().s12)
                 .font_weight(FontWeight::SEMIBOLD)
                 .border_b_1()
                 .border_color(t.sidebar_border)
         })
-        .content_style(|s| s.p(t.space().md).gap(t.space().sm))
+        .content_style(|s| s.p(t.space().s12).gap(t.space().s8))
         .group_style(|s| s.p_0())
         .group(
             tr("files"),
             [page(0, "photo", IconName::Image), page(1, "video", IconName::Video)],
         )
         .group_with_style(tr("project"), [page(2, "report", IconName::FileText)], |s| {
-            s.p(t.space().xs)
-                .rounded(t.radius().md)
+            s.p(t.space().s4)
+                .rounded(t.radius().r8)
                 .bg(t.background)
                 .border_1()
                 .border_color(t.sidebar_border)
         })
         .footer(page(3, "settings", IconName::Settings).into_button(false, cx))
         .footer_style(|s| {
-            s.px(t.space().md)
-                .py(t.space().sm)
+            s.px(t.space().s12)
+                .py(t.space().s8)
                 .border_t_1()
                 .border_color(t.sidebar_border)
         })

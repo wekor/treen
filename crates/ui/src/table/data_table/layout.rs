@@ -11,7 +11,7 @@ impl<T, K> Column<T, K> {
     // Recompute the sort affordance when a theme changes while this table stays open.
     fn min_width(&self, theme: &Theme) -> Pixels {
         if self.sortable {
-            self.width + theme.controls().xs.height + theme.space().xxs
+            self.width + theme.controls().xs.height + theme.space().s2
         } else {
             self.width
         }
@@ -26,7 +26,7 @@ impl<T, K> DataTable<T, K> {
         } else {
             metrics.table_row_height
         };
-        minimum.max(theme.controls().sm.height + theme.space().xs * 2.)
+        minimum.max(theme.controls().sm.height + theme.space().s4 * 2.)
     }
 
     /// Return the full height before the parent constrains the viewport.
@@ -79,7 +79,7 @@ pub(super) fn head_height(theme: &Theme) -> Pixels {
     theme
         .metrics()
         .table_header_height
-        .max(theme.controls().xs.height + theme.space().xs * 2.)
+        .max(theme.controls().xs.height + theme.space().s4 * 2.)
 }
 
 /// Reserve enough space for an empty state with a hint.

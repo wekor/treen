@@ -152,12 +152,14 @@ impl<T: DropdownMenu> RenderOnce for DropdownMenuPopover<T> {
                 host.on_children_prepainted(move |children, window, cx| {
                     let Some(&bounds) = children.first() else { return };
                     let dismiss = menu.clone();
+                    let min_width = menu.read(cx).minimum_width(0, window);
                     let panel = div()
+                        .w(bounds.size.width.max(min_width))
                         .child(treen_base::dismiss_on_outside_press(Some(bounds), move |window, cx| {
                             dismiss.update(cx, |m, cx| m.dismiss(window, cx));
                         }))
                         .child(coming_in(menu.clone(), "dropdown-in", px(-8.), cx));
-                    popup::show(bounds, Anchor::TopLeft, cx.theme().space().xs, panel, window, cx);
+                    popup::show(bounds, Anchor::TopLeft, cx.theme().space().s4, panel, window, cx);
                 })
             })
             .id(self.id)

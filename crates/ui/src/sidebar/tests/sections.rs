@@ -173,7 +173,7 @@ fn a_group_has_one_frame_and_each_row_remains_clickable() {
         let row = |index| scroll.bounds_for_item(index).unwrap();
         assert_eq!(row(0).top(), frame.top());
         assert_eq!(row(3).bottom(), frame.bottom());
-        assert_eq!(row(4).top(), frame.bottom() + cx.theme().space().sm);
+        assert_eq!(row(4).top(), frame.bottom() + cx.theme().space().s8);
         [1, 2, 3].map(|index| row(index).center())
     });
     for target in targets {

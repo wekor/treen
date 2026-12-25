@@ -10,7 +10,7 @@ use gpui::*;
 use treen_base::{PageItem, Pagination as Pages};
 
 use crate::menu::{DropdownMenu as _, PopupMenuItem};
-use crate::style::{COMPACT_MENU_HEIGHT, inline_gap};
+use crate::style::COMPACT_MENU_HEIGHT;
 use crate::{Button, ButtonVariants as _, Icon, IconName, Sizable as _, Size, tr};
 
 /// Limit each menu to the hidden pages nearest the current page.
@@ -75,6 +75,7 @@ impl RenderOnce for Pagination {
         let rtl = crate::LayoutDirection::global(cx).is_rtl();
         let theme = cx.theme();
         let square = Size::Medium.control_height(theme);
+        let icon_padding = theme.space().s6;
         let state = Pages::new(self.current, self.total);
         let current = state.current_page();
         let go = |page: Option<usize>, button: Button| {
@@ -90,9 +91,9 @@ impl RenderOnce for Pagination {
                 .ghost()
                 .map(|b| {
                     if rtl {
-                        b.pr(inline_gap(theme)).flex_row_reverse().icon(IconName::ChevronRight)
+                        b.pr(icon_padding).flex_row_reverse().icon(IconName::ChevronRight)
                     } else {
-                        b.pl(inline_gap(theme)).icon(IconName::ChevronLeft)
+                        b.pl(icon_padding).icon(IconName::ChevronLeft)
                     }
                 })
                 .label(tr("common.previous")),
@@ -103,9 +104,9 @@ impl RenderOnce for Pagination {
                 .ghost()
                 .map(|b| {
                     if rtl {
-                        b.pl(inline_gap(theme)).flex_row_reverse()
+                        b.pl(icon_padding).flex_row_reverse()
                     } else {
-                        b.pr(inline_gap(theme))
+                        b.pr(icon_padding)
                     }
                 })
                 .label(tr("common.next"))
@@ -116,7 +117,7 @@ impl RenderOnce for Pagination {
                 .outline()
                 .a11y_synthetic_children(|tree| tree.parent_node().set_aria_current(accesskit::AriaCurrent::Page))
                 .min_w(square)
-                .px(theme.space().sm)
+                .px(theme.space().s8)
                 .label(page.to_string())
                 .into_any_element(),
             PageItem::Page(page) => go(
@@ -124,7 +125,7 @@ impl RenderOnce for Pagination {
                 Button::new(("page", page))
                     .ghost()
                     .min_w(square)
-                    .px(theme.space().sm)
+                    .px(theme.space().s8)
                     .label(page.to_string()),
             )
             .into_any_element(),
@@ -157,7 +158,7 @@ impl RenderOnce for Pagination {
             .aria_label(tr("common.pages"))
             .flex()
             .items_center()
-            .gap(theme.space().xxs)
+            .gap(theme.space().s2)
             .when(rtl, |row| row.flex_row_reverse())
             .child(previous)
             .children(items)

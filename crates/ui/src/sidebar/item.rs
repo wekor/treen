@@ -31,7 +31,7 @@ impl RenderOnce for Suffix {
         match self {
             Self::Badge(text) => slot
                 .h(BADGE_HEIGHT)
-                .px(t.space().xs)
+                .px(t.space().s4)
                 .truncate()
                 .text_size(t.typography().small.text_size())
                 .font_weight(FontWeight::MEDIUM)
@@ -194,7 +194,7 @@ impl SidebarItem {
             .flex_none()
             .flex()
             .items_center()
-            .rounded(t.radius().md)
+            .rounded(t.radius().r8)
             .overflow_hidden()
             .text_sm()
             .text_color(if active { accent_fg } else { t.sidebar_foreground })
@@ -237,13 +237,13 @@ impl SidebarItem {
                 });
         }
         button = button
-            .gap(t.space().sm)
-            .px(t.space().sm)
+            .gap(t.space().s8)
+            .px(t.space().s8)
             .when(rtl, |b| b.flex_row_reverse().text_align(direction.text_align()))
             .child(div().flex_1().min_w_0().truncate().child(self.label))
             .when_some(self.suffix, |b, suffix| {
-                b.when(rtl, |b| b.pl(t.space().xs))
-                    .when(!rtl, |b| b.pr(t.space().xs))
+                b.when(rtl, |b| b.pl(t.space().s4))
+                    .when(!rtl, |b| b.pr(t.space().s4))
                     .child(suffix)
             });
         if let Some(open) = level.expanded {
@@ -254,7 +254,7 @@ impl SidebarItem {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(t.radius().sm)
+                .rounded(t.radius().r6)
                 .child(Icon::new(direction.disclosure(open)).with_size(Size::Small));
             if separate {
                 button = button.child(level.disclosure(caret));
@@ -269,8 +269,8 @@ impl SidebarItem {
 // Leave room for labels and chevrons in narrow panels, even on deep paths.
 fn indentation(depth: usize, guides: bool, rtl: bool, cx: &App) -> Div {
     let t = cx.theme();
-    let step = t.space().lg;
-    let gap = t.space().sm;
+    let step = t.space().s16;
+    let gap = t.space().s8;
     let color = t.sidebar_border;
     div()
         .h_full()
