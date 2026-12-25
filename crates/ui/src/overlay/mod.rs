@@ -16,6 +16,11 @@ use gpui::*;
 
 use crate::{AlertDialog, Button, ButtonVariants as _, Dialog, IconName, Sheet, Sizable as _, close_sheet, tr};
 
+/// Modal breakpoints use the whole window, including any sidebar.
+pub(super) fn narrow_window(window: &Window) -> bool {
+    window.viewport_size().width < rems(40.).to_pixels(window.rem_size())
+}
+
 /// Rebuild the content each frame so open layers follow changes to application state.
 type Writes<T> = Rc<dyn Fn(T, &mut Window, &mut App) -> T>;
 type OnClose = Box<dyn FnOnce(&mut Window, &mut App)>;

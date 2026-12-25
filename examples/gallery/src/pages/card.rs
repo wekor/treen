@@ -90,29 +90,32 @@ Card::new()
     variant("examples.section_styles", sections, |_| {
         r#"use treen::{Card, prelude::*, table::{Table, TableBody, TableCell, row}};
 
+let row_height = cx.theme().metrics().table_row_height;
 let files = Table::new().child(TableBody::new().children((1..=12).map(|i| {
-    row()
+    row().h(row_height)
         .child(TableCell::new().pl_4().child(format!("report-{i:02}.csv")))
         .child(TableCell::new().pr_4().text_right().child(format!("{i} MB")))
 })));
-let height = cx.theme().metrics().table_row_height * 2.;
+let height = row_height * 2.;
 Card::new().w_full().max_w(px(320.)).gap_0()
     .title("文件")
     .header_style(|s| s.border_b_1())
     .content_style(|s| s.px_0())
     .child(div().h(height).child(files).overflow_y_scrollbar())
     .footer("文件存储在本机。")
-    .footer_style(|s| s.border_t_1().py_2().text_sm().text_color(cx.theme().muted_foreground))"#
+    .footer_style(|s| s.py_2().text_sm().text_color(cx.theme().muted_foreground))"#
     }),
 ];
 
 fn sections(_: Preview, cx: &mut Context<Gallery>) -> AnyElement {
+    let row_height = cx.theme().metrics().table_row_height;
     let files = Table::new().child(TableBody::new().children((1..=12).map(|i| {
         row()
+            .h(row_height)
             .child(TableCell::new().pl_4().child(format!("report-{i:02}.csv")))
             .child(TableCell::new().pr_4().text_right().child(format!("{i} MB")))
     })));
-    let height = cx.theme().metrics().table_row_height * 2.;
+    let height = row_height * 2.;
     Card::new()
         .w_full()
         .max_w(px(320.))
@@ -122,7 +125,7 @@ fn sections(_: Preview, cx: &mut Context<Gallery>) -> AnyElement {
         .content_style(|s| s.px_0())
         .child(div().h(height).child(files).overflow_y_scrollbar())
         .footer(tr("files_detail"))
-        .footer_style(|s| s.border_t_1().py_2().text_sm().text_color(cx.theme().muted_foreground))
+        .footer_style(|s| s.py_2().text_sm().text_color(cx.theme().muted_foreground))
         .into_any_element()
 }
 

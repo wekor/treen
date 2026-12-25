@@ -12,7 +12,7 @@ use crate::{ActiveTheme as _, Sizable, Size};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use crate::style::{BORDER_WIDTH, inline_gap};
+use crate::style::BORDER_WIDTH;
 
 type OnPick = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
 
@@ -204,7 +204,7 @@ impl Element for Indicator {
             .absolute()
             .top(at.y)
             .h(tab.size.height)
-            .rounded(theme.radius().sm)
+            .rounded(theme.radius().r8)
             .bg(theme.background)
             .shadow(vec![crate::style::soft_layer(
                 Hsla::black().opacity(if theme.is_dark() { 0.28 } else { 0.06 }),
@@ -256,7 +256,7 @@ impl RenderOnce for TabBar {
         let has_counts = self.tabs.iter().any(|tab| tab.count.is_some());
         let gap = self.size.control_gap(theme);
         let inset = match self.size {
-            Size::XSmall | Size::Small => theme.space().xxs,
+            Size::XSmall | Size::Small => theme.space().s2,
             _ => gap * 0.5,
         };
         let text = theme.foreground;
@@ -281,7 +281,7 @@ impl RenderOnce for TabBar {
                         (None, None) => t,
                     })
                     .h_full()
-                    .rounded(theme.radius().sm)
+                    .rounded(theme.radius().r8)
                     .border(BORDER_WIDTH)
                     .border_color(gpui::transparent_black())
                     .text_size(self.size.control_text_size(theme))
@@ -303,12 +303,12 @@ impl RenderOnce for TabBar {
                         .when(rtl, |t| t.flex_row_reverse())
                         .items_center()
                         .gap(gap)
-                        .px(inline_gap(theme))
+                        .px(theme.space().s6)
                         .children(tab.label)
                         .children(tab.children);
                 }
 
-                let control = control.flex_auto().min_w_0().overflow_hidden().px(theme.space().xxs);
+                let control = control.flex_auto().min_w_0().overflow_hidden().px(theme.space().s2);
                 if tab.children.is_empty()
                     && let Some(text) = &tab.label
                     && !text.contains('\n')
@@ -331,7 +331,7 @@ impl RenderOnce for TabBar {
                     .flex_grow_1()
                     .min_w_0()
                     .max_w_full()
-                    .mx(theme.space().xs)
+                    .mx(theme.space().s4)
                     .gap(gap)
                     .children(tab.label.map(|label| div().min_w_0().truncate().child(label)))
                     .children(tab.count.map(|count| {
@@ -354,7 +354,7 @@ impl RenderOnce for TabBar {
             .items_center()
             .h(self.size.control_height(theme))
             .p(inset)
-            .rounded(theme.radius().md)
+            .rounded(theme.radius().r10)
             .bg(theme.muted);
         list.style().refine(&self.style);
         list.children(highlight).children(tabs)
@@ -677,10 +677,11 @@ mod tests {
 
         let mut app = crate::tests::themed_app();
         let (_, cx) = app.add_window_view(|_, _| Bars);
-        for (xxs, small, medium) in [(2., 22., 24.), (4., 18., 22.)] {
+        for (s2, s6, small, medium) in [(2., 6., 22., 24.), (4., 6., 18., 24.), (2., 8., 22., 22.)] {
             cx.update(|window, cx| {
                 let mut config = treen_theme::ThemeConfig::default();
-                config.tokens.spacing.xxs = px(xxs);
+                config.tokens.spacing.s2 = px(s2);
+                config.tokens.spacing.s6 = px(s6);
                 config.resolve().unwrap().install(cx);
                 window.refresh();
                 window.draw(cx).clear(cx);
@@ -794,7 +795,7 @@ mod tests {
                     };
                     let gap = (right.left().as_f32() - left.right().as_f32()) / w.scale_factor();
                     let center = (left.left().as_f32() + right.right().as_f32()) * 0.5 / w.scale_factor();
-                    let expected_gap = super::inline_gap(cx.theme()).as_f32();
+                    let expected_gap = cx.theme().space().s6.as_f32();
                     assert!((gap - expected_gap).abs() <= 1., "width {width}, gap {gap}");
                     assert!((center - width * 0.5).abs() <= 1., "width {width}, center {center}");
                     (label.size.width, count.size.width)

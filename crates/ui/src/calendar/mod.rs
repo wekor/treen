@@ -120,7 +120,7 @@ fn month(date: NaiveDate) -> &'static str {
 fn header(grid: &Grid, cell: Pixels, window: &mut Window, cx: &mut App) -> Div {
     let date = grid.cursor();
     let active = grid.view();
-    let inset = cx.theme().space().xs;
+    let inset = cx.theme().space().s4;
     let hover = cx.theme().accent;
     let muted = cx.theme().muted;
     let mut button = |id: &'static str, action: Navigation, label: SharedString| -> Pressable {
@@ -131,7 +131,7 @@ fn header(grid: &Grid, cell: Pixels, window: &mut Window, cx: &mut App) -> Div {
             .items_center()
             .justify_center()
             .h(cell)
-            .rounded(cx.theme().radius().sm)
+            .rounded(cx.theme().radius().r6)
             .text_size(Size::Small.control_text_size(cx.theme()))
             .font_weight(FontWeight::MEDIUM)
             .when(focused, |b| b.shadow(focus_ring(cx)))
@@ -185,7 +185,7 @@ fn weekdays(cell: Pixels, cx: &App) -> Div {
     div()
         .flex()
         .items_end()
-        .h(cell + cx.theme().space().xs)
+        .h(cell + cx.theme().space().s4)
         .text_xs()
         .text_color(cx.theme().muted_foreground)
         .children(
@@ -250,7 +250,7 @@ fn calendar_cell(grid: &Grid, date: NaiveDate, column: usize, today: bool, focus
         // Only a range needs a separate background behind the rounded face.
         let face = if band { div().size_full() } else { slot() };
         let face = face
-            .rounded(t.radius().sm)
+            .rounded(t.radius().r6)
             .when(selected, |d| d.bg(t.primary).text_color(t.primary_foreground))
             .when(!selected && enabled && !band, |d| d.hover(move |s| s.bg(hover)))
             .when(!enabled, |d| d.opacity(t.tokens().disabled_opacity))
@@ -274,8 +274,8 @@ fn calendar_cell(grid: &Grid, date: NaiveDate, column: usize, today: bool, focus
         }
         slot()
             .bg(t.muted)
-            .when(date == start, |d| d.rounded_l(t.radius().sm))
-            .when(date == end, |d| d.rounded_r(t.radius().sm))
+            .when(date == start, |d| d.rounded_l(t.radius().r6))
+            .when(date == end, |d| d.rounded_r(t.radius().r6))
             .child(face)
     };
     grid.render_cell(date, column, name, draw)
@@ -299,8 +299,8 @@ impl RenderOnce for Calendar {
             .flex_col()
             .justify_between()
             // The toggle buttons stay under the pointer when switching grids.
-            .h(cell * 6. + space.sm * 5. + if days { px(0.) } else { cell + space.xs })
-            .mt(space.sm)
+            .h(cell * 6. + space.s8 * 5. + if days { px(0.) } else { cell + space.s4 })
+            .mt(space.s8)
             .text_size(Size::Small.control_text_size(cx.theme()));
         for row in 0..grid.view().rows() {
             let mut line = table::row(("calendar-row", row), row).flex().h(cell);
@@ -317,7 +317,8 @@ impl RenderOnce for Calendar {
         div()
             .id(self.id)
             .flex_none()
-            .w(cell * 7.)
+            .w(cell * 7. + space.s8 * 2.)
+            .p(space.s8)
             .flex()
             .flex_col()
             .child(header(&grid, cell, window, cx))
@@ -405,14 +406,14 @@ mod tests {
         let (view, cx) = app.add_window_view(|_, _| Form::default());
         cx.update(|w, cx| w.draw(cx).clear(cx));
         // February 2024's second week begins on Monday the fifth.
-        for x in [14., 98., 42.] {
-            cx.simulate_click(point(px(x), px(118.)), Modifiers::default());
+        for x in [22., 106., 50.] {
+            cx.simulate_click(point(px(x), px(126.)), Modifiers::default());
             cx.update(|w, cx| w.draw(cx).clear(cx));
         }
         let first = day(2024, 2, 5);
         let second = day(2024, 2, 6);
         cx.update(|_, cx| assert_eq!(view.read(cx).changes, [DateSelection::Range(first, second)]));
-        cx.simulate_click(point(px(14.), px(118.)), Modifiers::default());
+        cx.simulate_click(point(px(22.), px(126.)), Modifiers::default());
         press(cx, "right");
         press(cx, "right");
         press(cx, "enter");
@@ -433,7 +434,7 @@ mod tests {
         let (view, cx) = app.add_window_view(|_, _| Form::default());
         cx.simulate_accessibility_activation();
         cx.update(|w, cx| w.draw(cx).clear(cx));
-        cx.simulate_click(point(px(14.), px(118.)), Modifiers::default());
+        cx.simulate_click(point(px(22.), px(126.)), Modifiers::default());
         cx.update(|w, cx| {
             let monday = |w: &Window| {
                 accessibility_nodes(w)
@@ -473,8 +474,8 @@ mod tests {
         let (view, cx) = app.add_window_view(|_, _| Form::default());
         cx.update(|w, cx| w.draw(cx).clear(cx));
         // Move February to January, then 2024 to 2023.
-        for x in [75., 117.] {
-            cx.simulate_click(point(px(x), px(14.)), Modifiers::default());
+        for x in [83., 125.] {
+            cx.simulate_click(point(px(x), px(22.)), Modifiers::default());
             cx.update(|w, cx| w.draw(cx).clear(cx));
             press(cx, "left");
             press(cx, "enter");
@@ -546,8 +547,8 @@ mod tests {
         let (view, cx) = app.add_window_view(|_, _| Form::default());
         cx.simulate_accessibility_activation();
         cx.update(|w, cx| w.draw(cx).clear(cx));
-        let monday = point(px(14.), px(118.));
-        let tuesday = point(px(42.), px(118.));
+        let monday = point(px(22.), px(126.));
+        let tuesday = point(px(50.), px(126.));
         cx.simulate_click(monday, Modifiers::default());
         cx.update(|w, cx| {
             view.update(cx, |form, cx| {
@@ -557,7 +558,7 @@ mod tests {
             w.draw(cx).clear(cx);
         });
         cx.simulate_click(tuesday, Modifiers::default());
-        cx.simulate_click(point(px(14.), px(14.)), Modifiers::default());
+        cx.simulate_click(point(px(14.), px(22.)), Modifiers::default());
         press(cx, "pageup");
         press(cx, "enter");
         cx.update(|w, cx| {
@@ -604,16 +605,16 @@ mod tests {
             cx.simulate_accessibility_activation();
         }
         cx.update(|w, cx| w.draw(cx).clear(cx));
-        let monday = point(px(14.), px(118.));
+        let monday = point(px(22.), px(126.));
         crate::tests::click_across_disable(cx, &view, monday, |form, disabled, _| {
             form.blocked = disabled.then_some(day(2024, 2, 5));
         });
-        cx.simulate_click(point(px(42.), px(118.)), Modifiers::default());
+        cx.simulate_click(point(px(50.), px(126.)), Modifiers::default());
         cx.update(|w, cx| {
             assert!(view.read(cx).changes.is_empty());
             w.draw(cx).clear(cx);
         });
-        cx.simulate_click(point(px(70.), px(118.)), Modifiers::default());
+        cx.simulate_click(point(px(78.), px(126.)), Modifiers::default());
         cx.update(|_, cx| {
             assert_eq!(
                 view.read(cx).changes,

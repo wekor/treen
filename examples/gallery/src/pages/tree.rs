@@ -142,7 +142,7 @@ impl Trees {
             let mut content = div()
                 .flex()
                 .items_center()
-                .gap(cx.theme().space().sm)
+                .gap(cx.theme().space().s8)
                 .pl(px(16. * entry.depth() as f32));
             let icon = if entry.is_folder() {
                 let open = entry.is_expanded();

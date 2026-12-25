@@ -1,13 +1,15 @@
 //! Theme tokens and the order in which their values are checked.
 
 mod control;
+mod icon;
 mod metrics;
 mod radius;
 mod spacing;
 mod typography;
 
 pub use control::{ControlSize, ControlSizes};
-pub use metrics::{ComponentMetrics, FIGURE_LG, FIGURE_MD, FIGURE_SM};
+pub use icon::IconSizes;
+pub use metrics::{CONTAINER_SM, CONTAINER_XS, ComponentMetrics, FIGURE_LG, FIGURE_MD, FIGURE_SM};
 pub use radius::Radius;
 pub use spacing::Spacing;
 pub use typography::{Font, MAX_FONT_SIZE, MIN_FONT_SIZE, TypeScale, TypeStyle};
@@ -26,6 +28,8 @@ pub struct Tokens {
     pub spacing: Spacing,
     /// Corner radii for controls and surfaces.
     pub radius: Radius,
+    /// Icon sizes at the default window text scale.
+    pub icon: IconSizes<Pixels>,
     /// Window font and default body style.
     pub font: Font,
     /// Named text styles for headings and supporting text.
@@ -60,6 +64,7 @@ impl Tokens {
         }
         self.spacing.validate()?;
         self.radius.validate()?;
+        self.icon.validate()?;
         self.typography.validate(&self.font)?;
         self.metrics.validate()?;
         self.control.validate(self.font.scale())?;

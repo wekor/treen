@@ -72,7 +72,7 @@ impl Render for Reader {
             }))
             .child(
                 div()
-                    .p(cx.theme().space().sm)
+                    .p(cx.theme().space().s8)
                     .text_size(px(self.font_size as f32))
                     .line_height(relative(1.4))
                     .child(sample),
@@ -82,12 +82,12 @@ impl Render for Reader {
             div()
                 .size_full()
                 .bg(cx.theme().sidebar)
-                .p(cx.theme().space().sm)
+                .p(cx.theme().space().s8)
                 .child(settings),
             div()
                 .id("page")
                 .size_full()
-                .p(cx.theme().space().sm)
+                .p(cx.theme().space().s8)
                 .overflow_y_scroll()
                 .restrict_scroll_to_axis()
                 .child(preview),

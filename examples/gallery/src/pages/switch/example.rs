@@ -38,7 +38,7 @@ impl Render for SyncSettings {
             .phase("schedule", self.enabled, window, cx);
         let theme = cx.theme();
         let row = theme.controls().md.height;
-        let gap = theme.space().sm;
+        let gap = theme.space().s8;
         let height = phase.interpolate_between_clamped(0.0..=0.75, px(0.), row);
         let opacity = phase.interpolate_between_clamped(0.25..=1.0, 0., 1.);
         let text = if self.enabled {
@@ -49,7 +49,7 @@ impl Render for SyncSettings {
         let details = div()
             .h(height)
             .overflow_hidden()
-            .rounded(theme.radius().sm)
+            .rounded(theme.radius().r6)
             .bg(theme.status(StatusColor::Success).soft)
             .child(
                 div()

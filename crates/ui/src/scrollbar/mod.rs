@@ -14,11 +14,11 @@ use treen_theme::{ActiveTheme as _, PlatformStyle};
 use crate::animation::toggle_phase;
 
 /// Room below the last row for an expanded thumb and its inset.
-pub(super) const HORIZONTAL_ROOM: Pixels = px(12.);
+pub(super) const HORIZONTAL_ROOM: Pixels = TRACK;
 
-const TRACK: Pixels = px(16.);
+const TRACK: Pixels = px(10.);
 const THUMB_WIDTH: Pixels = px(6.);
-const INSET: Pixels = px(4.);
+const INSET: Pixels = px(1.);
 
 enum Corner {
     None,
@@ -161,7 +161,7 @@ fn bar(axis: Axis, handle: ScrollTarget, corner: Corner, auto_hide: Option<bool>
                 }
                 // Keep the end gap stable as the thumb expands on hover.
                 let gap = match corner {
-                    Corner::Shared if extent.along(axis.invert()) > px(0.) => THUMB_WIDTH + INSET,
+                    Corner::Shared if extent.along(axis.invert()) > px(0.) => TRACK,
                     Corner::Table(y) if y.max_offset().y > px(0.) => TRACK,
                     _ => px(0.),
                 };
@@ -202,7 +202,7 @@ fn bar(axis: Axis, handle: ScrollTarget, corner: Corner, auto_hide: Option<bool>
                     theme.muted
                 };
                 let mut bounds = thumb.bounds();
-                let width = expansion.interpolate(THUMB_WIDTH, px(8.));
+                let width = expansion.interpolate(THUMB_WIDTH, px(7.));
                 bounds.origin = bounds.origin.apply_along(axis.invert(), |p| p + TRACK - width - INSET);
                 bounds.size = bounds.size.apply_along(axis.invert(), |_| width);
                 Some((thumb, bounds, color.opacity(opacity)))
@@ -355,7 +355,7 @@ mod tests {
         });
         clock.advance_clock(ms(40));
         cx.update(|w, cx| {
-            assert_eq!(thumb(w, cx).unwrap().0, 8.);
+            assert_eq!(thumb(w, cx).unwrap().0, 7.);
             w.simulate_mouse_move(point(px(40.), px(12.)), cx);
             thumb(w, cx);
         });
@@ -421,7 +421,7 @@ mod tests {
             let position = point(px(194.), px(12.));
             assert_eq!(width(w, cx), 6.);
             w.simulate_mouse_move(position, cx);
-            assert_eq!(width(w, cx), 8.);
+            assert_eq!(width(w, cx), 7.);
             w.dispatch_event(
                 MouseExitEvent {
                     position,

@@ -16,7 +16,7 @@ pub(crate) const VARIANTS: &[Variant] = &[
         r#"treen::Popover::new("more")
     .trigger(Button::new("details").label("详情"))
     .content(|_, _, _| {
-        div().p_3().flex().flex_col().gap_2()
+        div().flex().flex_col().gap_2()
             .child("3 个批次待审核。")
     })"#
     }),
@@ -24,7 +24,7 @@ pub(crate) const VARIANTS: &[Variant] = &[
         r#"treen::Popover::new("more")
     .trigger(Button::new("details").label("详情"))
     .content(|_, _, _| {
-        div().p_3().flex().flex_col().gap_2()
+        div().flex().flex_col().gap_2()
             .child("3 个批次待审核。")
             .child(Button::new("review").label("审核"))
     })"#
@@ -39,8 +39,7 @@ fn render(preview: Preview, _: &mut Context<Gallery>) -> AnyElement {
             div()
                 .flex()
                 .flex_col()
-                .p(cx.theme().space().md)
-                .gap(cx.theme().space().sm)
+                .gap(cx.theme().space().s8)
                 .child(tr("report_detail"))
                 .when(i == 1, |d| {
                     d.child(

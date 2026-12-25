@@ -1,5 +1,10 @@
-use gpui::{Pixels, px};
+use gpui::{Pixels, Rems, px, rems};
 use serde::Deserialize;
+
+/// Extra-small container width (320 logical pixels at the default font size).
+pub const CONTAINER_XS: Rems = rems(20.);
+/// Small container width (384 logical pixels at the default font size).
+pub const CONTAINER_SM: Rems = rems(24.);
 
 /// Component dimensions in logical pixels, independent of the window's text scale.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -7,8 +12,10 @@ use serde::Deserialize;
 pub struct ComponentMetrics {
     /// Thickness of the inset keyboard focus ring on rows and other large targets.
     pub focus_ring_width: Pixels,
-    /// Width of the outer keyboard focus halo on compact controls.
+    /// Width of the outer focus halo on text fields and compact controls.
     pub focus_halo_width: Pixels,
+    /// Width of the outer halo on fields with a validation error.
+    pub invalid_halo_width: Pixels,
     /// Minimum height of a regular data row.
     pub table_row_height: Pixels,
     /// Minimum height of a compact data row.
@@ -30,6 +37,7 @@ impl ComponentMetrics {
         for (name, value) in [
             ("focus_ring_width", self.focus_ring_width),
             ("focus_halo_width", self.focus_halo_width),
+            ("invalid_halo_width", self.invalid_halo_width),
             ("table_row_height", self.table_row_height),
             ("table_compact_row_height", self.table_compact_row_height),
             ("table_header_height", self.table_header_height),

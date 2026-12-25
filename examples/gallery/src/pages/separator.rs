@@ -11,6 +11,17 @@ pub(crate) const VARIANTS: &[Variant] = &[
         |_, _| treen::Separator::horizontal().into_any_element(),
         |_| r#"treen::Separator::horizontal()"#,
     ),
+    example!("examples.vertical_separator", {
+        use treen::gpui::*;
+
+        div()
+            .flex()
+            .h_5()
+            .gap_3()
+            .child("A")
+            .child(treen::Separator::vertical())
+            .child("B")
+    }),
     variant(
         "examples.with_label",
         |preview, _| {

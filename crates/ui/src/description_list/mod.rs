@@ -103,7 +103,7 @@ impl RenderOnce for DescriptionList {
             .flex_col()
             .overflow_hidden()
             .when(self.bordered, |d| {
-                d.rounded(t.radius().lg).border_1().border_color(rule)
+                d.rounded(t.radius().r10).border_1().border_color(rule)
             })
             .children(rows.into_iter().enumerate().map(|(i, row)| {
                 div()
@@ -115,9 +115,9 @@ impl RenderOnce for DescriptionList {
                             .flex_1()
                             .flex_basis(relative(item.span as f32 / columns))
                             .min_w_0()
-                            .px(t.space().md)
-                            .py(t.space().sm)
-                            .gap(t.space().md)
+                            .px(t.space().s12)
+                            .py(t.space().s8)
+                            .gap(t.space().s12)
                             .child(
                                 div()
                                     .w(LABEL_WIDTH)

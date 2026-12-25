@@ -1,4 +1,4 @@
-use gpui::{AbsoluteLength, Pixels, Rems, Window, px, rems};
+use gpui::{AbsoluteLength, Pixels, Rems, Window, px};
 use treen_theme::{ControlSize, Theme};
 
 pub(crate) const LABEL_MARK_SIZE: Pixels = px(16.);
@@ -82,48 +82,44 @@ impl Size {
         }
     }
 
-    pub(crate) fn icon_length(self) -> AbsoluteLength {
+    pub(crate) fn icon_length(self, theme: &Theme) -> AbsoluteLength {
         match self {
             Self::Size(px) => px.into(),
-            Self::XSmall => rems(0.75).into(),
-            Self::Small => rems(0.875).into(),
-            Self::Medium => rems(1.).into(),
-            Self::Large => rems(1.5).into(),
+            Self::XSmall => theme.icon().i12.into(),
+            Self::Small => theme.icon().i14.into(),
+            Self::Medium => theme.icon().i16.into(),
+            Self::Large => theme.icon().i24.into(),
         }
     }
 
     pub(crate) fn control_padding(self, theme: &Theme) -> Pixels {
         if self == Self::XSmall {
-            theme.space().sm
+            theme.space().s8
         } else {
-            theme.space().sm + theme.space().xxs
+            theme.space().s10
         }
     }
 
     pub(crate) fn icon_padding(self, theme: &Theme) -> Pixels {
         match self {
-            Self::XSmall | Self::Small => inline_gap(theme),
-            _ => theme.space().sm,
+            Self::XSmall | Self::Small => theme.space().s6,
+            _ => theme.space().s8,
         }
     }
 
     pub(crate) fn control_gap(self, theme: &Theme) -> Pixels {
         match self {
-            Self::XSmall | Self::Small => theme.space().xs,
-            _ => inline_gap(theme),
+            Self::XSmall | Self::Small => theme.space().s4,
+            _ => theme.space().s6,
         }
     }
 
     pub(crate) fn control_radius(self, theme: &Theme) -> Pixels {
         match self {
-            Self::XSmall | Self::Small => theme.radius().sm,
-            _ => theme.radius().md,
+            Self::XSmall | Self::Small => theme.radius().r8,
+            _ => theme.radius().r10,
         }
     }
-}
-
-pub(crate) fn inline_gap(theme: &Theme) -> Pixels {
-    theme.space().xs + theme.space().xxs
 }
 
 impl From<Pixels> for Size {
@@ -162,7 +158,7 @@ mod tests {
 
     #[test]
     fn compact_text_and_marks_follow_the_window_and_theme() {
-        struct Samples(Rc<Cell<[f32; 6]>>);
+        struct Samples(Rc<Cell<[f32; 7]>>);
         impl Render for Samples {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
                 let heights = self.0.clone();
@@ -174,15 +170,16 @@ mod tests {
                     .child(Radio::new("radio").label("Choice"))
                     .child(Switch::new("sync").label("Sync"))
                     .child(Switch::new("track"))
+                    .child(Switch::new("compact").small())
                     .child(Badge::primary().label("New"))
                     .child(Kbd::new(Keystroke::parse("a").unwrap()))
                     .on_children_prepainted(move |bounds, _, _| {
-                        assert_eq!(bounds.len(), 6);
+                        assert_eq!(bounds.len(), 7);
                         heights.set(std::array::from_fn(|i| f32::from(bounds[i].size.height)));
                     })
             }
         }
-        let heights = Rc::new(Cell::new([0.; 6]));
+        let heights = Rc::new(Cell::new([0.; 7]));
         let mut app = themed_app();
         let (_, cx) = app.add_window_view(|_, _| Samples(heights.clone()));
         for (rem, label, badge) in [(16., 20., 20.), (32., 39., 35.)] {
@@ -191,7 +188,12 @@ mod tests {
                 w.refresh();
                 w.draw(cx).clear(cx);
             });
-            assert_eq!(heights.get(), [label, label, label, 18., badge, badge]);
+            let [check, radio, switch, track, small, tag, key] = heights.get();
+            assert_eq!(
+                [check, radio, switch, small, tag, key],
+                [label, label, label, 14., badge, badge]
+            );
+            assert!((track - 18.4).abs() <= 0.5);
         }
         cx.update(|w, cx| {
             ThemeConfig::from_json(
@@ -205,6 +207,7 @@ mod tests {
             w.refresh();
             w.draw(cx).clear(cx);
         });
-        assert_eq!(heights.get(), [24., 24., 24., 18., 23., 23.]);
+        let [check, radio, switch, _, small, tag, key] = heights.get();
+        assert_eq!([check, radio, switch, small, tag, key], [24., 24., 24., 14., 23., 23.]);
     }
 }

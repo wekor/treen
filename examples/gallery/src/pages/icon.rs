@@ -18,7 +18,7 @@ pub(crate) const VARIANTS: &[Variant] = &[
     variant(
         "examples.sizes_backgrounds",
         sizes,
-        |_| "Icon::new(IconName::Calendar).large()",
+        |_| "Icon::new(IconName::Calendar).size(cx.theme().icon().i20)",
     ),
     variant("examples.monochrome_svg", custom, |_| r#"Icon::from_path("mark.svg")"#),
 ];
@@ -111,7 +111,7 @@ fn catalog(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
                 .min_w_0()
                 .child(treen::search_input(&icons.query, cx).cleanable(true)),
         )
-        .child(div().mx(space.sm).text_xs().text_color(muted).child(range))
+        .child(div().mx(space.s8).text_xs().text_color(muted).child(range))
         .child(
             Button::new("previous-icons")
                 .outline()
@@ -130,7 +130,7 @@ fn catalog(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
                 .disabled(end == total)
                 .on_click(choose(end)),
         );
-    let mut body = div().w_full().flex().flex_col().gap(space.lg).child(header);
+    let mut body = div().w_full().flex().flex_col().gap(space.s16).child(header);
     let Some(selected) = icons.selected() else {
         return body
             .child(inline(cx).h(px(130.)).text_color(muted).child(tr("no_icons")))
@@ -142,7 +142,7 @@ fn catalog(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
         .enumerate()
         .map(|(row, names)| {
             inline(cx)
-                .gap(space.md)
+                .gap(space.s12)
                 .children(names.iter().enumerate().map(|(col, &name)| {
                     Button::new(name.path())
                         .ghost()
@@ -158,7 +158,7 @@ fn catalog(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
             .flex()
             .flex_col()
             .justify_center()
-            .gap(space.sm)
+            .gap(space.s8)
             .children(rows),
     );
     let code: SharedString = format!("Icon::new(IconName::{selected:?})").into();
@@ -169,7 +169,7 @@ fn catalog(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
             .child(Button::copy(code.clone(), code))
             .child(
                 div()
-                    .ml(space.md)
+                    .ml(space.s12)
                     .min_w_0()
                     .truncate()
                     .text_color(muted)
@@ -181,16 +181,19 @@ fn catalog(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
 
 fn sizes(_: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     let t = cx.theme();
-    let calendar = || Icon::new(IconName::Calendar).with_size(treen::Size::Medium);
+    let icon = t.icon();
+    let calendar = |size| Icon::new(IconName::Calendar).size(size);
     inline(cx)
-        .gap(t.space().lg)
-        .child(calendar().xsmall())
-        .child(calendar())
-        .child(calendar().large())
-        .child(div().mx(t.space().sm).h(t.space().xl).w(px(1.)).bg(t.border))
-        .child(calendar().with_background(px(36.), t.secondary).rounded(t.radius().md))
+        .gap(t.space().s16)
+        .children([icon.i12, icon.i14, icon.i16, icon.i20, icon.i24].map(calendar))
+        .child(div().mx(t.space().s8).h(t.space().s24).w(px(1.)).bg(t.border))
         .child(
-            calendar()
+            calendar(icon.i16)
+                .with_background(px(36.), t.secondary)
+                .rounded(t.radius().r8),
+        )
+        .child(
+            calendar(icon.i16)
                 .text_color(t.primary_foreground)
                 .with_background(px(36.), t.primary)
                 .rounded_full(),
@@ -201,7 +204,7 @@ fn sizes(_: Preview, cx: &mut Context<Gallery>) -> AnyElement {
 fn custom(_: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     let mark = || Icon::from_path("mark.svg");
     inline(cx)
-        .gap(cx.theme().space().lg)
+        .gap(cx.theme().space().s16)
         .child(mark().large())
         .child(
             Button::new("custom-icon")

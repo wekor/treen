@@ -40,11 +40,6 @@ impl RenderOnce for Button {
             (theme.ring, theme.ring.opacity(0.5))
         };
         let halo = crate::style::halo_with_color(theme, ring);
-        let radius = theme.radius();
-        let corner = match self.size {
-            Size::XSmall | Size::Small => radius.md,
-            _ => radius.lg,
-        };
         let loading = self.loading;
         let icon = if loading {
             Some(Spinner::new().with_size(icon_size).into_any_element())
@@ -73,11 +68,11 @@ impl RenderOnce for Button {
             .gap(self.size.control_gap(theme))
             .when(!bare, |b| {
                 b.h(height)
-                    .rounded(corner)
+                    .rounded(self.size.control_radius(theme))
                     .border_1()
                     .map(|b| if alone { b.w(height) } else { b.pl(left).pr(right) })
             })
-            .when(self.compact, |b| b.px(theme.space().xs))
+            .when(self.compact, |b| b.px(theme.space().s4))
             .text_size(control.text_size())
             .font_weight(FontWeight::MEDIUM)
             .line_height(relative(1.25))

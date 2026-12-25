@@ -38,8 +38,8 @@ impl Render for Volume {
                 cx.notify();
             }));
         match self.axis {
-            Axis::Horizontal => slider.w(px(216.)),
-            Axis::Vertical => slider.h(px(216.)),
+            Axis::Horizontal => slider.w(px(212.)),
+            Axis::Vertical => slider.h(px(212.)),
         }
     }
 }
@@ -50,7 +50,7 @@ fn painted_thumb_and_input_share_the_track_even_when_dragging_outside() {
         let mut app = themed_app();
         let (view, cx) = app.add_window_view(|_, _| Volume::new(axis));
         let at = |p: f32| {
-            point(px(15.), px(15.)).apply_along(axis, |_| px(if axis == Axis::Horizontal { p } else { 216. - p }))
+            point(px(15.), px(15.)).apply_along(axis, |_| px(if axis == Axis::Horizontal { p } else { 212. - p }))
         };
         let mods = Modifiers::default();
         let check = |cx: &mut gpui::VisualTestContext, v: f32| {
@@ -64,32 +64,32 @@ fn painted_thumb_and_input_share_the_track_even_when_dragging_outside() {
                     .opacity(if view.read(cx).disabled { 0.5 } else { 1. });
                 let thumb = quads
                     .iter()
-                    .find(|q| q.border_color == color && q.bounds.size.width.as_f32() / w.scale_factor() == 16.)
+                    .find(|q| q.border_color == color && q.bounds.size.width.as_f32() / w.scale_factor() == 12.)
                     .unwrap();
                 let center = thumb.bounds.map(|x| px(x.as_f32() / w.scale_factor())).center();
-                assert_eq!(center.along(axis), at(8. + v * 2.).along(axis));
+                assert_eq!(center.along(axis), at(6. + v * 2.).along(axis));
             })
         };
         check(cx, 50.);
-        cx.simulate_mouse_down(at(114.), MouseButton::Left, mods);
+        cx.simulate_mouse_down(at(111.), MouseButton::Left, mods);
         check(cx, 50.);
-        drag_before_draw(cx, &[at(164.), at(164.), at(114.)]);
+        drag_before_draw(cx, &[at(161.), at(161.), at(111.)]);
         cx.update(|_, cx| {
             assert_eq!(view.read(cx).value, 50.);
             assert_eq!(view.read(cx).updates, 2);
         });
-        for (p, value) in [(164., 75.), (-24., 0.), (260., 100.)] {
+        for (p, value) in [(161., 75.), (-24., 0.), (260., 100.)] {
             cx.simulate_mouse_move(at(p), Some(MouseButton::Left), mods);
             check(cx, value);
         }
         cx.simulate_mouse_up(at(260.), MouseButton::Left, mods);
-        cx.simulate_click(at(58.), mods);
+        cx.simulate_click(at(56.), mods);
         check(cx, 25.);
-        cx.simulate_mouse_down(at(58.), MouseButton::Left, mods);
+        cx.simulate_mouse_down(at(56.), MouseButton::Left, mods);
         cx.simulate_event(gpui::MouseExitEvent::default());
         cx.simulate_mouse_move(at(150.), Some(MouseButton::Left), mods);
         check(cx, 25.);
-        cx.simulate_mouse_down(at(58.), MouseButton::Left, mods);
+        cx.simulate_mouse_down(at(56.), MouseButton::Left, mods);
         for disabled in [true, false] {
             view.update(cx, |v, cx| {
                 v.disabled = disabled;
@@ -192,7 +192,7 @@ struct Interval {
 impl Render for Interval {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         Slider::between("interval", self.values)
-            .w(px(216.))
+            .w(px(212.))
             .reversed(self.reversed)
             .accessibility_label("Limits")
             .on_change(cx.listener(|this, &v, _, cx| {
@@ -255,12 +255,12 @@ fn touch_and_mouse_keep_the_grabbed_thumb_and_only_finish_once() {
     cx.update(|w, cx| w.draw(cx).clear(cx));
     let at = |x| point(px(x), px(14.));
     for (id, phase, x) in [
-        (1, TouchPhase::Started, 58.),
-        (1, TouchPhase::Moved, 108.),
-        (1, TouchPhase::Ended, 120.),
-        (2, TouchPhase::Started, 158.),
-        (2, TouchPhase::Moved, 188.),
-        (2, TouchPhase::Cancelled, 188.),
+        (1, TouchPhase::Started, 56.),
+        (1, TouchPhase::Moved, 106.),
+        (1, TouchPhase::Ended, 118.),
+        (2, TouchPhase::Started, 156.),
+        (2, TouchPhase::Moved, 186.),
+        (2, TouchPhase::Cancelled, 186.),
     ] {
         cx.simulate_event(TouchEvent {
             id: TouchId(id),
@@ -272,7 +272,7 @@ fn touch_and_mouse_keep_the_grabbed_thumb_and_only_finish_once() {
     }
     cx.update(|_, cx| assert_eq!(view.read(cx).commits, [[56., 75.]]));
     let mods = Modifiers::default();
-    cx.simulate_mouse_down(at(120.), MouseButton::Left, mods);
+    cx.simulate_mouse_down(at(118.), MouseButton::Left, mods);
     cx.simulate_mouse_move(at(250.), Some(MouseButton::Left), mods);
     cx.update(|w, cx| w.draw(cx).clear(cx));
     cx.simulate_mouse_up(at(250.), MouseButton::Left, mods);
@@ -288,21 +288,21 @@ fn coincident_thumbs_follow_the_initial_direction_and_stay_locked_until_release(
             commits: vec![],
             reversed,
         });
-        let at = |x: f32| point(px(if reversed { 216. - x } else { x }), px(14.));
+        let at = |x: f32| point(px(if reversed { 212. - x } else { x }), px(14.));
         let mods = Modifiers::default();
         cx.update(|w, cx| w.draw(cx).clear(cx));
-        cx.simulate_mouse_down(at(108.), MouseButton::Left, mods);
-        for (x, expected) in [(158., [50., 75.]), (58., [50., 50.])] {
+        cx.simulate_mouse_down(at(106.), MouseButton::Left, mods);
+        for (x, expected) in [(156., [50., 75.]), (56., [50., 50.])] {
             cx.simulate_mouse_move(at(x), Some(MouseButton::Left), mods);
             cx.update(|w, cx| {
                 w.draw(cx).clear(cx);
                 assert_eq!(view.read(cx).values, expected);
             });
         }
-        cx.simulate_mouse_up(at(58.), MouseButton::Left, mods);
-        cx.simulate_mouse_down(at(108.), MouseButton::Left, mods);
+        cx.simulate_mouse_up(at(56.), MouseButton::Left, mods);
+        cx.simulate_mouse_down(at(106.), MouseButton::Left, mods);
         // The platform may coalesce the final movement into the release.
-        cx.simulate_mouse_up(at(58.), MouseButton::Left, mods);
+        cx.simulate_mouse_up(at(56.), MouseButton::Left, mods);
         cx.update(|_, cx| assert_eq!(view.read(cx).commits, [[50., 50.], [25., 50.]]));
     }
 }
@@ -316,7 +316,7 @@ fn one_decimal_step_commits_once_and_mouse_exit_cancels_release() {
     impl Render for Zoom {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             Slider::new("zoom")
-                .w(px(216.))
+                .w(px(212.))
                 .range(1.0..=1.1)
                 .step(0.1)
                 .value(self.value)
@@ -339,7 +339,7 @@ fn one_decimal_step_commits_once_and_mouse_exit_cancels_release() {
     });
     press(cx, "left");
     press(cx, "left");
-    let at = point(px(208.), px(14.));
+    let at = point(px(206.), px(14.));
     cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
     cx.simulate_event(gpui::MouseExitEvent::default());
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());

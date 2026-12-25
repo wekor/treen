@@ -31,7 +31,7 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
             .items_center()
             .when(column.right, |d| d.justify_end())
             .when(column.center, |d| d.justify_center())
-            .gap(cx.theme().space().xxs)
+            .gap(cx.theme().space().s2)
             .child(column.title.clone())
             .child(
                 sort_button(("sort", ix), direction)
@@ -89,8 +89,8 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
         let middle = &columns.middle;
         let rule = theme.border;
         let padding = match self.viewport {
-            Viewport::Paged(_) => theme.space().md,
-            Viewport::Embedded | Viewport::Fit(_) => theme.space().sm,
+            Viewport::Paged(_) => theme.space().s12,
+            Viewport::Embedded | Viewport::Fit(_) => theme.space().s8,
         };
         let mut cell = |ix: usize| {
             let col = &self.cols[ix];

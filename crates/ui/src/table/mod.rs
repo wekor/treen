@@ -90,6 +90,8 @@ impl RenderOnce for Table {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let mut element = semantics::table(self.id, self.rows, self.columns)
             .w_full()
+            .text_sm()
+            .line_height(gpui::rems(1.25))
             .overflow_hidden();
         element.style().refine(&self.style);
         element.children(self.children)
@@ -145,8 +147,8 @@ impl RenderOnce for TableHeader {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let mut element = semantics::row_group(("table-header", self.ix))
             .w_full()
-            .text_xs()
-            .text_color(cx.theme().muted_foreground)
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .text_color(cx.theme().foreground)
             .border_b_1()
             .border_color(cx.theme().border);
         element.style().refine(&self.style);
@@ -219,7 +221,6 @@ impl RenderOnce for TableBody {
 pub struct TableRow {
     ix: usize,
     ruled: bool,
-    use_row_height: bool,
     id: Option<ElementId>,
     style: StyleRefinement,
     cells: Vec<AnyElement>,
@@ -237,7 +238,6 @@ impl TableRow {
         Self {
             ix: 0,
             ruled: false,
-            use_row_height: false,
             id: None,
             style: StyleRefinement::default(),
             cells: Vec::new(),
@@ -279,11 +279,12 @@ fn section_rows(rows: Vec<TableRow>, first_row: usize) -> impl Iterator<Item = T
 impl RenderOnce for TableRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id.unwrap_or_else(|| ("table-row", self.ix).into());
+        let hover = cx.theme().muted.opacity(0.5);
         let mut element = semantics::row(id, self.ix)
             .w_full()
             .flex()
             .border_color(cx.theme().border)
-            .when(self.use_row_height, |r| r.min_h(cx.theme().metrics().table_row_height))
+            .hover(|style| style.bg(hover))
             .when(self.ruled, |r| r.border_t_1());
         element.style().refine(&self.style);
         element.children(self.cells)
@@ -291,7 +292,7 @@ impl RenderOnce for TableRow {
 }
 
 macro_rules! cell {
-    ($t:ident, $base:ident, $id:literal, $doc:literal) => {
+    ($t:ident, $base:ident, $id:literal, $header:literal, $doc:literal) => {
         #[doc = $doc]
         #[derive(IntoElement)]
         pub struct $t {
@@ -349,7 +350,14 @@ macro_rules! cell {
                     .when(self.style.size.width.is_none(), |c| {
                         c.flex_shrink_1().flex_basis(relative(1.))
                     })
-                    .p(cx.theme().space().sm)
+                    .when_else(
+                        $header,
+                        |c| {
+                            c.h(cx.theme().metrics().table_header_height)
+                                .px(cx.theme().space().s8)
+                        },
+                        |c| c.p(cx.theme().space().s8),
+                    )
                     .when(self.right, |c| c.justify_end());
                 element.style().refine(&self.style);
                 element.children(self.children)
@@ -362,9 +370,10 @@ cell!(
     TableHead,
     column_header,
     "table-head",
+    true,
     "A column's title in the header."
 );
-cell!(TableCell, cell, "table-cell", "A row's cell.");
+cell!(TableCell, cell, "table-cell", false, "A row's cell.");
 
 /// Set a minimum cell width and optionally share extra space with other growing cells.
 pub fn column_width<E: Styled>(e: E, width: impl Into<Pixels>, grows: bool) -> E {
@@ -383,12 +392,9 @@ pub fn header() -> TableHeader {
     TableHeader::new()
 }
 
-/// Create a row with the active theme's minimum table row height.
+/// Create a row sized to its cells. Use `.min_h(...)` to reserve extra room.
 pub fn row() -> TableRow {
-    TableRow {
-        use_row_height: true,
-        ..TableRow::new()
-    }
+    TableRow::new()
 }
 
 /// Keep the horizontal scrollbar visible when columns overflow. The ID preserves the offset.
@@ -427,6 +433,32 @@ pub fn horizontal_scroll(id: impl Into<ElementId>, table: impl IntoElement, wind
 #[cfg(test)]
 mod tests {
     use super::{TableRow, section_rows};
+
+    #[test]
+    fn basic_rows_fit_their_header_or_body_cells() {
+        use super::{Table, TableBody, TableCell, TableHead, header, row};
+        use gpui::{Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
+
+        struct Sample;
+        impl Render for Sample {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .w(px(240.))
+                    .child(
+                        Table::new()
+                            .child(header().child(row().child(TableHead::new().child("Name"))))
+                            .child(TableBody::new().child(row().child(TableCell::new().child("File")))),
+                    )
+                    .on_children_prepainted(|tables, _, _| {
+                        // Header, divider and one line of text with 8 px padding on each side.
+                        assert_eq!(tables[0].size.height, px(40. + 1. + 20. + 16.));
+                    })
+            }
+        }
+        let mut app = crate::tests::themed_app();
+        let (_, cx) = app.add_window_view(|_, _| Sample);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
 
     #[test]
     fn row_numbers_continue_after_the_header_but_borders_restart() {

@@ -122,7 +122,11 @@ pub fn search_input(state: &Entity<InputState>, cx: &App) -> Input {
 
 /// A search box inside a menu or palette whose container already draws the frame.
 pub fn inline_search(state: &Entity<InputState>) -> Input {
-    Input::new(state).border_0().prefix(Icon::new(IconName::Search))
+    Input::new(state)
+        .border_0()
+        .shadow_none()
+        .bg(transparent_black())
+        .prefix(Icon::new(IconName::Search))
 }
 
 #[cfg(test)]

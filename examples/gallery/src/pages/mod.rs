@@ -187,7 +187,7 @@ pub(super) struct Examples {
     split: [Pixels; 2],
     pane_weights: [f32; 4],
     hide_preview: bool,
-    pub(super) switches: [bool; 3],
+    pub(super) switches: [bool; 4],
     transition_example: DemoState<switch::example::SyncSettings>,
     pub(super) checks: [Option<bool>; 4],
     radio: ElementId,
@@ -208,7 +208,7 @@ pub(super) struct Examples {
 }
 
 fn inline(cx: &App) -> Div {
-    div().flex().items_center().justify_center().gap(cx.theme().space().sm)
+    div().flex().items_center().justify_center().gap(cx.theme().space().s8)
 }
 
 fn note(text: SharedString, w: &mut Window, cx: &mut App) {
@@ -227,7 +227,7 @@ impl Examples {
             usage_form: cx.new(|cx| InputState::new(window, cx)),
             usage_input: cx.new(|cx| InputState::new(window, cx)),
             usage_number: cx.new(|cx| InputState::new(window, cx)),
-            usage_area: cx.new(|cx| TextareaState::new(window, cx).rows(3)),
+            usage_area: cx.new(|cx| TextareaState::new(window, cx)),
             usage_select: cx.new(|cx| {
                 treen::SelectState::with_value(vec![treen::SelectItem::new("photo", tr("photo"))], Some("photo"), cx)
             }),
@@ -264,7 +264,7 @@ impl Examples {
             split: [px(180.), px(68.)],
             pane_weights: [1., 1., 2., 1.],
             hide_preview: false,
-            switches: [true, false, true],
+            switches: [true, false, true, true],
             transition_example: Default::default(),
             checks: [Some(false), Some(true), None, Some(false)],
             radio: "photo".into(),

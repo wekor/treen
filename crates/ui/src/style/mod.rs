@@ -11,11 +11,9 @@ pub use elevation::{soft_shadow, surface_shadow};
 pub use focus::{focus_ring, focus_visible, halo};
 pub use size::{Sizable, Size};
 
-pub(crate) use elevation::{control_shadow, drop_shadow_color, large_shadow, menu_shadow, soft_layer};
+pub(crate) use elevation::{control_shadow, drop_shadow_color, ringed_shadow, soft_layer, surface_ring, theme_shadow};
 pub(crate) use focus::{focus_ring_with_color, halo_with_color};
-pub(crate) use size::{
-    BADGE_HEIGHT, BORDER_WIDTH, COMPACT_MENU_HEIGHT, LABEL_MARK_SIZE, LabelMetrics, badge_height, inline_gap,
-};
+pub(crate) use size::{BADGE_HEIGHT, BORDER_WIDTH, COMPACT_MENU_HEIGHT, LABEL_MARK_SIZE, LabelMetrics, badge_height};
 
 /// Keep overrides off the component until a caller styles a section.
 pub(crate) type SectionStyle = Option<Box<StyleRefinement>>;

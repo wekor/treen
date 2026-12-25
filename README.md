@@ -145,17 +145,32 @@ Sidebar uses `sidebar-accent` and `sidebar-accent-foreground` for hovered, press
 
 Color names are case-sensitive. Dots are literal characters. Every name is accepted, including misspellings. Values must be valid colors such as `#15803d` or `#15803d80`.
 
-At startup or when switching themes, parse the JSON with `ThemeConfig::from_json`. Installing the resolved theme refreshes all open windows.
+Use `theme::apply(source, cx)` at startup or when switching themes. Choose one of these inputs.
 
 ```rust
-use treen::{prelude::*, theme::ThemeConfig};
+use std::path::Path;
+use treen::theme;
 
-fn apply_theme(json: &str, cx: &mut App) -> Result<(), Box<dyn std::error::Error>> {
-    let config = ThemeConfig::from_json(json)?;
-    config.resolve()?.install(cx);
-    Ok(())
-}
+// Read a file at runtime.
+theme::apply(Path::new("themes/ocean.json"), cx)?;
+
+// Use JSON text, including a file embedded at compile time.
+theme::apply(include_str!("themes/ocean.json"), cx)?;
+
+// Use a parsed object if your app already uses serde_json.
+theme::apply(serde_json::json!({ "name": "Ocean", "mode": "dark" }), cx)?;
 ```
+
+For a direct import, `use treen::apply_theme;` gives the same function the name `apply_theme`.
+Strings always contain JSON. A `Path`, `PathBuf` or open `File` reads synchronously.
+Success replaces the active theme and refreshes all windows. A read, parse or validation error returns
+`theme::ThemeError` and leaves the previous theme active. For path inputs, `ThemeError::File` includes the path and the original cause.
+
+Edit a `ThemeConfig` before applying it. The active `Theme` is read-only. Use `cx.theme().name()` and
+`cx.theme().appearance()` to inspect it. To restore the current theme later, save
+`let previous = cx.theme().clone();` and call `theme::apply(previous, cx)?;`.
+
+Use `cx.theme().space().s8` for [spacing](crates/theme/README.md#spacing), `cx.theme().radius().r8` for [corner radii](crates/theme/README.md#corner-radii) and `cx.theme().icon().i16` for [icon sizes](crates/theme/README.md#icon-sizes). The number gives the default size in logical pixels at the default text scale. Use the same field names in `tokens.spacing`, `tokens.radius` and `tokens.icon` to customize each value in JSON.
 
 Read any color by name. `color` returns `None` for a missing name, so the caller chooses the fallback. Built-in colors also have typed fields, for example `t.primary_foreground` for `primary-foreground`.
 
@@ -169,13 +184,15 @@ fn running(cx: &App) -> impl IntoElement {
 }
 ```
 
-To set colors in Rust, start with `ThemeConfig::for_mode(treen::theme::ThemeAppearance::Dark)` and call `config.colors.insert("ball.run", color)`. The [Gallery](examples/gallery/src/shell/mod.rs) defines its own `brand` color in both appearances and uses it in [buttons](examples/gallery/src/pages/button.rs) and [badges](examples/gallery/src/pages/badge.rs).
+To set colors in Rust, start with `theme::ThemeConfig::for_mode(theme::ThemeAppearance::Dark)`, call `config.colors.insert("ball.run", color)` and pass the config to `theme::apply(config, cx)`. The [Gallery](examples/gallery/src/shell/mod.rs) defines its own `brand` color in both appearances and uses it in [buttons](examples/gallery/src/pages/button.rs) and [badges](examples/gallery/src/pages/badge.rs).
 
 Each of `destructive`, `success`, `warning` and `info` has a matching `-foreground` color for text and icons on the solid fill. When a fill changes without an explicit foreground, Treen chooses black or white for contrast. Tints and interaction states are derived at theme resolution. For example, `.destructive()` uses a tint and `.filled(ButtonVariant::Destructive)` uses the solid pair.
 
 ## Icons and images
 
 Use `Icon` for monochrome icons that inherit the text color. Use GPUI's `img()` for multicolor SVGs, PNGs, JPEGs, and WebP images. Set an avatar image with `Avatar::new().src(...)` or add an image to a button with `.child(img(...))`.
+
+The [Gallery](examples/gallery/src/pages/icon.rs) shows all five themed icon sizes. Use `Icon::new(IconName::Calendar).size(cx.theme().icon().i20)` for an icon that scales with the window font. Set `{"tokens":{"icon":{"i20":22}}}` to change that step to 22 px at the default text scale. Use `.with_size(px(20.))` for a fixed size. An unsized icon inherits the surrounding text size.
 
 Built-in icons work without registration. `Checkbox` includes a check mark and a dash for its indeterminate state. Add a save icon to a button with `.icon(IconName::Save)`. The Gallery uses `IconName::ALL` to list the icons, so you can search the catalog and copy the code for any icon.
 

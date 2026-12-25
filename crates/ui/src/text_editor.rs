@@ -26,19 +26,20 @@ pub(super) fn editor<const MULTI: bool>(
     crate::field::describe(input::editor(state, role, label, options, colors, window, cx))
 }
 
-/// The transparent frame stays clear when a dialog fades. Padding and adornments focus the editor.
+/// Padding and adornments focus the editor. Disabled editors have a stronger fill.
 pub(super) fn frame<const MULTI: bool>(
     state: &Entity<TextState<MULTI>>,
     id: impl Into<ElementId>,
     size: Size,
-    focused: bool,
     options: treen_base::ControlState,
     cx: &App,
 ) -> Stateful<Div> {
-    crate::field::field_frame(size, focused, cx)
+    let theme = cx.theme();
+    crate::field::field_frame(size, options, cx)
         .id(id)
-        .relative()
-        .map(|frame| crate::field::apply_state(frame, options, cx))
+        .when(options.disabled, |d| {
+            d.bg(theme.input.opacity(if theme.is_dark() { 0.8 } else { 0.5 }))
+        })
         .when(!options.disabled, |d| {
             let menu = state.clone();
             let state = state.clone();

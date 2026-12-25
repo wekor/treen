@@ -57,8 +57,8 @@ impl RenderOnce for Form {
             .w_full()
             .grid()
             .grid_cols(columns)
-            .gap_x(cx.theme().space().lg)
-            .gap_y(cx.theme().space().lg)
+            .gap_x(cx.theme().space().s16)
+            .gap_y(cx.theme().space().s16)
             .map(crate::overrides(&self.style))
             .children(
                 self.fields

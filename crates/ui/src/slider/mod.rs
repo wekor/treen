@@ -6,8 +6,8 @@ use gpui::*;
 use std::{ops::RangeInclusive, rc::Rc};
 use treen_base::{OnSlide, SliderInput};
 
-const RADIUS: Pixels = px(8.);
-const TRACK: Pixels = px(6.);
+const RADIUS: Pixels = px(6.);
+const TRACK: Pixels = px(4.);
 
 /// A linear slider with one or two thumbs. The minimum is at the left or bottom.
 /// Arrow keys change one step, Page Up and Page Down change ten. Home and End
@@ -179,7 +179,7 @@ impl<const N: usize> RenderOnce for Slider<N> {
                 .size(RADIUS * 2.)
                 .rounded_full()
                 .bg(t.background)
-                .border_2()
+                .border_1()
                 .border_color(color);
             let position = |s: Div| match axis {
                 Axis::Horizontal => s.absolute().left(relative(f)).ml(-RADIUS).top(offset),
@@ -209,7 +209,7 @@ impl<const N: usize> RenderOnce for Slider<N> {
             .relative()
             .flex()
             .items_center()
-            .rounded(t.radius().md)
+            .rounded(t.radius().r8)
             .when_some(label, |s, label| s.aria_label(label))
             .when(disabled, |s| {
                 s.opacity(t.tokens().disabled_opacity).cursor_not_allowed()

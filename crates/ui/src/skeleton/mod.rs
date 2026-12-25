@@ -98,10 +98,10 @@ impl RenderOnce for Skeleton {
         let theme = cx.theme();
         let gray = theme.muted;
         let (height, radius, color): (Length, _, _) = match self.kind {
-            Shape::Bar(h) => (h.into(), (h / 2.).min(theme.radius().sm), gray),
+            Shape::Bar(h) => (h.into(), (h / 2.).min(theme.radius().r8), gray),
             Shape::Control(size) => (size.control_height(theme).into(), size.control_radius(theme), gray),
-            Shape::Block => (relative(1.).into(), theme.radius().lg, gray.opacity(0.5)),
-            Shape::Figure(h) => (h.into(), theme.radius().md, gray),
+            Shape::Block => (relative(1.).into(), theme.radius().r10, gray.opacity(0.5)),
+            Shape::Figure(h) => (h.into(), theme.radius().r8, gray),
         };
         if let Some(style) = self.style {
             return div()
@@ -294,7 +294,7 @@ mod tests {
                     assert_eq!(q.background.as_solid(), Some(cx.theme().muted.opacity(opacity)));
                     let radius = q.corner_radii.top_left.as_f32() / w.scale_factor();
                     if radius > 0. {
-                        assert_eq!(radius, if row == 1 { 3. } else { cx.theme().radius().sm.into() });
+                        assert_eq!(radius, if row == 1 { 3. } else { cx.theme().radius().r8.into() });
                         rows[row] = true;
                     }
                 }

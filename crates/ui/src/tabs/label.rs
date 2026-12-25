@@ -24,7 +24,7 @@ impl RenderOnce for TabLabel {
         });
         let count_width = count.as_ref().map_or(px(0.), |line| line.width.ceil());
         let gap = if count.is_some() { self.gap } else { px(0.) };
-        let width = label.width.ceil() + gap + count_width + cx.theme().space().xs * 2.;
+        let width = label.width.ceil() + gap + count_width + cx.theme().space().s4 * 2.;
         crate::style::graphic::rectangle(size(width.into(), relative(1.).into()), move |bounds, window, cx| {
             if !bounds.intersects(&window.content_mask().bounds) {
                 return;

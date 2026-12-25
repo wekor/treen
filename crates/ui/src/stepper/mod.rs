@@ -310,8 +310,8 @@ fn vertical_header<E: Styled + InteractiveElement + ParentElement>(
     header
         .flex()
         .items_start()
-        .gap(t.space().md)
-        .rounded(t.radius().md)
+        .gap(t.space().s12)
+        .rounded(t.radius().r8)
         .child(marker)
         .child(text)
 }
@@ -322,12 +322,12 @@ fn vertical_body(i: usize, size: Size, item: &mut StepperItem, cx: &App) -> Opti
     (!item.children.is_empty()).then(|| {
         div()
             .id(("stepper-body", i))
-            .pl(marker_size(size) + space.md)
-            .pt(space.sm)
+            .pl(marker_size(size) + space.s12)
+            .pt(space.s8)
             .flex()
             .flex_col()
             .items_start()
-            .gap(space.sm)
+            .gap(space.s8)
             .children(std::mem::take(&mut item.children))
     })
 }
@@ -356,7 +356,7 @@ fn vertical_step<E: Styled + ParentElement + IntoElement>(
     step.relative()
         .flex()
         .flex_col()
-        .when(!last, |step| step.pb(t.space().xl))
+        .when(!last, |step| step.pb(t.space().s24))
         .children(line)
         .child(header)
         .children(body)
@@ -395,7 +395,7 @@ fn indicator(icon: Option<Icon>, status: StepStatus, cx: &App) -> Div {
     };
     div()
         .size(INDICATOR_SIZE)
-        .rounded(t.radius().xl)
+        .rounded(t.radius().r14)
         .border_1()
         .border_color(edge)
         .bg(fill)
@@ -479,11 +479,11 @@ fn step<E: Styled + InteractiveElement + ParentElement>(
         title = title.group_hover(group, |s| s.underline());
     }
     button
-        .px(t.space().md)
+        .px(t.space().s12)
         .text_center()
-        .gap(t.space().xs)
+        .gap(t.space().s4)
         .children(line)
-        .child(div().mb(t.space().sm).child(indicator))
+        .child(div().mb(t.space().s8).child(indicator))
         .child(title.child(item.title))
         // Reserve a line for missing descriptions to keep titles aligned.
         .child(
@@ -506,11 +506,11 @@ fn small_step<E: Styled + InteractiveElement + ParentElement>(
     let t = cx.theme();
     let disk = disk(i, item.icon, status, item.disabled, cx);
     let line = (!last).then(|| {
-        let inset = DISK_SIZE * 0.5 + t.space().xs;
+        let inset = DISK_SIZE * 0.5 + t.space().s4;
         connector(DISK_SIZE, inset, connector_color(Size::Small, status, cx))
     });
     button
-        .gap(t.space().sm)
+        .gap(t.space().s8)
         .text_sm()
         .children(line)
         .child(disk)

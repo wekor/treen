@@ -33,6 +33,66 @@ mod tests {
     use treen::gpui::{ClipboardItem, Modifiers, TestAppContext, VisualTestContext, WindowOptions, point, px};
 
     #[test]
+    fn applying_a_theme_never_replaces_the_current_one_on_error() {
+        use std::path::Path;
+        use treen::apply_theme;
+        use treen::theme::{self, ActiveTheme as _, ThemeError};
+
+        let app = TestAppContext::single();
+        app.update(|cx| {
+            let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/theme/dark.json");
+            theme::apply(&file, cx).unwrap();
+            assert!(cx.theme().is_dark());
+            let ocean = r#"{"name":"Ocean","tokens":{"spacing":{"s8":12},"radius":{"r8":7.5,"r18":20},"icon":{"i16":18}}}"#;
+            apply_theme(ocean, cx).unwrap();
+            assert_eq!(cx.theme().name(), "Ocean");
+            assert!(!cx.theme().is_dark());
+
+            let unreadable = file.join("missing.json");
+            assert!(matches!(
+                theme::apply(&unreadable, cx),
+                Err(ThemeError::File { path, source }) if path == unreadable && matches!(*source, ThemeError::ReadFile(_))
+            ));
+            // A string that happens to be a valid path must never read a file.
+            for text in [file.to_str().unwrap(), "{", "[]"] {
+                assert!(matches!(theme::apply(text, cx), Err(ThemeError::InvalidJson(_))));
+            }
+            let invalid_name = r#"{"name":" "}"#;
+            let invalid_tokens = r#"{"tokens":{"spacing":{"s8":-1}}}"#;
+            assert!(matches!(theme::apply(invalid_name, cx), Err(ThemeError::InvalidName)));
+            assert!(matches!(
+                theme::apply(invalid_tokens, cx),
+                Err(ThemeError::InvalidTokens(_))
+            ));
+            assert_eq!(cx.theme().name(), "Ocean");
+            assert_eq!(cx.theme().space().s8, px(12.));
+            assert_eq!(cx.theme().radius().r8, px(7.5));
+            assert_eq!(cx.theme().radius().r18, px(20.));
+            assert_eq!(cx.theme().icon().i16.to_pixels(px(16.)), px(18.));
+            theme::apply("{}", cx).unwrap();
+            assert_eq!(cx.theme().space().s8, px(8.));
+            assert_eq!(cx.theme().radius().r8, px(8.));
+            assert_eq!(cx.theme().radius().r18, px(18.));
+            assert_eq!(cx.theme().icon().i16.to_pixels(px(16.)), px(16.));
+        });
+    }
+
+    #[test]
+    fn picker_and_form_spacing_follow_independent_theme_overrides() {
+        use treen::{Size, apply_theme, form_groups, picker_trigger, prelude::*};
+
+        let app = TestAppContext::single();
+        app.update(|cx| {
+            apply_theme(r#"{"tokens":{"spacing":{"s6":7,"s10":11,"s20":22}}}"#, cx).unwrap();
+            let mut picker = picker_trigger("choice", Size::Medium, false, cx);
+            assert_eq!(picker.style().gap.width, Some(px(7.).into()));
+            assert_eq!(picker.style().padding.left, Some(px(11.).into()));
+            assert_eq!(picker.style().padding.right, Some(px(8.).into()));
+            assert_eq!(form_groups([], cx).style().gap.height, Some(px(22.).into()));
+        });
+    }
+
+    #[test]
     fn the_public_select_and_field_accept_the_same_state_as_base() {
         use treen::{MissingSelection, Select, SelectItem, SelectState, base, field, prelude::*};
 

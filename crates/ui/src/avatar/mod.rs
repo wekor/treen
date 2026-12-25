@@ -47,6 +47,17 @@ impl Avatar {
     }
 }
 
+impl crate::Sizable for Avatar {
+    fn with_size(self, size: impl Into<crate::Size>) -> Self {
+        match size.into() {
+            crate::Size::XSmall | crate::Size::Small => self.size(rems(1.5)).text_xs(),
+            crate::Size::Medium => self.size(rems(2.)).text_sm(),
+            crate::Size::Large => self.size(rems(2.5)).text_sm(),
+            crate::Size::Size(side) => self.size(side),
+        }
+    }
+}
+
 impl Styled for Avatar {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
@@ -59,7 +70,7 @@ impl RenderOnce for Avatar {
             .flex()
             .items_center()
             .justify_center()
-            .size(treen_theme::FIGURE_MD)
+            .size(rems(2.))
             .flex_none()
             .rounded_full()
             .bg(cx.theme().muted)
@@ -101,7 +112,7 @@ fn avatar_text(name: &str, fallback: Option<SharedString>) -> SharedString {
 #[cfg(test)]
 mod tests {
     use super::{Avatar, avatar_text};
-    use crate::tests::themed_app;
+    use crate::{Sizable as _, tests::themed_app};
     use gpui::{
         Context, ImageCacheError, ImageSource, IntoElement, ParentElement, Render, Styled, Window, div, px, size,
     };
@@ -150,9 +161,11 @@ mod tests {
                     .child(Avatar::new().src(self.wide.clone()).size(px(48.)))
                     .child(Avatar::new().src(self.broken.clone()).name("Ada").fallback("AL"))
                     .child(Avatar::new().name("Éva"))
+                    .child(Avatar::new().small().name("Jo"))
+                    .child(Avatar::new().large().name("Sam"))
                     .on_children_prepainted(|bounds, _, _| {
-                        assert_eq!(bounds.len(), 3);
-                        for (item, side) in bounds.iter().zip([48., 32., 32.]) {
+                        assert_eq!(bounds.len(), 5);
+                        for (item, side) in bounds.iter().zip([48., 32., 32., 24., 40.]) {
                             assert_eq!(item.size, size(px(side), px(side)));
                         }
                     })

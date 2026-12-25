@@ -1,11 +1,10 @@
 //! An empty state with a title, optional icon, description and actions.
 
-use crate::style::LABEL_MARK_SIZE;
 use crate::{ActiveTheme as _, Icon};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use treen_theme::CONTAINER_SM;
 
-const MAX_WIDTH: Pixels = px(384.);
 const TILE: Pixels = px(32.);
 
 /// Explain an empty view and offer optional actions. Children stack vertically.
@@ -70,11 +69,11 @@ impl RenderOnce for Empty {
         };
         let header = div()
             .w_full()
-            .max_w(MAX_WIDTH)
+            .max_w(CONTAINER_SM)
             .flex()
             .flex_col()
             .items_center()
-            .gap(theme.space().sm)
+            .gap(theme.space().s8)
             .text_size(theme.font().body_size())
             .font_weight(FontWeight::MEDIUM)
             .text_color(theme.foreground)
@@ -82,14 +81,14 @@ impl RenderOnce for Empty {
                 header.child(
                     div()
                         .size(TILE)
-                        .mb(theme.space().sm)
+                        .mb(theme.space().s8)
                         .flex_none()
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(theme.radius().lg)
+                        .rounded(theme.radius().r10)
                         .bg(theme.muted)
-                        .text_size(LABEL_MARK_SIZE)
+                        .text_size(theme.icon().i16)
                         .child(icon),
                 )
             })
@@ -113,8 +112,8 @@ impl RenderOnce for Empty {
             .flex_col()
             .items_center()
             .justify_center()
-            .gap(theme.space().lg)
-            .p(theme.space().xl)
+            .gap(theme.space().s16)
+            .p(theme.space().s24)
             .text_center()
             .child(header)
             .when(!self.actions.is_empty(), |empty| {
@@ -122,12 +121,12 @@ impl RenderOnce for Empty {
                     div()
                         .id(self.id)
                         .w_full()
-                        .max_w(MAX_WIDTH)
+                        .max_w(CONTAINER_SM)
                         .min_w_0()
                         .flex()
                         .flex_col()
                         .items_center()
-                        .gap(theme.space().md)
+                        .gap(theme.space().s10)
                         .text_size(theme.font().body_size())
                         .children(self.actions),
                 )

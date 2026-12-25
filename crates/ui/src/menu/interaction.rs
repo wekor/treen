@@ -55,7 +55,7 @@ impl PopupMenu {
             MenuEffect::Open { depth, index, enter } => {
                 self.state_mut().open_submenu_from(depth, index, enter, |panel, focus| {
                     let sub = panel.submenu(index).expect("the requested row is a submenu");
-                    Self::build_panel(focus, window, cx, sub.build.as_ref()).0
+                    Self::build_panel(focus, window, cx, sub.build.as_ref()).state
                 });
                 cx.notify();
             }

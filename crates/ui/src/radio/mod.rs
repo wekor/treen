@@ -223,6 +223,7 @@ impl RenderOnce for RadioGroup {
                 .flex()
                 .when(crate::LayoutDirection::global(cx).is_rtl(), |g| g.flex_row_reverse()),
         };
+        group = group.gap(cx.theme().space().s8);
         group.style().refine(&self.style);
         group
             .map(|root| crate::field::feedback(root, crate::field::control_state(false, self.disabled, false)))
@@ -256,7 +257,7 @@ pub fn radio_mark(checked: bool, focus_visible: bool, cx: &App) -> Div {
         .when(checked, |d| {
             d.child(
                 div()
-                    .size(cx.theme().space().sm)
+                    .size(cx.theme().space().s8)
                     .rounded_full()
                     .bg(cx.theme().primary_foreground),
             )

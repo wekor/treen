@@ -352,7 +352,7 @@ fn group_size_is_inherited_unless_the_item_overrides_it() {
     cx.update(|w, cx| w.draw(cx).clear(cx));
     use crate::ActiveTheme as _;
     let theme = cx.update(|_, cx| cx.theme().clone());
-    let mut top = theme.space().xs;
+    let mut top = px(0.);
     for (name, size) in [
         ("inherited", Size::Large),
         ("small", Size::Small),
@@ -360,9 +360,74 @@ fn group_size_is_inherited_unless_the_item_overrides_it() {
         ("pixels", px(48.).into()),
     ] {
         let bounds = cx.debug_bounds(name).unwrap();
-        assert_eq!(bounds.left(), size.icon_padding(&theme));
-        assert_eq!(bounds.center().y, top + size.control_height(&theme) / 2.);
-        top += size.control_height(&theme) + theme.space().xs * 2. + px(1.);
+        assert_eq!(bounds.left(), px(1.));
+        let height = match size {
+            // Large headers have 12 px padding and a transparent border around the 16 px icon.
+            Size::Large => px(42.),
+            _ => size.control_height(&theme),
+        };
+        assert_eq!(bounds.center().y, top + height / 2.);
+        top += height + px(1.);
+    }
+}
+
+#[test]
+fn bordered_sections_inset_the_trigger_and_content_together() {
+    use crate::{ActiveTheme as _, style::BORDER_WIDTH};
+    use gpui::{InteractiveElement as _, div};
+
+    struct Sample;
+    impl Render for Sample {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let marker = |id: &'static str| div().debug_selector(|| id.into()).w_full().h(px(8.));
+            Accordion::new("settings").w(px(240.)).bordered(true).item(
+                AccordionItem::new("sync", "Sync")
+                    .open(true)
+                    .title(marker("title"))
+                    .child(marker("body")),
+            )
+        }
+    }
+    let mut app = themed_app();
+    let (_, cx) = app.add_window_view(|_, _| Sample);
+    let inset = cx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        BORDER_WIDTH + cx.theme().space().s16
+    });
+    let body = cx.debug_bounds("body").unwrap();
+    assert_eq!(cx.debug_bounds("title").unwrap().left(), inset + BORDER_WIDTH);
+    assert_eq!(body.left(), inset);
+    assert_eq!(body.right(), px(240.) - inset);
+}
+
+#[test]
+fn hovering_a_header_underlines_its_title_without_filling_the_row() {
+    use crate::ActiveTheme as _;
+    use gpui::{Modifiers, point};
+
+    let mut app = themed_app();
+    let (view, cx) = app.add_window_view(|_, _| Sections::new(false));
+    cx.update(|w, cx| {
+        cx.set_reduce_motion(true);
+        w.draw(cx).clear(cx);
+    });
+    let header = point(px(240.), px(16.));
+    let outside = point(px(320.), px(16.));
+    for open in [false, true] {
+        cx.simulate_click(header, Modifiers::default());
+        for position in [header, outside] {
+            cx.simulate_mouse_move(position, None, Modifiers::default());
+            cx.update(|w, cx| {
+                w.draw(cx).clear(cx);
+                assert_eq!(!view.read(cx).open.is_empty(), open);
+                assert!(
+                    !w.painted_quads()
+                        .iter()
+                        .any(|q| q.background.as_solid() == Some(cx.theme().muted))
+                );
+                assert_eq!(!w.painted_underlines().is_empty(), position == header);
+            });
+        }
     }
 }
 
@@ -419,6 +484,7 @@ fn item_title_hover_and_panel_styles_have_separate_bounds() {
         cx.simulate_mouse_move(point(px(80.), px(y)), None, Modifiers::default());
         cx.update(|w, cx| {
             w.draw(cx).clear(cx);
+            assert!(w.painted_underlines().is_empty());
             assert_eq!(
                 w.painted_quads()
                     .iter()

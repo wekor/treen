@@ -62,7 +62,7 @@ pub(crate) const VARIANTS: &[Variant] = &[
                 .flex()
                 .flex_col()
                 .w_full()
-                .gap(cx.theme().space().sm)
+                .gap(cx.theme().space().s8)
                 .child(format!(
                     "{low:.0} – {high:.0}    ·    {}  {a:.0} – {b:.0}",
                     tr("applied")
@@ -129,7 +129,7 @@ fn render(p: Preview, cx: &mut Context<Gallery>) -> AnyElement {
         2 => (slider.axis(Axis::Vertical), format!("{value:.0}%")),
         _ => (slider, format!("{value:.0}%")),
     };
-    let root = div().w_full().flex().gap(cx.theme().space().sm);
+    let root = div().w_full().flex().gap(cx.theme().space().s8);
     let root = if i == 2 {
         root.h_full().items_center().justify_center()
     } else {
@@ -138,7 +138,7 @@ fn render(p: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     root.child(
         div()
             .flex()
-            .gap(cx.theme().space().md)
+            .gap(cx.theme().space().s12)
             .justify_between()
             .child(label)
             .child(readout),

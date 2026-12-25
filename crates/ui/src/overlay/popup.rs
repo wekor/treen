@@ -1,7 +1,20 @@
 //! Anchor popup panels to their triggers during GPUI prepaint.
 
 use crate::ActiveTheme as _;
-use gpui::{Anchor, AnyElement, App, AvailableSpace, Bounds, IntoElement, Pixels, Point, Window};
+use crate::style::ringed_shadow;
+use gpui::{
+    Anchor, AnyElement, App, AvailableSpace, Bounds, Div, IntoElement, Pixels, Point, Stateful, Styled, Window,
+};
+
+/// Keep the one-pixel ring outside the panel's layout and scroll bounds.
+pub(crate) fn surface(panel: Stateful<Div>, cx: &App) -> Stateful<Div> {
+    let theme = cx.theme();
+    ringed_shadow(panel, cx)
+        .relative()
+        .rounded(theme.radius().r10)
+        .bg(theme.popover)
+        .text_color(theme.popover_foreground)
+}
 
 pub(crate) fn show(
     trigger: Bounds<Pixels>,
@@ -13,7 +26,7 @@ pub(crate) fn show(
 ) {
     // Base wraps the anchored panel in GPUI's deferred element. Prepainting that
     // wrapper schedules both passes of the panel outside the trigger's clip.
-    let mut popup = treen_base::anchored_popover(trigger, anchor, gap, cx.theme().space().sm, panel).into_any_element();
+    let mut popup = treen_base::anchored_popover(trigger, anchor, gap, cx.theme().space().s8, panel).into_any_element();
     let space = window.viewport_size().map(AvailableSpace::Definite);
     popup.prepaint_as_root(Point::default(), space, window, cx);
 }
@@ -28,7 +41,7 @@ pub(crate) fn prepaint_submenu(
     let space = cx.theme().space();
     let direction = treen_base::LayoutDirection::global(cx);
     let mut popup =
-        treen_base::anchored_submenu(row, direction, space.xs * 2., space.xs, space.sm, panel).into_any_element();
+        treen_base::anchored_submenu(row, direction, space.s4 * 2., space.s4, space.s8, panel).into_any_element();
     let room = window.viewport_size().map(AvailableSpace::Definite);
     popup.prepaint_as_root(Point::default(), room, window, cx);
     popup
@@ -49,6 +62,7 @@ mod tests {
 
     enum Control {
         Dropdown,
+        WideDropdown,
         Select(Entity<SelectState>),
         Popover,
         Date,
@@ -63,14 +77,18 @@ mod tests {
     impl Render for Host {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             let field = match &self.control {
-                Control::Dropdown => Button::new("trigger")
+                Control::Dropdown | Control::WideDropdown => Button::new("trigger")
                     .label("Menu")
-                    .w(px(100.))
+                    .w(px(if matches!(self.control, Control::WideDropdown) {
+                        self.width
+                    } else {
+                        100.
+                    }))
                     .dropdown_menu(|menu, _, _| menu.item(PopupMenuItem::new("Action")))
                     .into_any_element(),
                 Control::Select(state) => Select::new(state).into_any_element(),
                 Control::Popover => Popover::new("options")
-                    .trigger(Button::new("trigger").label("Menu"))
+                    .trigger(Button::new("trigger").label("Menu").w(px(100.)))
                     .content(|_, _, _| div().size(px(60.)))
                     .into_any_element(),
                 Control::Date => {
@@ -91,7 +109,7 @@ mod tests {
         });
         cx.update(|w, cx| w.draw(cx).clear(cx));
         cx.simulate_click(point(px(50.), px(16.)), Modifiers::default());
-        for (left, width) in [(20., 192.), (80., 240.), (30., 184.)] {
+        for (left, width) in [(20., 192.), (180., 240.), (30., 184.)] {
             cx.update(|w, cx| {
                 view.update(cx, |host, cx| {
                     host.left = left;
@@ -110,13 +128,14 @@ mod tests {
                     .expect("open panel")
                     .bounds;
                 let x = panel.origin.x.as_f32() / w.scale_factor();
-                if matches!(view.read(cx).control, Control::Select(_)) {
-                    // Select anchors to the padding box inside its one-pixel border.
-                    assert_eq!(x, left + 1.);
-                    assert_eq!(panel.size.width.as_f32() / w.scale_factor(), width - 2.);
-                } else {
-                    assert_eq!(x, left);
-                }
+                let (expected_x, expected_width) = match view.read(cx).control {
+                    Control::Dropdown => (left, 128.),
+                    Control::WideDropdown | Control::Select(_) => (left, width),
+                    Control::Popover => ((left + 50. - 144.).max(8.), 288.),
+                    Control::Date => (left, 212.),
+                };
+                assert_eq!(x, expected_x);
+                assert_eq!(panel.size.width.as_f32() / w.scale_factor(), expected_width);
             });
         }
     }
@@ -124,6 +143,7 @@ mod tests {
     #[test]
     fn dropdown_follows_its_button_in_the_same_frame() {
         check_placement(|_| Control::Dropdown);
+        check_placement(|_| Control::WideDropdown);
     }
 
     #[test]

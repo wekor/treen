@@ -5,7 +5,7 @@ use treen_base::{Modal, Transition, focus_within};
 use super::{ModalStack, Writer, dismiss, forget};
 use crate::{ActiveTheme as _, AlertDialog, Dialog, Sheet, alert_dialog, dialog, sheet};
 
-// Dialogs settle vertically while sheets slide in from the right.
+// Dialogs settle vertically while sheets slide in from their attached edge.
 const SETTLE: Pixels = px(4.);
 
 /// Move focus to the first control after mounting the layer.
@@ -89,10 +89,7 @@ fn layer(index: usize, topmost: bool, l: Shown, shown: f32, window: &mut Window,
         closing,
         ..
     } = l;
-    let backdrop = div()
-        .size_full()
-        .bg(Hsla::black().opacity(if cx.theme().is_dark() { 0.5 } else { 0.1 }))
-        .opacity(shown);
+    let backdrop = div().size_full().bg(Hsla::black().opacity(0.1)).opacity(shown);
     let alert = matches!(writer, Writer::Alert(_));
     let settle = crate::animation::fade_slide(-SETTLE);
     let (panel, name, backdrop_closes, sheet) = match writer {
@@ -136,7 +133,7 @@ fn layer(index: usize, topmost: bool, l: Shown, shown: f32, window: &mut Window,
         .flex()
         .items_center()
         .justify_center()
-        .when(sheet, |d| d.justify_end().items_stretch());
+        .when(sheet, |d| d.items_start());
     deferred(anchored().position(point(px(0.), px(0.))).child(host))
         .with_priority(10 + index)
         .into_any_element()

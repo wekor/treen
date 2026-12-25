@@ -3,7 +3,7 @@
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 
-use crate::overlay::{active_dialog, close, close_mark, dismiss, plain_text};
+use crate::overlay::{active_dialog, close, close_mark, dismiss, narrow_window, plain_text};
 use crate::{ActiveTheme as _, Overlay, OverlayId, Typography};
 
 /// Open a dialog and retain its ID to close it after an asynchronous action.
@@ -34,9 +34,9 @@ pub fn has_dialog(window: &Window, cx: &App) -> bool {
     active_dialog(window, cx).is_some()
 }
 
-pub(super) const DIALOG_WIDTH: f32 = 512.;
-
-/// A modal panel with a title, scrollable body and optional footer. Use `.w(...)` to override its width.
+/// A modal panel with a title, scrollable body and optional footer.
+/// Defaults to 24 rem. Below 40 rem it fills the window with 1 rem on each side.
+/// Override the preferred width with `.w(...)`.
 pub struct Dialog {
     title: Option<AnyElement>,
     pub(super) name: Option<SharedString>,
@@ -132,7 +132,7 @@ impl RenderOnce for DialogDescription {
     }
 }
 
-/// A row of right-aligned actions with spacing from the active theme.
+/// A row of dialog actions. Actions stack in reverse order in narrow windows.
 #[derive(IntoElement, Default)]
 #[must_use]
 pub struct DialogFooter {
@@ -160,12 +160,16 @@ impl Styled for DialogFooter {
 }
 
 impl RenderOnce for DialogFooter {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         div()
+            .flex_none()
             .flex()
-            .items_center()
-            .justify_end()
-            .gap(cx.theme().space().sm)
+            .when_else(
+                narrow_window(window),
+                |d| d.flex_col_reverse().items_stretch(),
+                |d| d.items_center().justify_end(),
+            )
+            .gap(cx.theme().space().s8)
             .map(crate::overrides(&self.style))
             .children(self.children)
     }
@@ -174,8 +178,7 @@ impl RenderOnce for DialogFooter {
 /// Dialog content scrolls between a fixed heading and footer.
 pub(super) struct Panel {
     pub(super) width: Pixels,
-    pub(super) title: Option<AnyElement>,
-    pub(super) description: Option<AnyElement>,
+    pub(super) heading: Option<AnyElement>,
     pub(super) children: Vec<AnyElement>,
     pub(super) footer: Option<AnyElement>,
     pub(super) close: bool,
@@ -184,11 +187,19 @@ pub(super) struct Panel {
 
 /// The dialog `d` drawn.
 pub(super) fn draw(d: Dialog, id: usize, window: &Window, cx: &App) -> Div {
+    let width = if narrow_window(window) {
+        window.viewport_size().width
+    } else {
+        treen_theme::CONTAINER_SM.to_pixels(window.rem_size())
+    };
     panel(
         Panel {
-            width: px(DIALOG_WIDTH),
-            title: d.title,
-            description: None,
+            width,
+            heading: d.title.map(|title| {
+                Typography::h4(title)
+                    .when(d.close_button, |h| h.pr(cx.theme().space().s24))
+                    .into_any_element()
+            }),
             children: d.children,
             footer: d.footer,
             close: d.close_button,
@@ -204,47 +215,46 @@ pub(super) fn draw(d: Dialog, id: usize, window: &Window, cx: &App) -> Div {
 pub(super) fn panel(p: Panel, id: usize, window: &Window, cx: &App) -> Div {
     let theme = cx.theme();
     let room = window.viewport_size();
-    let heading = (p.title.is_some() || p.description.is_some()).then(|| {
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme.space().sm)
-            // Reserve room for the close button.
-            .when(p.close, |h| h.pr(theme.space().xl))
-            .children(p.title.map(Typography::h4))
-            .children(p.description.map(Typography::muted))
-    });
     div()
         .relative()
         .w(p.width)
-        .max_w(room.width - theme.space().xxl)
-        .max_h(room.height - theme.space().xxl)
-        .p(theme.space().lg)
+        .max_w((room.width - rems(2.).to_pixels(window.rem_size())).max(Pixels::ZERO))
+        .max_h((room.height - theme.space().s32).max(Pixels::ZERO))
+        .p(theme.space().s16)
         .flex()
         .flex_col()
-        .gap(theme.space().lg)
+        .gap(theme.space().s16)
         .overflow_hidden()
-        .rounded(theme.radius().xl)
-        .border_1()
-        .border_color(theme.foreground.opacity(0.1))
-        .bg(theme.background)
+        .rounded(theme.radius().r14)
+        .shadow(vec![crate::style::surface_ring(cx)])
+        .bg(theme.popover)
+        .text_color(theme.popover_foreground)
         .map(|mut panel| {
             panel.style().refine(&p.style);
             panel
         })
-        .children(heading)
-        .child(
+        .children(p.heading)
+        .children((!p.children.is_empty()).then(|| {
+            let metrics = theme.metrics();
+            let halo = metrics
+                .focus_halo_width
+                .max(metrics.invalid_halo_width)
+                .ceil()
+                .min(theme.space().s16);
             div()
                 .id(("dialog-body", id))
                 .flex_1()
                 .min_h_0()
+                // Extend the scroll mask into the gap without moving the fields.
+                .m(-halo)
+                .p(halo)
                 .overflow_y_scroll()
                 .restrict_scroll_to_axis()
                 .flex()
                 .flex_col()
-                .gap(theme.space().lg)
-                .children(p.children),
-        )
+                .gap(theme.space().s16)
+                .children(p.children)
+        }))
         .children(p.footer)
-        .when(p.close, |d| d.child(close_mark(id, theme.space().sm)))
+        .when(p.close, |d| d.child(close_mark(id, theme.space().s8)))
 }

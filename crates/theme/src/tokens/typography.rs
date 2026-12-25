@@ -13,8 +13,8 @@ pub const MIN_FONT_SIZE: f32 = 14.;
 pub const MAX_FONT_SIZE: f32 = 18.;
 const BASE_REM_SIZE: f32 = 16.;
 
-/// Theme authors specify text sizes in pixels at the default window scale.
-pub(super) fn text_rems(size: Pixels) -> Rems {
+/// Theme authors specify text and icon sizes in pixels at the default window scale.
+pub(super) fn scaled_rems(size: Pixels) -> Rems {
     rems(f32::from(size) / BASE_REM_SIZE)
 }
 
@@ -85,7 +85,7 @@ pub struct TypeStyle {
 impl TypeStyle {
     /// Font size in rem units, scaled by the active window.
     pub fn text_size(self) -> Rems {
-        text_rems(self.font_size)
+        scaled_rems(self.font_size)
     }
 
     fn validate(self, name: &str, rem: Pixels) -> Result<(), String> {

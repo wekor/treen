@@ -5,6 +5,49 @@ use gpui::{
 };
 
 #[test]
+fn default_text_fields_share_a_radius_and_keep_their_own_heights() {
+    use crate::{Input, InputState, Textarea, TextareaState};
+    use gpui::{AppContext as _, Entity};
+
+    struct Editors(Entity<InputState>, Entity<TextareaState>);
+
+    impl Render for Editors {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .w(px(320.))
+                .flex()
+                .flex_col()
+                .child(Input::new(&self.0))
+                .child(Textarea::new(&self.1))
+        }
+    }
+
+    let mut app = themed_app();
+    let (_, cx) = app.add_window_view(|w, cx| {
+        Editors(
+            cx.new(|cx| InputState::new(w, cx)),
+            cx.new(|cx| TextareaState::new(w, cx)),
+        )
+    });
+    cx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        let scale = w.scale_factor();
+        let mut observed = [false; 2];
+        for q in w.painted_quads() {
+            let bounds = q.bounds.map(|n| px(n.as_f32() / scale));
+            if bounds.size.width == px(320.) && q.corner_radii.top_left.as_f32() > 0. {
+                let editor = usize::from(bounds.top() > px(0.));
+                assert_eq!(bounds.size.height, [px(32.), px(64.)][editor]);
+                let r = q.corner_radii.map(|n| n.as_f32() / scale);
+                assert_eq!([r.top_left, r.top_right, r.bottom_left, r.bottom_right], [10.; 4]);
+                observed[editor] = true;
+            }
+        }
+        assert_eq!(observed, [true; 2]);
+    });
+}
+
+#[test]
 fn plain_field_labels_focus_their_own_enabled_editor_after_redraw() {
     use crate::{Input, InputState};
     use gpui::{AppContext as _, Entity, Focusable as _};

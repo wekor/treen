@@ -19,7 +19,7 @@ impl Scene for Sheet {
                 treen_ui::open_sheet(window, cx, |sheet, _, _| {
                     sheet
                         .title("Details")
-                        .size(px(SHEET_WIDTH))
+                        .w(px(SHEET_WIDTH))
                         .children((0..SHEET_ROWS).map(|i| div().py_1().child(format!("Row {i}"))))
                 });
             }))

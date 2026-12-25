@@ -2,7 +2,7 @@
 
 use std::{cell::Cell, rc::Rc};
 
-use crate::style::{BORDER_WIDTH, SectionStyle, refine_section};
+use crate::style::{SectionStyle, refine_section, surface_ring};
 use crate::{ActiveTheme as _, Clickable, LayoutDirection, Sizable, Size, clickable};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -32,7 +32,7 @@ impl Caption {
 }
 
 /// A surface with a heading, arbitrary body children and a footer.
-/// The default inset includes the border. Explicit padding starts inside it.
+/// The default outline is outside the card. An explicit border counts toward the inset.
 /// Use [`Sizable::small`] for a denser layout or [`Styled`] to override it.
 /// [`Self::header_style`], [`Self::content_style`] and [`Self::footer_style`]
 /// override the card's padding for individual sections. Use `.gap_0()` on
@@ -177,7 +177,7 @@ impl Card {
     }
 
     /// Style the full-width footer without changing the body or heading.
-    /// A top border adds space above the footer content unless you set `.pt(...)`.
+    /// The card's gap separates the footer from the preceding section.
     pub fn footer_style(mut self, style: impl FnOnce(StyleRefinement) -> StyleRefinement) -> Self {
         refine_section(&mut self.footer_style, style);
         self
@@ -209,14 +209,17 @@ impl Card {
         let space = theme.space();
         let direction = self.direction.unwrap_or_else(|| LayoutDirection::global(cx));
         let inset = match self.size {
-            Size::XSmall => space.sm,
-            Size::Small => space.md,
-            Size::Medium => space.lg,
-            Size::Large => space.xl,
+            Size::XSmall => space.s8,
+            Size::Small => space.s12,
+            Size::Medium => space.s16,
+            Size::Large => space.s24,
             Size::Size(px) => px,
         };
         let rem = window.rem_size();
-        let border = Edges::<AbsoluteLength>::all(BORDER_WIDTH.into())
+        if self.style.border_color.is_some() && !self.style.border_widths.is_some() {
+            self.style = self.style.border_1();
+        }
+        let border = Edges::<AbsoluteLength>::default()
             .refined(self.style.border_widths.clone())
             .to_pixels(rem);
         // Put the inset inside each section so backgrounds and rules reach the frame.
@@ -229,7 +232,7 @@ impl Card {
             .flex_shrink_0()
             .gap(inset)
             .overflow_hidden()
-            .rounded(theme.radius().xl)
+            .rounded(theme.radius().r14)
             .bg(theme.card)
             .text_color(theme.card_foreground)
             .text_size(body.text_size())
@@ -237,8 +240,11 @@ impl Card {
             .when(self.direction.is_some() || direction.is_rtl(), |d| {
                 d.text_align(direction.text_align())
             })
-            .border(BORDER_WIDTH)
-            .border_color(theme.border)
+            .when_else(
+                self.style.border_widths.is_some(),
+                |card| card.border_color(theme.border),
+                |card| card.shadow(vec![surface_ring(cx)]),
+            )
             .map(crate::overrides(&self.style));
 
         let has_cover = self.cover.is_some();
@@ -261,7 +267,7 @@ impl Card {
             };
             crate::v_flex()
                 .min_w_0()
-                .gap(space.xs)
+                .gap(space.s4)
                 .when_some(self.title, |d, title_content| {
                     d.child(
                         div()
@@ -289,7 +295,7 @@ impl Card {
                     .items_start()
                     .justify_end()
                     .when(direction.is_rtl(), |d| d.flex_row_reverse().justify_start())
-                    .gap(space.xs)
+                    .gap(space.s4)
                     .children(labels.map(|d| d.flex_1()))
                     .child(action),
             )
@@ -331,13 +337,8 @@ impl Card {
             root = root.child(section(content, self.content_style, !has_header, !has_footer));
         }
         if let Some(footer) = self.footer {
-            let ruled = self
-                .footer_style
-                .as_ref()
-                .is_some_and(|s| has_rule(s.border_widths.top));
             let row = crate::h_flex()
                 .flex_none()
-                .when(ruled, |d| d.pt(inset))
                 .when(!direction.is_rtl(), |row| row.justify_end())
                 .child(footer)
                 .when(interactive, isolate_footer);

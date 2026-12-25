@@ -22,6 +22,17 @@ pub(crate) const VARIANTS: &[Variant] = &[
         "examples.fallback",
         treen::Avatar::new().name("Alex Lee").fallback("AL")
     ),
+    example!("examples.sizes", {
+        use treen::{Avatar, Sizable, gpui::*};
+
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(Avatar::new().small().name("Ada"))
+            .child(Avatar::new().name("Mira"))
+            .child(Avatar::new().large().name("Alex"))
+    }),
     example!("examples.custom_size", {
         use treen::gpui::{Styled, px};
 

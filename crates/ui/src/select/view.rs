@@ -2,14 +2,14 @@
 
 use super::{Select, SelectState, SelectableItem};
 use crate::field::{control_name, picker_with_state};
-use crate::style::{BORDER_WIDTH, inline_gap, menu_shadow};
+use crate::style::BORDER_WIDTH;
 use crate::{ActiveTheme as _, Icon, IconName, Sizable, Size, inline_search, tr};
 use crate::{layout::measure_bounds, overlay::popup};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use treen_base::select::{self, OptionRow};
 
-const MIN_MENU_WIDTH: Pixels = px(144.);
+const MIN_MENU_WIDTH: Rems = rems(9.);
 
 impl<T: SelectableItem> Select<T> {
     /// Fall back to the full text label if any item lacks custom content.
@@ -79,14 +79,16 @@ impl<T: SelectableItem> RenderOnce for Select<T> {
             .when(open, |d| {
                 let state = state.clone();
                 d.child(measure_bounds(move |bounds, window, cx| {
+                    // The measuring element occupies the trigger's padding box.
+                    let bounds = bounds.dilate(BORDER_WIDTH);
                     let space = cx.theme().space();
                     let menu = Self::menu(state, bounds, self.menu_width, self.menu_max_height, window, cx);
                     let content = menu.with_animation(
                         ("select-menu-in", id),
                         Animation::new(cx.theme().motion_tokens().duration_fade).with_easing(ease_out_quint()),
-                        crate::animation::fade_slide(-space.sm),
+                        crate::animation::fade_slide(-space.s8),
                     );
-                    popup::show(bounds, Anchor::TopLeft, space.xs, content, window, cx);
+                    popup::show(bounds, Anchor::TopLeft, space.s4, content, window, cx);
                 }))
             })
             .when(!self.disabled && !open, |d| {
@@ -141,9 +143,9 @@ impl<T: SelectableItem> Select<T> {
             .flex()
             .items_center()
             .h(Size::Small.control_height(theme))
-            .pl(inline_gap(theme))
-            .pr(theme.space().xxl)
-            .rounded(theme.radius().sm)
+            .pl(theme.space().s6)
+            .pr(theme.space().s32)
+            .rounded(theme.radius().r8)
             .text_size(Size::Small.control_text_size(theme))
             .cursor_pointer()
             .when(highlighted, |d| d.bg(theme.accent).text_color(theme.accent_foreground))
@@ -155,7 +157,7 @@ impl<T: SelectableItem> Select<T> {
                 d.child(
                     div()
                         .absolute()
-                        .right(theme.space().sm)
+                        .right(theme.space().s8)
                         .child(Icon::new(IconName::Check).with_size(Size::Medium)),
                 )
             })
@@ -175,17 +177,16 @@ impl<T: SelectableItem> Select<T> {
         let room = window.viewport_size();
         let width = menu_width
             .unwrap_or(trigger.size.width)
-            .max(MIN_MENU_WIDTH)
-            .min((room.width - theme.space().lg).max(px(1.)));
+            .max(MIN_MENU_WIDTH.to_pixels(window.rem_size()))
+            .min((room.width - theme.space().s16).max(px(1.)));
         let search_height = if s.search_input().is_some() {
-            Size::Medium.control_height(theme) + theme.space().xs
+            Size::Medium.control_height(theme) + theme.space().s4
         } else {
             px(0.)
         };
         let available = (trigger.top().max(room.height - trigger.bottom())
-            - theme.space().sm
-            - theme.space().xs * 3.
-            - BORDER_WIDTH * 2.
+            - theme.space().s8
+            - theme.space().s4 * 3.
             - search_height)
             .max(Size::Small.control_height(theme));
         let count = s.filtered_indices().len();
@@ -194,20 +195,14 @@ impl<T: SelectableItem> Select<T> {
             .h((Size::Small.control_height(theme) * count as f32)
                 .min(menu_max_height)
                 .min(available));
-        select::listbox(&state, cx)
+        popup::surface(select::listbox(&state, cx).shadow_md(), cx)
             .w(width)
             .flex()
             .flex_col()
-            .p(theme.space().xs)
-            .bg(theme.popover)
-            .text_color(theme.popover_foreground)
-            .border(BORDER_WIDTH)
-            .border_color(theme.border)
-            .rounded(theme.radius().md)
-            .shadow(menu_shadow(cx).into())
+            .p(theme.space().s4)
             .children(s.search_input().map(|input| {
                 div()
-                    .mb(theme.space().xs)
+                    .mb(theme.space().s4)
                     .border_b_1()
                     .border_color(theme.border)
                     .child(crate::field::outside_field(inline_search(input)))
@@ -216,7 +211,7 @@ impl<T: SelectableItem> Select<T> {
             .when(count == 0, |d| {
                 d.child(
                     div()
-                        .py(theme.space().md)
+                        .py(theme.space().s12)
                         .text_center()
                         .text_sm()
                         .text_color(theme.muted_foreground)

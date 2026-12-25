@@ -21,7 +21,7 @@ pub(crate) fn row(
     control
         .flex()
         .items_start()
-        .gap(cx.theme().space().sm)
+        .gap(cx.theme().space().s8)
         .text_size(metrics.text_size)
         .line_height(metrics.height)
         .text_color(cx.theme().foreground)

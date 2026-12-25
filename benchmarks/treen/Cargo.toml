@@ -53,5 +53,9 @@ name = "table"
 harness = false
 
 [[bench]]
+name = "theme"
+harness = false
+
+[[bench]]
 name = "virtual_list"
 harness = false

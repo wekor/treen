@@ -40,7 +40,7 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
             return div();
         };
         let theme = cx.theme();
-        let inset = theme.space().sm;
+        let inset = theme.space().s8;
         self.room.set((size.width - inset * 2.).max(px(0.)).round());
         page.y.set_estimated_height(self.row_height(theme));
         let count = self.rendered_row_count();
@@ -171,7 +171,7 @@ mod tests {
                     unreachable!()
                 };
                 let bounds = page.y.scroll().bounds();
-                assert_eq!(bounds.size.width, px(width) - cx.theme().space().sm * 2.);
+                assert_eq!(bounds.size.width, px(width) - cx.theme().space().s8 * 2.);
                 assert_eq!(bounds.size.height, px(200.) - super::scrollbar_height(overflow));
             }
         });

@@ -21,9 +21,11 @@ pub(crate) const VARIANTS: &[Variant] = &[
     variant("examples.form", render, |_| {
         r#"let field = cx.new(|cx| InputState::new(window, cx));
 treen::open_dialog(window, cx, move |dialog, _, _| {
-    dialog.title("新建项目").child(treen::form_field(
-        "项目名称", treen::Input::new(&field),
-    ))
+    dialog.title("新建项目")
+        .child(treen::form_field("项目名称", treen::Input::new(&field)))
+        .footer(treen::form_buttons("project", "确定", false, |_, w, cx| {
+            treen::close_dialog(w, cx);
+        }))
 });"#
     }),
 ];
@@ -40,6 +42,9 @@ fn render(preview: Preview, _: &mut Context<Gallery>) -> AnyElement {
                     .when(i == 0, |d| d.child(tr("report_detail")))
                     .when(i == 1, |d| {
                         d.child(treen::form_field(tr("title"), treen::Input::new(&field)))
+                            .footer(treen::form_buttons("project", tr("confirm"), false, |_, w, cx| {
+                                treen::close_dialog(w, cx);
+                            }))
                     })
             });
         })

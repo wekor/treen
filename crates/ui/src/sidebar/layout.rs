@@ -32,7 +32,7 @@ impl Layout {
             cx,
         );
         let collapsed = Sidebar::collapsed_width(window, cx);
-        let spacing = cx.theme().space().sm;
+        let spacing = cx.theme().space().s8;
         let gap = sidebar
             .content_style
             .as_ref()
@@ -101,7 +101,7 @@ impl Layout {
             .opacity(self.expansion.0)
             .flex()
             .items_center()
-            .px(theme.space().sm)
+            .px(theme.space().s8)
             .text_xs()
             .font_weight(FontWeight::MEDIUM)
             .text_color(theme.sidebar_foreground.opacity(0.7))

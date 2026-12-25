@@ -89,7 +89,7 @@ impl<const MULTI: bool> TextState<MULTI> {
             buffer: Buffer::default(),
             validator: None,
             placeholder: SharedString::default(),
-            rows: if MULTI { 3 } else { 1 },
+            rows: if MULTI { 2 } else { 1 },
             submit_on_secondary_enter: false,
             disabled: false,
             read_only: false,
@@ -300,7 +300,7 @@ impl TextareaState {
         self
     }
 
-    /// Number of visible text rows before scrolling.
+    /// Number of visible text rows before scrolling. Defaults to two.
     pub fn rows(mut self, rows: usize) -> Self {
         self.rows = rows.max(1);
         self

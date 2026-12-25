@@ -120,7 +120,7 @@ impl RenderOnce for Checkbox {
                 .or_else(crate::field::control_name);
             control = crate::field::feedback(control, options).when_some(name, |c, l| c.accessibility_label(l));
         }
-        let corners = cx.theme().radius().sm.min(LABEL_MARK_SIZE * 0.25).into();
+        let corners = cx.theme().radius().r6.min(LABEL_MARK_SIZE * 0.25).into();
         let metrics = LabelMetrics::new(window, cx.theme());
         let indicator = crate::style::graphic::square(
             LABEL_MARK_SIZE.into(),

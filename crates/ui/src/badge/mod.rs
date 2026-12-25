@@ -154,13 +154,9 @@ impl RenderOnce for Badge {
             .items_center()
             .justify_center()
             .h(height)
-            .gap(t.space().xs)
-            .pl(if self.has_prefix {
-                crate::style::inline_gap(t)
-            } else {
-                t.space().sm
-            })
-            .pr(t.space().sm)
+            .gap(t.space().s4)
+            .pl(if self.has_prefix { t.space().s6 } else { t.space().s8 })
+            .pr(t.space().s8)
             .rounded_full()
             .border(BORDER_WIDTH)
             .border_color(border)

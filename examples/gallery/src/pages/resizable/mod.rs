@@ -92,7 +92,7 @@ fn render(p: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     };
     let t = cx.theme();
     let split = Resizable::new(p.id, pane("files", t.muted), pane("details", t.background))
-        .rounded(cx.theme().radius().md)
+        .rounded(cx.theme().radius().r8)
         .border_1()
         .border_color(t.border);
     let split = match i {
@@ -150,7 +150,7 @@ fn group(p: Preview, cx: &mut Context<Gallery>) -> AnyElement {
         .panel(pane(3, "preview").visible(!p.examples.hide_preview))
         .border_1()
         .border_color(t.border)
-        .rounded(cx.theme().radius().md)
+        .rounded(cx.theme().radius().r8)
         .on_resize(cx.listener(|this, values: &[f32], _, cx| {
             this.examples.pane_weights.copy_from_slice(values);
             cx.notify();

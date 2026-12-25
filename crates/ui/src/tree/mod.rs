@@ -248,10 +248,10 @@ impl RenderOnce for ListItem {
             .relative()
             .flex()
             .items_center()
-            .gap(t.space().xs)
-            .py(t.space().xs)
-            .px(t.space().sm)
-            .rounded(t.radius().md)
+            .gap(t.space().s4)
+            .py(t.space().s4)
+            .px(t.space().s8)
+            .rounded(t.radius().r8)
             .text_sm()
             .text_color(t.foreground);
         row.style().refine(&self.style);
@@ -269,7 +269,7 @@ impl RenderOnce for ListItem {
                     div()
                         .absolute()
                         .inset_0()
-                        .rounded(t.radius().md)
+                        .rounded(t.radius().r8)
                         .border_1()
                         .border_color(ring),
                 )

@@ -50,6 +50,7 @@ pub(crate) fn open_context_menu_for(
     }
     let restore = window.focused(cx);
     menu.update(cx, |m, cx| {
+        m.context_menu = true;
         m.state_mut().focus_from(restore.as_ref(), window, cx);
     });
     let dismissed = window.subscribe(&menu, cx, |source, _: &DismissEvent, window, cx| {
@@ -92,7 +93,7 @@ pub fn context_menus(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
                     .child(
                         anchored()
                             .position(at)
-                            .snap_to_window_with_margin(cx.theme().space().sm)
+                            .snap_to_window_with_margin(cx.theme().space().s8)
                             .child(panel),
                     ),
             ),

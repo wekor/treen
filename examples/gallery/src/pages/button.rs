@@ -254,7 +254,7 @@ Button::new("pass").success().icon(IconName::Check).label("通过审核")"#
 fn hero(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     let bookmarked = preview.examples.buttons.bookmarked;
     inline(cx)
-        .gap(cx.theme().space().md)
+        .gap(cx.theme().space().s12)
         .child(
             Button::new("send")
                 .icon(IconName::Mail)
@@ -389,7 +389,7 @@ fn review(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
         .flex_wrap()
         .child(div().font_weight(FontWeight::MEDIUM).child(tr("report")))
         .child(badge)
-        .child(div().mx(space.sm).h(space.lg).w(px(1.)).bg(cx.theme().border))
+        .child(div().mx(space.s8).h(space.s16).w(px(1.)).bg(cx.theme().border))
         .child(
             Button::new("pass")
                 .success()

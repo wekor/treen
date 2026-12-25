@@ -40,20 +40,26 @@ Button::new("delete").destructive().label("删除").on_click(|_, window, cx| {
     });
 })"#
     }),
+    variant("examples.small", render, |_| {
+        r#"treen::open_alert_dialog(window, cx, |dialog, _, _| {
+    dialog.small().title("归档此项目？").description("归档后可以随时恢复。").show_cancel(true)
+});"#
+    }),
 ];
 
 fn render(preview: Preview, _: &mut Context<Gallery>) -> AnyElement {
     let i = preview.index;
     preview
-        .trigger(if i == 0 { "confirm" } else { "remove" })
-        .when(i != 0, |b| b.destructive())
+        .trigger(if i != 1 { "confirm" } else { "remove" })
+        .when(i == 1, |b| b.destructive())
         .on_click(move |_, w, cx| {
             treen::open_alert_dialog(w, cx, move |d, _, _| {
-                d.title(tr(if i == 0 { "archive" } else { "delete" }))
+                d.when(i == 2, |d| d.small())
+                    .title(tr(if i != 1 { "archive" } else { "delete" }))
                     .show_cancel(true)
-                    .description(tr(if i == 0 { "archive_detail" } else { "delete_detail" }))
-                    .ok_text(tr(if i == 0 { "confirm" } else { "remove" }))
-                    .ok_variant(if i == 0 {
+                    .description(tr(if i != 1 { "archive_detail" } else { "delete_detail" }))
+                    .ok_text(tr(if i != 1 { "confirm" } else { "remove" }))
+                    .ok_variant(if i != 1 {
                         ButtonVariant::Primary
                     } else {
                         ButtonVariant::Destructive

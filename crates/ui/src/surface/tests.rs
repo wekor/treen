@@ -22,22 +22,22 @@ fn theme_metrics_and_fonts_are_local_to_each_application() {
     let mut second = app();
     let check = |cx: &App, gap, radius, height, mono: &str| {
         let theme = cx.theme();
-        assert_eq!(theme.space().sm, px(gap));
-        assert_eq!(theme.radius().md, px(radius));
+        assert_eq!(theme.space().s8, px(gap));
+        assert_eq!(theme.radius().r8, px(radius));
         assert_eq!(crate::Size::Medium.control_height(theme), px(height));
         assert_eq!(theme.font().mono.as_ref(), mono);
     };
     let install = |cx: &mut App, gap, radius, height, mono: &'static str| {
         let mut config = ThemeConfig::default();
-        config.tokens.spacing.sm = px(gap);
-        config.tokens.radius.md = px(radius);
+        config.tokens.spacing.s8 = px(gap);
+        config.tokens.radius.r8 = px(radius);
         config.tokens.control.md.height = px(height);
         config.tokens.font.mono = mono.into();
         config.resolve().unwrap().install(cx);
     };
     first.update(|cx| {
         assert!(!cx.has_global::<treen_theme::Theme>());
-        assert_eq!(cx.theme().space().sm, px(8.));
+        assert_eq!(cx.theme().space().s8, px(8.));
         assert!(!cx.has_global::<treen_theme::Theme>());
         install(cx, 9., 7., 36., "Mono A");
     });

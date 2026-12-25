@@ -14,7 +14,7 @@ pub(crate) const USAGE: Variant = variant(
                 this.examples.usage_open = open;
                 cx.notify();
             }))
-            .child(div().px(cx.theme().space().sm).child(tr("report_detail")))
+            .child(div().px(cx.theme().space().s8).child(tr("report_detail")))
             .into_any_element()
     },
     |_| {
@@ -141,7 +141,7 @@ fn render(p: Preview, cx: &mut Context<Gallery>) -> AnyElement {
         }))
         .child(
             div()
-                .px(cx.theme().space().sm)
+                .px(cx.theme().space().s8)
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
                 .child(tr("report_detail")),

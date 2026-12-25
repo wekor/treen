@@ -98,7 +98,7 @@ impl RenderOnce for Link {
                 control
                     .flex()
                     .items_center()
-                    .gap(cx.theme().space().xs)
+                    .gap(cx.theme().space().s4)
                     .text_color(color)
                     .text_decoration_1()
                     .text_decoration_color(color.opacity(0.5))

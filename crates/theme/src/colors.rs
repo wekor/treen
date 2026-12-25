@@ -42,7 +42,7 @@ macro_rules! colors {
         impl From<Colors> for ColorConfig {
             fn from(values: Colors) -> Self {
                 let overrides = Overrides { $($field: Some(values.$field),)* };
-                Self { values, overrides, mode: ThemeAppearance::Light }
+                Self { values, overrides, mode: ThemeAppearance::Light, edited: false }
             }
         }
 
@@ -50,7 +50,7 @@ macro_rules! colors {
             pub(super) fn new(mode: ThemeAppearance, mut colors: BTreeMap<String, Hsla>) -> Self {
                 let overrides = Overrides { $($field: colors.remove($key),)* };
                 let values = overrides.resolve(mode, colors);
-                Self { values, mode, overrides }
+                Self { values, mode, overrides, edited: false }
             }
 
             /// Set a built-in or application color by its exact JSON name.
@@ -189,18 +189,28 @@ pub struct ColorConfig {
     values: Colors,
     mode: ThemeAppearance,
     overrides: Overrides,
+    // Only a mutable borrow can change fields without updating overrides.
+    edited: bool,
 }
 
 impl ColorConfig {
     // Capture direct field edits before rebasing inherited colors on new values.
     fn capture_edits(&mut self) {
+        if !self.edited {
+            return;
+        }
         let initial = self.overrides.resolve(self.mode, BTreeMap::new());
         self.overrides.apply_edits(&initial, &self.values);
+        self.edited = false;
     }
 
     pub(super) fn resolve(mut self, mode: ThemeAppearance) -> Colors {
-        self.capture_edits();
-        let mut colors = self.overrides.resolve(mode, self.values.named);
+        let mut colors = if self.edited || self.mode != mode {
+            self.capture_edits();
+            self.overrides.resolve(mode, self.values.named)
+        } else {
+            self.values
+        };
         // A translucent hover fill sits on the sidebar. Derive its ink once,
         // leaving the accent pair as the fallback when neither key is set.
         if let Some(hover) = colors.color("sidebar-hover") {
@@ -223,6 +233,7 @@ impl Deref for ColorConfig {
 
 impl DerefMut for ColorConfig {
     fn deref_mut(&mut self) -> &mut Colors {
+        self.edited = true;
         &mut self.values
     }
 }

@@ -2,7 +2,7 @@
 
 Treen themes define colors, typography, spacing, control sizes, and motion preferences for GPUI apps. The host app chooses the theme and saves user preferences.
 
-Apps that depend on [`treen`](https://github.com/wekor/treen) can import `treen::{prelude::*, theme::ThemeConfig}` to configure themes and read `cx.theme()`. The `resolve()` method returns `Result<Theme, ThemeError>`.
+Apps that depend on [`treen`](https://github.com/wekor/treen) can call `treen::theme::apply(source, cx)?` with a path, JSON text, a JSON object, or an editable `ThemeConfig`. Use `cx.theme()` to borrow the active theme. The `resolve()` method prepares a read-only `Theme` that you can clone and apply later.
 
 Both presets extend the [shadcn/ui Neutral palette](https://ui.shadcn.com/r/colors/neutral.json) to 38 built-in colors. Use the same `colors` object for overrides and application-specific names. Names are case-sensitive, and dots are part of the name.
 
@@ -21,3 +21,35 @@ assert_eq!(theme.color("ball.missing"), None);
 ```
 
 Each status has a fill and a matching `-foreground` color for text and icons on that fill. Tints are derived from the fill in both presets and custom themes. Unrecognized names are available through `color(name)` and have no effect on built-in components.
+
+## Spacing
+
+`tokens.spacing` has ten steps. JSON keys and Rust fields share the same names. The number is the default size in logical pixels for both presets.
+
+| Name | `s2` | `s4` | `s6` | `s8` | `s10` | `s12` | `s16` | `s20` | `s24` | `s32` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Default | 2 | 4 | 6 | 8 | 10 | 12 | 16 | 20 | 24 | 32 |
+
+Set `{"tokens":{"spacing":{"s6":7}}}` to change the gap between the icon and label in a regular button to 7 px. Read the customized value with `cx.theme().space().s6`. Other steps keep their defaults.
+
+## Corner radii
+
+`tokens.radius` has seven steps. Each number is the default radius in logical pixels. Radius and spacing can be set independently, even when they have the same default value.
+
+| Name | `r6` | `r8` | `r10` | `r14` | `r18` | `r22` | `r26` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Default | 6 | 8 | 10 | 14 | 18 | 22 | 26 |
+
+Notification cards use `cx.theme().radius().r18`. Set `{"tokens":{"radius":{"r18":20}}}` to give them a 20 px radius.
+
+## Icon sizes
+
+`tokens.icon` gives each icon size in logical pixels at a 16 px window rem. Both presets share the same defaults.
+
+| Name | `i12` | `i14` | `i16` | `i20` | `i24` |
+| --- | --- | --- | --- | --- | --- |
+| Default | 12 | 14 | 16 | 20 | 24 |
+
+Set `{"tokens":{"icon":{"i16":18}}}` in JSON or `config.tokens.icon.i16 = px(18.);` in Rust. Each size must be finite and positive. Omitted steps keep their defaults.
+
+`cx.theme().icon().i16` returns a GPUI `Rems` value. With the override above, the icon measures 18 px at a 16 px window rem and 27 px at a 24 px window rem. Use `Icon::new(IconName::Search).size(cx.theme().icon().i16)` to follow the theme.
