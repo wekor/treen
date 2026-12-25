@@ -47,6 +47,9 @@ pub enum SheetSide {
 /// A sheet opens from the right by default. Left and right sheets occupy 75%
 /// of a narrow window, or 24 rem from 40 rem up. Top and bottom sheets fit
 /// their contents. Use `.w(...)` or `.h(...)` to override the preferred size.
+/// Padding such as `.p_0()` or `.px(...)` replaces the outer inset of the
+/// sections. Use `.gap(...)` to set the full space between adjacent sections.
+/// The heading reserves room for the close button even with zero padding.
 pub struct Sheet {
     side: SheetSide,
     title: Option<AnyElement>,
@@ -118,31 +121,39 @@ impl Styled for Sheet {
 
 pub(super) fn draw(s: Sheet, id: usize, shown: f32, window: &Window, cx: &App) -> Div {
     let theme = cx.theme();
+    let space = theme.space();
+    let full_width = matches!(s.side, SheetSide::Top | SheetSide::Bottom);
+    let titled = s.title.is_some();
+    let footed = s.footer.is_some();
+    let has_body = !s.children.is_empty();
     let room = window.viewport_size();
     let top = crate::title_bar::caption_height(window);
     let available = (room.height - top).max(Pixels::ZERO);
-    let full_width = matches!(s.side, SheetSide::Top | SheetSide::Bottom);
     let panel = div()
         .relative()
         .min_w_0()
         .flex_none()
         .flex()
         .flex_col()
-        .gap(theme.space().s16);
+        .px(space.s16)
+        .when(titled, |p| p.pt(space.s16))
+        .when(footed || full_width, |p| p.pb(space.s16))
+        .gap(space.s32);
     let panel = if full_width {
-        panel.w_full().max_h(available)
+        panel.w_full().max_h(available).when(!titled, |panel| {
+            // The absolutely positioned close button cannot size a content-height sheet.
+            let minimum = space.s12 + theme.controls().sm.height + crate::style::BORDER_WIDTH;
+            panel.min_h(minimum.min(available))
+        })
     } else {
         let width = if narrow_window(window) {
             room.width * 0.75
         } else {
             treen_theme::CONTAINER_SM.to_pixels(window.rem_size())
         };
-        panel
-            .h(available)
-            .w(width)
-            .max_w((room.width - theme.space().s32).max(width))
+        panel.h(available).w(width).max_w((room.width - space.s32).max(width))
     };
-    let panel = match s.side {
+    let mut panel = match s.side {
         SheetSide::Right => panel.border_l_1(),
         SheetSide::Left => panel.border_r_1(),
         SheetSide::Top => panel.border_b_1(),
@@ -156,31 +167,78 @@ pub(super) fn draw(s: Sheet, id: usize, shown: f32, window: &Window, cx: &App) -
     .when_some(s.style, |mut panel, style| {
         panel.style().refine(&style);
         panel
-    })
-    .children(s.title.map(|t| {
-        Typography::h4(t)
+    });
+
+    // Move the resolved insets into the sections so the body can scroll to the panel edge.
+    let padding = Edges::<DefiniteLength>::from(std::mem::take(&mut panel.style().padding));
+    let close = if let Some(title) = s.title {
+        let first_line = rems(1.5).to_pixels(window.rem_size());
+        let button_size = theme.controls().sm.height.min(first_line);
+        let heading = Typography::h4(title)
+            .flex_1()
+            .min_w_0()
+            .overflow_x_hidden()
+            .line_height(first_line)
+            .pl(padding.left);
+        // Let layout resolve percentage insets before applying the button minimum.
+        let reserved = div()
             .flex_none()
-            .line_height(rems(1.5))
-            .p(theme.space().s16)
-            // Reserve room for the close button.
-            .pr(theme.space().s32)
-    }))
-    .child(
-        div()
-            .id(("sheet-body", id))
-            .w_full()
-            .flex_auto()
-            .min_h_0()
-            .when(full_width && s.footer.is_none(), |d| d.pb(theme.space().s16))
-            .overflow_y_scroll()
-            .restrict_scroll_to_axis()
-            .px(theme.space().s16)
-            .children(s.children),
-    )
-    .children(s.footer.map(|f| div().flex_none().p(theme.space().s16).child(f)))
-    .child(close_mark(id, theme.space().s12))
-    .occlude()
-    .opacity(shown);
+            .w(padding.right)
+            .min_w(space.s32.max(button_size + space.s8))
+            .h(first_line);
+        panel = panel.child(
+            div()
+                .flex_none()
+                .flex()
+                .pt(padding.top)
+                .when(!has_body && !footed, |d| d.pb(padding.bottom))
+                .child(heading)
+                .child(reserved),
+        );
+        // A percentage margin resolves against the same width as the heading's padding.
+        close_mark(id, space.s8)
+            .size(button_size)
+            .mt(padding.top)
+            .top((first_line - button_size) * 0.5)
+    } else {
+        close_mark(id, space.s12)
+    };
+    let panel = panel
+        .children(has_body.then(|| {
+            let relative_inset = (!titled && matches!(padding.top, DefiniteLength::Fraction(_)))
+                || (!footed && matches!(padding.bottom, DefiniteLength::Fraction(_)));
+            div()
+                .w_full()
+                .when(!titled, |d| d.pt(padding.top))
+                .when(!footed, |d| d.pb(padding.bottom))
+                .pl(padding.left)
+                .pr(padding.right)
+                .children(s.children)
+                // Layout resolves percentage padding against width, but GPUI's scroll limit
+                // uses height. Measure the padded content as a whole in that case.
+                .when(relative_inset, |content| {
+                    div().w_full().flex().flex_col().child(content.flex_none().min_h_full())
+                })
+                .id(("sheet-body", id))
+                .flex_auto()
+                .min_h_0()
+                .overflow_y_scroll()
+                .restrict_scroll_to_axis()
+        }))
+        .children(s.footer.map(|f| {
+            div()
+                .flex_none()
+                .when(!has_body, |d| d.mt_auto())
+                .when(!has_body && !titled, |d| d.pt(padding.top))
+                .pb(padding.bottom)
+                .pl(padding.left)
+                .pr(padding.right)
+                .child(f)
+        }))
+        // Keep the close button after the form controls in the tab order.
+        .child(close)
+        .occlude()
+        .opacity(shown);
     let travel = rems(2.5 * (1. - shown));
     match s.side {
         SheetSide::Left => panel.mt(top).mr_auto().right(travel),

@@ -37,6 +37,11 @@ pub(crate) const VARIANTS: &[Variant] = &[
     sheet.side(treen::SheetSide::Bottom).title("详情").child("3 个批次待审核。")
 });"#
     }),
+    variant("examples.custom_padding", render, |_| {
+        r#"treen::open_sheet(window, cx, |sheet, _, _| {
+    sheet.title("详情").p(px(32.)).child("3 个批次待审核。")
+});"#
+    }),
 ];
 
 fn render(preview: Preview, _: &mut Context<Gallery>) -> AnyElement {
@@ -55,6 +60,7 @@ fn render(preview: Preview, _: &mut Context<Gallery>) -> AnyElement {
                 s.side(side)
                     .title(tr("details"))
                     .when(i == 1, |sheet| sheet.w(px(520.)))
+                    .when(i == 5, |sheet| sheet.p(px(32.)))
                     .child(tr("report_detail"))
             });
         })

@@ -134,6 +134,7 @@ examples:
   from_left: "从左侧打开"
   from_top: "从顶部打开"
   from_bottom: "从底部打开"
+  custom_padding: "自定义边距"
   warning: "警告"
   wide: "宽面板"
   with_action: "带操作"
