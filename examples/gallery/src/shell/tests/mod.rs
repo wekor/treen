@@ -1,5 +1,6 @@
 //! Shared headless window and input helpers for gallery tests.
 
+mod command;
 mod controls;
 mod date_picker;
 mod input;

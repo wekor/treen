@@ -33,6 +33,10 @@ name = "card"
 harness = false
 
 [[bench]]
+name = "command"
+harness = false
+
+[[bench]]
 name = "controls"
 harness = false
 

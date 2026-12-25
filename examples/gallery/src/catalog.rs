@@ -50,6 +50,7 @@ catalog! {
     Card, "Card", PanelsTopLeft, card;
     Checkbox, "Checkbox", SquareCheck, checkbox;
     Collapsible, "Collapsible", ChevronDown, collapsible;
+    Command, "Command", Command, command;
     ContextMenu, "Context Menu", MousePointerClick, context_menu;
     DatePicker, "Date Picker", Calendar, date_picker;
     DescriptionList, "Description List", List, description_list;
@@ -114,7 +115,7 @@ mod tests {
 
     #[test]
     fn entries_are_unique_and_ordered() {
-        assert_eq!(Component::ALL.len(), 47);
+        assert_eq!(Component::ALL.len(), 48);
         for pair in Component::ALL.windows(2) {
             assert!(pair[0].title().to_lowercase() < pair[1].title().to_lowercase());
         }

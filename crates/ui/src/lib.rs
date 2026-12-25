@@ -10,7 +10,7 @@
 //! | Layout and disclosure | [`Resizable`], [`ResizableGroup`], [`ResizablePanel`], [`Collapsible`], [`Accordion`], [`AccordionItem`] |
 //! | Content | [`Typography`], [`Icon`], [`Card`], [`Badge`] |
 //! | Data and navigation | [`table`], [`Pagination`], [`TabBar`], [`Sidebar`], [`SidebarItem`], [`VirtualSidebar`] |
-//! | Menus | [`DropdownMenu`], [`ContextMenu`], [`menu::PopupMenu`] |
+//! | Menus and commands | [`DropdownMenu`], [`ContextMenu`], [`menu::PopupMenu`], [`Command`], [`open_command()`] |
 //! | Dialogs and feedback | [`open_dialog()`], [`Alert`], [`Notification`], [`Skeleton`] |
 //! | Interruptible motion | [`Transition`] |
 //!
@@ -110,6 +110,7 @@ mod virtual_list;
 
 // Menus and dialogs.
 mod alert_dialog;
+mod command;
 mod dialog;
 pub mod menu;
 mod overlay;
@@ -142,6 +143,7 @@ pub use card::Card;
 pub use checkbox::Checkbox;
 pub use clickable::{Clickable, clickable};
 pub use collapsible::Collapsible;
+pub use command::{Command, CommandGroup, CommandItem, CommandState, open_command};
 pub use date_picker::DatePicker;
 pub use description_list::{DescriptionItem, DescriptionList};
 pub use dialog::{Dialog, DialogDescription, DialogFooter, cancel_dialog, close_dialog, has_dialog, open_dialog};

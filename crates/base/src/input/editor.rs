@@ -24,6 +24,26 @@ impl RenderOnce for Rows {
     }
 }
 
+impl InputState {
+    pub(crate) fn in_combo_box(mut self) -> Self {
+        self.in_combo_box = true;
+        self
+    }
+
+    /// GPUI only reports active descendants below the node that holds keyboard focus.
+    /// Keep the native input handler on the editor canvas for accurate text bounds.
+    pub(crate) fn combo_box_root(state: &Entity<Self>, root: Stateful<Div>, cx: &App) -> Stateful<Div> {
+        let field = state.read(cx);
+        let root = root
+            .track_focus(&field.focus)
+            .role(Role::EditableComboBox)
+            .aria_label(field.placeholder.clone())
+            .aria_placeholder(field.placeholder.clone())
+            .aria_value(field.value());
+        keys::attach(root, state)
+    }
+}
+
 /// Attach the platform input handler, keyboard and pointer bindings to one field.
 /// Use [Role::SpinButton] for a centered numeric editor with step actions.
 pub fn editor<const MULTI: bool>(
@@ -74,13 +94,7 @@ pub fn editor<const MULTI: bool>(
         },
     )
     .size_full();
-    let mut root = div()
-        .id(("editor", state.entity_id()))
-        .w_full()
-        .overflow_hidden()
-        .role(if field.sensitive { Role::PasswordInput } else { role })
-        .aria_label(label.unwrap_or_else(|| hint.clone()))
-        .aria_placeholder(hint);
+    let mut root = div().id(("editor", state.entity_id())).w_full().overflow_hidden();
     root = if MULTI {
         root.child(Rows {
             surface,
@@ -89,6 +103,17 @@ pub fn editor<const MULTI: bool>(
     } else {
         root.h_full().child(surface)
     };
+    if field.in_combo_box {
+        return if disabled {
+            root
+        } else {
+            pointer_handlers(root.cursor_text(), state)
+        };
+    }
+    root = root
+        .role(if field.sensitive { Role::PasswordInput } else { role })
+        .aria_label(label.unwrap_or_else(|| hint.clone()))
+        .aria_placeholder(hint);
     if !field.sensitive {
         root = root.aria_value(field.value());
     }
@@ -137,6 +162,10 @@ pub fn editor<const MULTI: bool>(
             })
         });
     }
+    pointer_handlers(root, state)
+}
+
+fn pointer_handlers<const MULTI: bool>(root: Stateful<Div>, state: &Entity<TextState<MULTI>>) -> Stateful<Div> {
     let press = state.clone();
     let drag = state.clone();
     let release = state.clone();
