@@ -31,7 +31,7 @@ exclude = ["benchmarks"]
 default-members = ["examples/gallery"]
 
 [workspace.package]
-version = "0.0.3"
+version = "0.0.4"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
@@ -39,11 +39,11 @@ repository = "https://github.com/wekor/treen"
 publish = ["crates-io"]
 
 [workspace.dependencies]
-treen = { version = "0.0.3", path = "." }
-treen-assets = { version = "0.0.3", path = "crates/assets" }
-treen-base = { version = "0.0.3", path = "crates/base" }
-treen-theme = { version = "0.0.3", path = "crates/theme" }
-treen-ui = { version = "0.0.3", path = "crates/ui" }
+treen = { version = "0.0.4", path = "." }
+treen-assets = { version = "0.0.4", path = "crates/assets" }
+treen-base = { version = "0.0.4", path = "crates/base" }
+treen-theme = { version = "0.0.4", path = "crates/theme" }
+treen-ui = { version = "0.0.4", path = "crates/ui" }
 
 chrono = { version = "0.4.45", default-features = false }
 gpui = { version = "=0.3.0", default-features = false }

@@ -5674,7 +5674,7 @@ dependencies = [
 
 [[package]]
 name = "treen"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "chrono",
  "gpui",
@@ -5687,7 +5687,7 @@ dependencies = [
 
 [[package]]
 name = "treen-assets"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "gpui",
  "rust-embed",
@@ -5695,7 +5695,7 @@ dependencies = [
 
 [[package]]
 name = "treen-base"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "chrono",
  "gpui",
@@ -5705,7 +5705,7 @@ dependencies = [
 
 [[package]]
 name = "treen-gallery"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "serde_json",
  "treen",
@@ -5713,7 +5713,7 @@ dependencies = [
 
 [[package]]
 name = "treen-theme"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "gpui",
  "log",
@@ -5725,7 +5725,7 @@ dependencies = [
 
 [[package]]
 name = "treen-ui"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "chrono",
  "gpui",
