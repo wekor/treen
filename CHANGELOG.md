@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.4](https://github.com/wekor/treen/compare/v0.0.3...v0.0.4) - 2026-12-25
+
+### Fixed
+
+- let sheet padding and gap replace the built-in insets ([#13](https://github.com/wekor/treen/pull/13))
+
 ## [0.0.3](https://github.com/wekor/treen/compare/v0.0.2...v0.0.3) - 2026-12-25
 
 ### Added
