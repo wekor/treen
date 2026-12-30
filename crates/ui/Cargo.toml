@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
+decimal = ["treen-base/decimal"]
 embed = ["treen-assets/embed"]
 
 [dependencies]
@@ -16,6 +17,7 @@ chrono.workspace = true
 gpui.workspace = true
 itoa.workspace = true
 log.workspace = true
+lyon_path.workspace = true
 treen-assets.workspace = true
 treen-base.workspace = true
 treen-theme.workspace = true

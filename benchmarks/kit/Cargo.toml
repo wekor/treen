@@ -8,8 +8,28 @@ publish = false
 name = "bench-kit"
 path = "src/main.rs"
 
+[features]
+hover = ["harness/hover"]
+tabs = ["harness/tabs"]
+memory = ["harness/memory"]
+
 [dependencies]
 gpui.workspace = true
-gpui-kit = { version = "=1.0.0", features = ["profiler"] }
+gpui-kit = { version = "=1.1.0", features = ["profiler"] }
 harness.workspace = true
 jiff = "=1.1.1"
+
+[[bench]]
+name = "chart_memory"
+harness = false
+required-features = ["memory"]
+
+[[bench]]
+name = "chart_hover"
+harness = false
+required-features = ["hover"]
+
+[[bench]]
+name = "tabs"
+harness = false
+required-features = ["tabs"]

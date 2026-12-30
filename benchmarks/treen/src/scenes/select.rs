@@ -1,17 +1,15 @@
 use gpui::*;
-use harness::{After, Host, SELECT_ITEMS, Scene};
-use treen_ui::{Select, SelectItem, SelectState};
+use harness::{After, Host, Scene, shared};
+use treen_ui::{Select, SelectState};
 
 pub fn new(_window: &mut Window, cx: &mut Context<Host>) -> Box<dyn Scene> {
-    let items = (0..SELECT_ITEMS)
-        .map(|i| SelectItem::new(i.to_string(), format!("Item {i}")))
-        .collect();
-    let state = cx.new(|cx| SelectState::with_value(items, None, cx));
+    let items = shared::select_items();
+    let state = cx.new(|cx| SelectState::new(items, None, cx));
     Box::new(Picker { state })
 }
 
 struct Picker {
-    state: Entity<SelectState>,
+    state: Entity<SelectState<SharedString>>,
 }
 
 impl Scene for Picker {

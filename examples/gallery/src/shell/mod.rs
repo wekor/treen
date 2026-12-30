@@ -7,15 +7,16 @@ mod navigation;
 use std::collections::HashSet;
 use treen::gpui::prelude::FluentBuilder as _;
 use treen::gpui::*;
-use treen::theme::{self, ColorName, ThemeAppearance, ThemeConfig};
+use treen::theme::{self, ThemeAppearance};
 use treen::{InputEvent, InputState};
 
 use crate::{catalog::Component, pages::Examples, tr};
 
 pub(super) fn apply_gallery_theme(mode: ThemeAppearance, cx: &mut App) {
-    let mut config = ThemeConfig::for_mode(mode);
-    let shade = if mode == ThemeAppearance::Dark { 300 } else { 700 };
-    config.colors.insert("brand", ColorName::Violet.scale(shade));
+    let config = match mode {
+        ThemeAppearance::Light => include_str!("../../themes/light.json"),
+        ThemeAppearance::Dark => include_str!("../../themes/dark.json"),
+    };
     theme::apply(config, cx).expect("the Gallery theme must be valid");
 }
 

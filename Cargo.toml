@@ -12,6 +12,7 @@ categories = ["gui"]
 include = ["src/**", "README.md", "LICENSE-APACHE", "LICENSE-MIT"]
 
 [features]
+decimal = ["treen-ui/decimal"]
 embed = ["treen-ui/embed"]
 test-support = ["gpui/test-support"]
 
@@ -51,9 +52,12 @@ gpui_platform = { version = "=0.3.0", default-features = false, features = ["fon
 hashbrown = { version = "0.17", default-features = false }
 itoa = "1.0"
 log = "0.4"
+lyon_path = "1.0.19"
 objc2-app-kit = { version = "0.3.2", default-features = false }
+rust_decimal = { version = "1.43", default-features = false }
 rust-embed = "8.14.0"
 rust-i18n = "4.2.4"
+schemars = "1"
 serde = "1.0.230"
 serde_json = "1.0.154"
 smallvec = "1.16"

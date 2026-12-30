@@ -24,6 +24,7 @@ fn form_usage_input_is_clickable_away_from_the_center() {
 fn copy_returns_the_runnable_source_for_each_page_example() {
     let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
     for (page, file) in [
+        (Component::Chart, include_str!("../../pages/chart/example.rs")),
         (Component::Resizable, include_str!("../../pages/resizable/example.rs")),
         (Component::Form, include_str!("../../pages/form/example.rs")),
         (Component::Table, include_str!("../../pages/table/example.rs")),
@@ -87,6 +88,35 @@ fn settle(cx: &mut VisualTestContext) {
     cx.run_until_parked();
     cx.executor().advance_clock(Duration::from_millis(700));
     cx.run_until_parked();
+}
+
+#[test]
+fn dashboard_updates_desktop_visits_and_keeps_mobile_data() {
+    let mut app = app();
+    let (_, cx) = app.add_window_view(crate::pages::chart::example::Dashboard::new);
+    cx.simulate_accessibility_activation();
+    cx.update(redraw);
+    let next_chart = |cx: &mut VisualTestContext, last: &str| {
+        cx.update(|w, cx| {
+            w.focus_next(cx);
+            press("end", w, cx);
+        });
+        let tree = nodes(cx);
+        assert!(
+            tree.iter().any(|node| {
+                node["role"] == "ListItem" && node["label"].as_str().is_some_and(|text| text.ends_with(last))
+            }),
+            "{tree:?}"
+        );
+    };
+    next_chart(cx, "214");
+    next_chart(cx, "140");
+    cx.update(|w, cx| {
+        w.focus_next(cx);
+        press("enter", w, cx);
+    });
+    next_chart(cx, "362");
+    next_chart(cx, "140");
 }
 
 #[test]

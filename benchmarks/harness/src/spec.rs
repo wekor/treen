@@ -59,6 +59,32 @@ pub const TABLE_COLUMN_WIDTH: f32 = 120.;
 pub const TREE_FOLDERS: usize = 100;
 pub const TREE_LEAVES: usize = 500;
 pub const TABS: usize = 30;
+
+/// Both tab implementations receive the same selection and counts.
+#[derive(Clone, Copy)]
+pub enum TabWorkload {
+    Plain,
+    Count,
+    Updating,
+}
+
+impl TabWorkload {
+    pub fn selected(self, frame: usize) -> usize {
+        match self {
+            Self::Updating => 0,
+            _ => frame % TABS,
+        }
+    }
+
+    pub fn count(self, index: usize, frame: usize) -> Option<usize> {
+        match self {
+            Self::Plain => None,
+            Self::Count => Some(index * 7),
+            Self::Updating => Some(index * 7 + frame),
+        }
+    }
+}
+
 pub const PAGINATIONS: usize = 100;
 pub const PAGES: usize = 50;
 pub const BREADCRUMBS: usize = 200;
@@ -73,6 +99,8 @@ pub const BADGES: usize = 1_000;
 pub const ICONS: usize = 3_000;
 pub const KBDS: usize = 500;
 pub const LINKS: usize = 1_000;
+pub const CHARTS: usize = 12;
+pub const CHART_POINTS: usize = 48;
 pub const SEPARATORS: usize = 500;
 pub const ALERTS: usize = 300;
 pub const DESCRIPTION_LISTS: usize = 20;
@@ -230,6 +258,11 @@ pub const SCENES: &[Spec] = &[
         "the tabs scene with the count i * 7 after each label, in the library's small muted text",
     ),
     spec(
+        "tabs_update",
+        "data",
+        "keep tab 0 selected and update every count to i * 7 + frame, including changes in digit count",
+    ),
+    spec(
         "pagination",
         "data",
         "PAGINATIONS paginations of PAGES pages in a column; pagination k shows page (k + frame) % PAGES + 1",
@@ -312,6 +345,16 @@ pub const SCENES: &[Spec] = &[
         "display",
         "PROGRESS_BARS progress bars in a column at (i * 7 + frame) % 101 percent",
     ),
+    spec(
+        "chart",
+        "display",
+        "CHARTS charts wrapping, 360 by 200 px, each one series of CHART_POINTS values \"P{k}\" at (k * 7 + i * 13 + frame) % 101; bar, line and area by i % 3; both axes, solid grid, no entrance animation",
+    ),
+    spec(
+        "chart_static",
+        "display",
+        "the chart scene with values that ignore the frame, as when a parent repaints unchanged charts",
+    ),
     spec("skeleton", "display", "SKELETONS skeleton bars wrapping"),
     spec("spinner", "display", "SPINNERS spinners wrapping"),
     spec(
@@ -352,3 +395,20 @@ pub const SIX_WEEKS: [&str; CALENDARS] = [
     "2024-09", "2024-12", "2025-03", "2025-06", "2026-03", "2026-08", "2026-11", "2027-05", "2027-08", "2028-01",
     "2028-07", "2028-10",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::{TABS, TabWorkload};
+
+    #[test]
+    fn updating_counts_change_digit_length_without_switching_tabs() {
+        for frame in [9, 10, 99, 100] {
+            assert_eq!(TabWorkload::Updating.selected(frame), 0);
+            assert_eq!(TabWorkload::Updating.count(0, frame), Some(frame));
+            assert_eq!(TabWorkload::Updating.count(1, frame), Some(7 + frame));
+            assert_eq!(TabWorkload::Count.selected(frame), frame % TABS);
+            assert_eq!(TabWorkload::Count.count(1, frame), Some(7));
+            assert_eq!(TabWorkload::Plain.count(1, frame), None);
+        }
+    }
+}

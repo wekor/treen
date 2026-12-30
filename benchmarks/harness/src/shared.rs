@@ -1,6 +1,6 @@
 //! Pages with the same layout and input across libraries.
 
-use crate::{AVATARS, After, Host, LABELS, Scene, content_center, hover, scroll};
+use crate::{AVATARS, After, Host, LABELS, SELECT_ITEMS, Scene, content_center, hover, scroll};
 use gpui::*;
 use std::{cell::Cell, path::Path, rc::Rc};
 
@@ -29,6 +29,11 @@ fn wrap() -> Div {
 
 pub fn labels<E: IntoElement>(label: impl Fn(String) -> E + 'static) -> Box<dyn Scene> {
     page(move |_| wrap().children((0..LABELS).map(|i| label(format!("Label {i}")))))
+}
+
+/// Use the same unique text for the value and label in both select controls.
+pub fn select_items() -> Vec<SharedString> {
+    (0..SELECT_ITEMS).map(|i| format!("Item {i}").into()).collect()
 }
 
 pub fn images<E: IntoElement>(make: impl Fn(ImageSource) -> E + 'static) -> Box<dyn Scene> {

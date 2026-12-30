@@ -11,6 +11,7 @@
 //! [`Scrollbar`] to attach pointer input to a scroll handle. [`ToastQueue`] tracks notification lifetimes.
 //! Use [`Splitter`] for two panes, [`SliderScale`] for stepped values, [`disclosure`] for a single
 //! expandable section and [`accordion`] for a keyboard-navigable group.
+//! Use [`chart`] for axis geometry and a keyboard cursor over plotted categories.
 //! Use [`Transition`] to animate values that can change direction mid-flight.
 //! Give each control a stable ID and an accessible name. Use a tab group to scope custom tab order.
 
@@ -22,6 +23,7 @@
 pub mod test_support;
 
 pub mod calendar;
+pub mod chart;
 mod choice;
 pub mod command;
 pub mod date_picker;
@@ -95,6 +97,7 @@ fn install_keys(cx: &mut gpui::App, defaults: Option<fn(&mut gpui::App)>) {
     }
     if !installed {
         calendar::bind_keys(cx);
+        chart::bind_keys(cx);
         date_picker::bind_keys(cx);
         input::bind_keys(cx);
         menu::bind_keys(cx);

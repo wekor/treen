@@ -104,6 +104,7 @@ Each preview runs the same `example.rs` file you can copy from the Gallery, incl
 
 | Gallery page | What to try | Run from the repository root |
 | --- | --- | --- |
+| [Chart](examples/gallery/src/pages/chart/example.rs) | Click a month in either chart or use the arrow keys and Enter to compare desktop and mobile visits. Update desktop visits to refresh the selected month. | `cargo run --locked -p treen-gallery --example chart` |
 | [Resizable](examples/gallery/src/pages/resizable/example.rs) | Drag the settings pane divider, adjust the type size in the accordion, and toggle the reading preview. | `cargo run --locked -p treen-gallery --example reading` |
 | [Switch](examples/gallery/src/pages/switch/example.rs) | Toggle automatic sync mid-transition. The schedule expands and fades in using a single GPUI animation phase. | `cargo run --locked -p treen-gallery --example transition` |
 | [Form](examples/gallery/src/pages/form/example.rs) | Submit an empty form to see validation errors. Enter a name and save. The first request fails so you can retry with the input preserved. | `cargo run --locked -p treen-gallery --example form` |
@@ -125,7 +126,7 @@ The Gallery uses Sidebar for navigation. Drag its right edge to resize it from t
 
 ## Customize the theme
 
-The [light](crates/theme/default.json) and [dark](crates/theme/dark.json) themes share 38 built-in colors. They use the [shadcn/ui Neutral palette](https://ui.shadcn.com/r/colors/neutral.json) with `destructive-foreground` and three additional pairs for success, warning and info.
+The [light](crates/theme/default.json) and [dark](crates/theme/dark.json) themes share 38 built-in colors. Both extend the [shadcn/ui Neutral palette](https://ui.shadcn.com/r/colors/neutral.json) with `destructive-foreground` and three additional pairs for success, warning and info. Charts use five shades of Blue by default. Override any of `chart-1` through `chart-5` in `colors` to customize the series colors.
 
 Use one `colors` object for built-in overrides and application colors. Omitted keys inherit from the preset. In this example, `primary` styles buttons, checked boxes, switches and progress bars. The app can use `ball.run` anywhere it needs a color.
 

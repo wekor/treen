@@ -29,6 +29,28 @@ assert_eq!(theme.color("ball.missing"), None);
 
 Each status has a fill and a matching `-foreground` color for text and icons on that fill. Tints are derived from the fill in both presets and custom themes. Unrecognized names are available through `color(name)` and have no effect on built-in components.
 
+## Chart dimensions and colors
+
+The chart defaults in `tokens.metrics` apply to both presets. Lengths are in logical pixels.
+Use `chart_height` (240), `chart_bar_max_width` (48), `chart_bar_radius` (4), `chart_line_width` (2)
+and `chart_legend_swatch` (8) for dimensions. The fraction `chart_bar_ratio` (0.7) sets the width
+of a bar group within its category. The fill below an area series uses `chart_area_opacity` (0.4).
+A chart can override the height, maximum bar width and radius individually.
+
+Both presets use the [shadcn/ui Blue chart palette](https://github.com/shadcn-ui/ui/blob/7d685c2bd1f478c9227ccf762c5724d98d15bbcd/apps/v4/app/legacy-themes.css#L1-L8). The keys `chart-1` through `chart-5` correspond to Blue 300, 500, 600, 700 and 800. Charts cycle through these colors in order.
+
+To make the second series teal and keep the other four shades of blue, set just `chart-2` in your theme JSON.
+
+```json
+{
+  "colors": {
+    "chart-2": "#0a9384"
+  }
+}
+```
+
+Omitting `mode` selects the light preset. Set `"mode": "dark"` at the top level to inherit the dark preset.
+
 ## Spacing
 
 `tokens.spacing` has ten steps. JSON keys and Rust fields share the same names. The number is the default size in logical pixels for both presets.

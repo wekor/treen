@@ -1,7 +1,13 @@
 //! The GPUI window, input, frame loop and measurements shared by the benchmark apps.
 
+#[cfg(feature = "hover")]
+pub mod hover;
+#[cfg(feature = "memory")]
+pub mod memory;
 pub mod shared;
 mod spec;
+#[cfg(feature = "tabs")]
+pub mod tabs;
 
 pub use spec::*;
 
@@ -14,6 +20,41 @@ pub const HEIGHT: f32 = 800.;
 /// Frames drawn before measuring, so caches, atlases and lazy state settle.
 pub const WARMUP: usize = 120;
 pub const FRAMES: usize = 600;
+
+/// Some themes resolve the system font during setup. Charge this work to
+/// startup for both libraries before comparing the first component draw.
+#[cfg(any(feature = "tabs", feature = "hover"))]
+fn resolve_system_font(app: &mut HeadlessAppContext) {
+    app.update(|cx| cx.text_system().resolve_font(&font(".SystemUIFont")));
+}
+
+#[cfg(all(any(feature = "tabs", feature = "hover"), not(feature = "memory")))]
+pub fn cpu_ns() -> Option<u128> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use rustix::time::{ClockId, clock_gettime};
+        let time = clock_gettime(ClockId::ProcessCPUTime);
+        Some(std::time::Duration::try_from(time).ok()?.as_nanos())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    None
+}
+
+#[cfg(all(any(feature = "tabs", feature = "hover"), not(feature = "memory")))]
+/// Physical footprint in bytes where the process API exposes it.
+pub fn footprint() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut usage = std::mem::MaybeUninit::<libc::rusage_info_v0>::uninit();
+        // SAFETY: V0 matches the output buffer. The kernel initializes it on success.
+        unsafe {
+            if libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V0, usage.as_mut_ptr().cast()) == 0 {
+                return Some(usage.assume_init().ri_phys_footprint);
+            }
+        }
+    }
+    None
+}
 
 /// Work for the window after the scene's borrow ends: dispatching input re-enters the view.
 pub type After = Option<Box<dyn FnOnce(&mut Window, &mut App)>>;

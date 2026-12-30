@@ -30,6 +30,95 @@ fn first_window_warms_the_font_used_by_its_page() {
 }
 
 #[test]
+fn only_the_optional_chart_example_uses_stripes_in_both_themes() {
+    let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
+    app.update_window(handle, |_, w, cx| {
+        view.update(cx, |gallery, cx| gallery.open(Some(Component::Chart), w, cx));
+        let variants = Component::Chart.variants();
+        let optional = variants
+            .iter()
+            .position(|v| v.title == "examples.chart_stripes")
+            .unwrap();
+        for variant in variants.iter().chain([Component::Chart.usage()]) {
+            let code = (variant.code)(&view.read(cx).examples);
+            assert_eq!(
+                [
+                    "Chart::new(",
+                    "Chart::new_visible(",
+                    "Chart::auto(",
+                    "SegmentedBar::new(",
+                    "SegmentedBar::auto("
+                ]
+                .iter()
+                .map(|pattern| code.matches(pattern).count())
+                .sum::<usize>(),
+                code.matches(".accessibility_label(").count(),
+                "every chart in {} should have an accessible name",
+                variant.title
+            );
+            if variant.title == "examples.chart_stripes" {
+                assert_eq!(code.matches("ChartFill::striped(").count(), 1);
+                assert_eq!(code.matches(".series(").count(), 5);
+                assert_eq!(code.matches(".series_with_fill(").count(), 1);
+            } else {
+                assert!(!code.contains("striped("), "unexpected stripes in {}", variant.title);
+                assert!(!code.contains("chart-stripe"));
+            }
+        }
+        for mode in [theme::ThemeAppearance::Light, theme::ThemeAppearance::Dark] {
+            super::super::apply_gallery_theme(mode, cx);
+            redraw(w, cx);
+            preview(&view, 0, w, cx);
+            let ink = cx.theme().color("chart-stripe").unwrap();
+            let stripe = gpui::pattern_slash(ink, 2., 4.);
+            assert!(!w.painted_quads().iter().any(|q| q.background == stripe));
+
+            preview(&view, optional, w, cx);
+            let t = cx.theme();
+            let preset = theme::ThemeConfig::for_mode(mode).resolve().unwrap();
+            let marks = w.painted_quads();
+            for key in ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5"] {
+                let color = preset.color(key).unwrap();
+                assert_eq!(t.color(key), Some(color));
+                assert_ne!(ink, color);
+                assert!(marks.iter().any(|q| q.background.as_solid() == Some(color)));
+            }
+            assert!(marks.iter().any(|q| q.background == stripe));
+        }
+    })
+    .unwrap();
+}
+
+#[test]
+fn chart_reference_expands_below_the_preview_and_copy_keeps_the_example() {
+    let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
+    app.update_window(handle, |_, w, cx| {
+        cx.set_reduce_motion(true);
+        view.update(cx, |gallery, cx| gallery.open(Some(Component::Chart), w, cx));
+        redraw(w, cx);
+        let scroll = view.read(cx).detail.clone();
+        let first = scroll.bounds_for_item(1).unwrap();
+        let toggle = point(first.center().x, first.bottom() - cx.theme().controls().md.height / 2.);
+        click(toggle, w, cx);
+        redraw(w, cx);
+        assert!(scroll.bounds_for_item(1).unwrap().size.height > first.size.height);
+        let copy = point(
+            first.right() - px(12.),
+            first.top() + cx.theme().controls().sm.height / 2.,
+        );
+        click(copy, w, cx);
+        let code = cx.read_from_clipboard().unwrap().text().unwrap();
+        assert_eq!(code, (Component::Chart.variants()[0].code)(&view.read(cx).examples));
+        assert_eq!(code.matches(".series(").count(), 2);
+        assert!(!code.contains("ChartFill"));
+        click(toggle, w, cx);
+        redraw(w, cx);
+        assert_eq!(scroll.bounds_for_item(1).unwrap().size.height, first.size.height);
+    })
+    .unwrap();
+}
+
+#[test]
 fn pressable_avatar_opens_a_notification_on_click_and_keyboard_activation() {
     let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
     app.update_window(handle, |_, w, cx| {

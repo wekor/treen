@@ -14,6 +14,14 @@ treen = { workspace = true, features = ["test-support"] }
 serde_json.workspace = true
 
 [[example]]
+name = "chart"
+path = "src/pages/chart/example.rs"
+
+[[example]]
+name = "chart_live"
+path = "src/pages/chart/live.rs"
+
+[[example]]
 name = "date_picker"
 path = "src/pages/date_picker/example.rs"
 
