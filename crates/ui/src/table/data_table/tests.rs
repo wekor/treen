@@ -1,3 +1,5 @@
+mod columns;
+
 use super::layout::ColumnLayout;
 use super::{DataTable, ViewportMode, new, on_row_click, set_rows};
 use gpui::{AppContext, Context, Entity, IntoElement, Render, TestAppContext, Window, px};
@@ -283,7 +285,7 @@ fn a_previous_frame_cannot_activate_a_replacement_row() {
 
 #[test]
 fn pins_through_the_first_named_column_and_releases_actions_first() {
-    let columns = |room| ColumnLayout::new(vec![px(30.), px(120.), px(150.), px(90.)], px(room), 1, true);
+    let columns = |room| ColumnLayout::new(vec![px(30.), px(120.), px(150.), px(90.)], px(room), 1, true, px(0.));
     let pinned = columns(320.);
     assert_eq!(pinned.middle, 2..3);
     assert_eq!(pinned.leading(), px(150.));
@@ -298,13 +300,9 @@ fn pins_through_the_first_named_column_and_releases_actions_first() {
 fn horizontal_bar_reaches_the_right_edge_without_extending_the_scroll_range() {
     let widths = vec![px(166.), px(120.), px(88.), px(72.)];
     for room in [420., 230., 140.] {
-        let columns = ColumnLayout::new(widths.clone(), px(room), 0, true);
+        let columns = ColumnLayout::new(widths.clone(), px(room), 0, true, px(0.));
         let track = px(room) - columns.leading();
-        let overflow = columns.widths[columns.middle.start..]
-            .iter()
-            .copied()
-            .sum::<gpui::Pixels>()
-            - track;
+        let overflow = columns.width(columns.middle.start..widths.len()) - track;
         assert_eq!(overflow, px(446. - room));
     }
 }
@@ -313,13 +311,13 @@ fn horizontal_bar_reaches_the_right_edge_without_extending_the_scroll_range() {
 fn a_scrolling_table_keeps_at_least_one_column_in_the_viewport() {
     for count in 1..=4 {
         for first in 0..count {
-            let layout = ColumnLayout::new(vec![px(100.); count], px(80.), first, true);
+            let layout = ColumnLayout::new(vec![px(100.); count], px(80.), first, true, px(0.));
             assert_eq!(layout.middle, 0..count);
         }
     }
-    let two = ColumnLayout::new(vec![px(100.); 2], px(150.), 0, true);
+    let two = ColumnLayout::new(vec![px(100.); 2], px(150.), 0, true, px(0.));
     assert_eq!(two.middle, 1..2);
-    let empty = ColumnLayout::new(vec![], px(10.), 0, true);
+    let empty = ColumnLayout::new(vec![], px(10.), 0, true, px(0.));
     assert!(!empty.overflow);
     assert_eq!(empty.middle, 0..0);
 }
@@ -377,6 +375,34 @@ fn loading_is_reported_once_on_the_table_and_cleared_when_rows_return() {
                 }
             });
         }
+    }
+}
+
+#[test]
+fn the_sort_label_and_icon_share_one_activation_target() {
+    use crate::tests::themed_app;
+    use gpui::{Modifiers, div, point};
+    use std::{cell::Cell, rc::Rc};
+    let mut app = themed_app();
+    let hits = Rc::new(Cell::new(0));
+    let (_, cx) = app.add_window_view(|_, cx| {
+        let column = super::Column::new("Size", px(150.), |_: &usize, _| div().into_any_element()).sortable();
+        let table = new(vec![column], ("Empty", None), cx);
+        set_rows(&table, vec![1], cx);
+        let count = hits.clone();
+        super::on_sort(&table, cx, move |_, ix, _| {
+            assert_eq!(ix, 0);
+            count.set(count.get() + 1);
+        });
+        ClickableTable {
+            table,
+            activations: Vec::new(),
+        }
+    });
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    for (x, expected) in [(17., 1), (46., 2), (130., 2)] {
+        cx.simulate_click(point(px(x), px(14.)), Modifiers::default());
+        assert_eq!(hits.get(), expected, "x = {x}");
     }
 }
 
@@ -522,7 +548,7 @@ fn column_widths_and_minimum_heights_follow_the_current_theme() {
             ("Empty", None),
             cx,
         );
-        table.read(cx).room.set(px(200.));
+        table.update(cx, |t, _| t.room = px(200.));
         set_rows(&table, vec![1, 2], cx);
         assert_eq!(table.read(cx).content_height(cx), px(140.));
         assert_eq!(table.read(cx).min_width(cx.theme()), px(156.5));

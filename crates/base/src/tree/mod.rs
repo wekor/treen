@@ -4,11 +4,10 @@ mod model;
 #[cfg(test)]
 mod tests;
 
-pub use model::{TreeEntry, TreeItem};
+pub use model::{TreeEntry, TreeItem, TreeModel};
 
-use crate::{Step, VirtualList};
+use crate::{Step, VirtualList, interaction::ChildPress};
 use gpui::*;
-use model::Rows;
 
 const CONTEXT: &str = "TreenTree";
 
@@ -49,10 +48,11 @@ pub enum TreeEvent {
 
 /// One persistent focus target and one GPUI viewport per tree.
 pub struct TreeState {
-    rows: Rows,
+    rows: TreeModel,
     // A preorder index stays valid across expansion and collapse, unlike a viewport index.
     selected: Option<usize>,
     focus: FocusHandle,
+    press: ChildPress,
     list: VirtualList,
 }
 
@@ -67,24 +67,38 @@ impl Focusable for TreeState {
 impl TreeState {
     /// Create an empty tree. Call [`crate::bind_keys`] at application startup.
     pub fn new(cx: &mut App) -> Self {
+        Self::from_model(TreeModel::default(), cx)
+    }
+
+    /// Attach a prepared tree to a new focus target and viewport without rebuilding its index.
+    pub fn from_model(model: TreeModel, cx: &mut App) -> Self {
         Self {
-            rows: Rows::default(),
+            rows: model,
             selected: None,
             focus: cx.focus_handle().tab_stop(true),
+            press: ChildPress::default(),
             list: VirtualList::uniform(),
         }
     }
 
-    /// Install the initial forest in display order.
+    /// Install the initial forest synchronously. For background preparation, see [`TreeModel`].
     pub fn items(mut self, items: Vec<TreeItem>) -> Self {
-        self.rows = Rows::new(items);
+        self.rows.replace(items);
         self.selected = None;
         self
     }
 
     /// Replace the data and reset selection without emitting user events.
     pub fn set_items(&mut self, items: Vec<TreeItem>, cx: &mut Context<Self>) {
-        self.rows = Rows::new(items);
+        self.rows.replace(items);
+        self.selected = None;
+        cx.notify();
+    }
+
+    /// Install a prepared tree, keeping the focus handle and viewport.
+    /// Like [`Self::set_items`], this clears selection without emitting user events.
+    pub fn set_model(&mut self, model: TreeModel, cx: &mut Context<Self>) {
+        self.rows = model;
         self.selected = None;
         cx.notify();
     }
@@ -104,6 +118,12 @@ impl TreeState {
         self.rows.row(index)
     }
 
+    /// Validate a hit captured before a possible model update or branch collapse.
+    pub fn actionable_entry(&self, index: usize, id: &SharedString) -> Option<&TreeEntry> {
+        self.entry(index)
+            .filter(|entry| entry.item().id == *id && !entry.is_disabled())
+    }
+
     /// Resolve a stable ID in the current visible projection.
     pub fn index_of(&self, id: &SharedString) -> Option<usize> {
         self.rows.index(self.rows.find(id)?)
@@ -114,22 +134,33 @@ impl TreeState {
         self.rows.index(self.selected?)
     }
 
-    /// The keyboard target. Closing a branch keeps its hidden selection but
-    /// moves navigation to the nearest visible, enabled ancestor.
-    pub fn active_index(&self) -> Option<usize> {
-        match self.rows.visible.binary_search(&self.selected?) {
-            Ok(index) => Some(index),
+    /// Resolve selection and keyboard focus once for all rows of a render.
+    pub fn selection(&self) -> Selection {
+        let Some(node) = self.selected else {
+            return Selection::default();
+        };
+        match self.rows.visible.binary_search(&node) {
+            Ok(index) => Selection {
+                selected: Some(index),
+                active: Some(index),
+            },
             Err(next) => {
-                // Visible nodes are in preorder. The entire hidden subtree
-                // falls just after the folder that conceals it.
-                let index = next.checked_sub(1)?;
-                if self.entry(index)?.is_disabled() {
-                    self.rows.enabled_parent(index)
-                } else {
-                    Some(index)
-                }
+                // The last visible node before a hidden subtree is the folded ancestor.
+                let active = next.checked_sub(1).and_then(|index| {
+                    if self.entry(index)?.is_disabled() {
+                        self.rows.enabled_parent(index)
+                    } else {
+                        Some(index)
+                    }
+                });
+                Selection { selected: None, active }
             }
         }
+    }
+
+    /// The selected row, or its nearest visible enabled ancestor after folding.
+    pub fn active_index(&self) -> Option<usize> {
+        self.selection().active
     }
 
     /// The selected visible entry.
@@ -283,28 +314,55 @@ pub fn disclosure(state: &Entity<TreeState>, entry: &TreeEntry) -> Stateful<Div>
     let state = state.clone();
     let id = entry.item().id.clone();
     let open = !entry.is_expanded();
-    div().id("disclosure").on_click(move |_, _, cx| {
-        cx.stop_propagation();
-        state.update(cx, |tree, cx| {
-            if let Some(index) = tree.index_of(&id) {
-                tree.set_expanded(index, open, cx);
-            }
-        });
-    })
+    div()
+        .id("disclosure")
+        .on_mouse_down(MouseButton::Left, crate::interaction::block_primary_press)
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            state.update(cx, |tree, cx| {
+                if let Some(index) = tree.index_of(&id) {
+                    tree.set_expanded(index, open, cx);
+                }
+            });
+        })
 }
 
 /// Attach the tree's focus scope, keyboard actions and accessibility role to a viewport.
 pub fn root(state: &Entity<TreeState>, window: &mut Window, cx: &App) -> Stateful<Div> {
-    div()
-        .id(("tree", state.entity_id()))
+    let tree = state.read(cx);
+    tree.press
+        .bind(div().id(("tree", state.entity_id())))
         .role(Role::Tree)
-        .track_focus(&state.read(cx).focus)
+        .track_focus(&tree.focus)
         .key_context(CONTEXT)
         .on_action(window.listener_for(state, TreeState::command))
 }
 
+/// The visible selection and keyboard target can differ when a branch is folded.
+#[derive(Clone, Copy, Default)]
+pub struct Selection {
+    /// Selected entry if visible.
+    pub selected: Option<usize>,
+    /// Selected entry or its visible ancestor.
+    pub active: Option<usize>,
+}
+
+impl Selection {
+    /// Bind selection and active descendant independently, including a folded ancestor.
+    pub fn row(&self, state: &Entity<TreeState>, index: usize, entry: &TreeEntry, toggle: bool) -> Stateful<Div> {
+        let selected = self.selected == Some(index);
+        let row = row(state, index, entry, selected, toggle);
+        if !selected && self.active == Some(index) {
+            row.aria_active_descendant()
+        } else {
+            row
+        }
+    }
+}
+
 /// Bind one visible entry. Child controls can consume their click before it reaches this row.
-/// Finish with [`crate::control_root`] if the entry can become disabled during a click.
+/// Use [Selection::row] to also expose the ancestor of a hidden selection.
+/// Finish with [crate::control_root] if the entry can become disabled during a click.
 pub fn row(state: &Entity<TreeState>, index: usize, entry: &TreeEntry, selected: bool, toggle: bool) -> Stateful<Div> {
     let id = entry.item().id.clone();
     let mut row = div()
@@ -325,9 +383,9 @@ pub fn row(state: &Entity<TreeState>, index: usize, entry: &TreeEntry, selected:
         return row.a11y_synthetic_children(|tree| tree.parent_node().set_disabled());
     }
     let state = state.clone();
-    let change = move |expand: Option<bool>, window: &mut Window, cx: &mut App| {
+    let change = move |state: &Entity<TreeState>, expand: Option<bool>, window: &mut Window, cx: &mut App| {
         state.update(cx, |s, cx| {
-            let Some(entry) = s.entry(index).filter(|e| e.item().id == id && !e.is_disabled()) else {
+            let Some(entry) = s.actionable_entry(index, &id) else {
                 return;
             };
             let expanded = entry.is_expanded();
@@ -350,7 +408,12 @@ pub fn row(state: &Entity<TreeState>, index: usize, entry: &TreeEntry, selected:
             AccessibleAction::Collapse
         };
         let change = change.clone();
-        row = row.on_a11y_action(action, move |_, w, cx| change(Some(open), w, cx));
+        let target = state.clone();
+        row = row.on_a11y_action(action, move |_, w, cx| change(&target, Some(open), w, cx));
     }
-    row.on_click(move |_, w, cx| change(None, w, cx))
+    row.on_click(move |event, w, cx| {
+        if !state.read(cx).press.claimed(event) {
+            change(&state, None, w, cx);
+        }
+    })
 }

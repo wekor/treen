@@ -1,12 +1,15 @@
 //! Render header cells, data, placeholders and totals across all table viewports.
 
+use std::rc::Rc;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use treen_base::table as semantics;
 
+use super::cell::CellStyle;
 use super::layout::{ColumnLayout, EMPTY_ROWS, head_height, scrollbar_height};
-use super::{DataTable, Viewport, scrollbar, sort_button};
-use crate::{ActiveTheme as _, Empty};
+use super::{DataTable, Viewport, actions::sort_icon, scrollbar};
+use crate::{ActiveTheme as _, Button, ButtonVariants as _, Empty, Icon, Sizable as _};
 
 enum Row<'a, T> {
     Header,
@@ -26,25 +29,36 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
         };
         let sort = sort.clone();
         let id = id.clone();
-        div()
-            .flex()
-            .items_center()
-            .when(column.right, |d| d.justify_end())
-            .when(column.center, |d| d.justify_center())
-            .gap(cx.theme().space().s2)
-            .child(column.title.clone())
+        let theme = cx.theme();
+        Button::new(("sort", ix))
+            .ghost()
+            .xsmall()
+            .px_0()
+            .min_w_0()
+            .max_w_full()
+            .text_xs()
+            .font_weight(FontWeight::NORMAL)
+            .text_color(theme.muted_foreground)
+            .gap(theme.space().s2)
+            .label(column.title.clone())
             .child(
-                sort_button(("sort", ix), direction)
-                    .accessibility_label(crate::tr("common.sort_by").replace("{column}", &column.title))
-                    .when_some(direction, |button, descending| {
-                        button.aria_description(crate::tr(if descending {
-                            "common.descending"
-                        } else {
-                            "common.ascending"
-                        }))
-                    })
-                    .on_click(move |_, _, cx| sort(id.clone(), cx)),
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(theme.controls().xs.height)
+                    .child(Icon::new(sort_icon(direction)).xsmall()),
             )
+            .accessibility_label(crate::tr("common.sort_by").replace("{column}", &column.title))
+            .when_some(direction, |button, descending| {
+                button.aria_description(crate::tr(if descending {
+                    "common.descending"
+                } else {
+                    "common.ascending"
+                }))
+            })
+            .on_click(move |_, _, cx| sort(id.clone(), cx))
             .into_any_element()
     }
 
@@ -84,7 +98,14 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
         }
     }
 
-    fn cells(&self, row: Stateful<Div>, content: Row<'_, T>, columns: &ColumnLayout, cx: &mut App) -> Stateful<Div> {
+    fn cells(
+        &self,
+        row: Stateful<Div>,
+        content: Row<'_, T>,
+        columns: &ColumnLayout,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
         let theme = cx.theme();
         let middle = &columns.middle;
         let rule = theme.border;
@@ -92,71 +113,71 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
             Viewport::Paged(_) => theme.space().s12,
             Viewport::Embedded | Viewport::Fit(_) => theme.space().s8,
         };
+        let scope = if matches!(content, Row::Skeleton) {
+            None
+        } else {
+            self.cell_focus.row_scope(&row, window, cx)
+        };
+        let focused = scope.as_ref().is_some_and(|handle| handle.contains_focused(window, cx));
+        let semantic = window.is_a11y_active() || window.is_inspector_picking(cx);
         let mut cell = |ix: usize| {
             let col = &self.cols[ix];
-            let id = ("column", ix);
-            let cell = match content {
-                Row::Header => semantics::column_header(id, ix),
-                Row::Skeleton => div().id(id),
-                Row::Data { .. } | Row::Total => semantics::cell(id, ix),
-            }
-            .w(columns.widths[ix])
-            .flex_none()
-            .h_full()
-            .min_w_0()
-            .px(padding)
-            .flex()
-            .items_center()
-            .when(col.right, |d| d.justify_end())
-            .when(col.center, |d| d.justify_center())
-            .when(ix + 1 == middle.start, |d| d.border_r_1().border_color(rule))
-            .when(ix == middle.end, |d| d.border_l_1().border_color(rule));
+            let style = CellStyle {
+                index: ix,
+                column: col,
+                layout: columns,
+                padding,
+                rule,
+                semantic,
+            };
             match content {
                 Row::Header => {
                     let direction = self
                         .sort
                         .as_ref()
                         .and_then(|(key, desc)| (col.sort_id.as_ref() == Some(key)).then_some(*desc));
-                    cell.when(!col.title.is_empty(), |d| d.aria_label(col.title.clone()))
-                        .when_some(direction, |d, descending| {
-                            d.a11y_synthetic_children(move |tree| {
-                                tree.parent_node().set_sort_direction(if descending {
-                                    accesskit::SortDirection::Descending
-                                } else {
-                                    accesskit::SortDirection::Ascending
-                                });
-                            })
-                        })
-                        .child(self.head_content(ix, direction, cx))
+                    style.header(self.head_content(ix, direction, cx), direction)
                 }
-                Row::Data { item, animation } => cell.child(self.cell_content(item, ix, animation, cx)),
-                Row::Total => cell.child(self.total_cell(ix, cx)),
-                Row::Skeleton => cell.when(!col.title.is_empty(), |d| {
-                    d.child(crate::skeleton_bar(relative(0.6), px(12.)))
-                }),
+                Row::Data { item, animation } => style.body(self.cell_content(item, ix, animation, cx)),
+                Row::Total => style.body(self.total_cell(ix, cx)),
+                Row::Skeleton => style.skeleton(),
             }
         };
         let row = row.flex();
         if !columns.overflow {
             return row.children(middle.clone().map(cell));
         }
-        row.children((0..middle.start).map(&mut cell))
-            .child(
-                div()
-                    .id("scrolling-columns")
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .flex()
-                    .overflow_x_scroll()
-                    .restrict_scroll_to_axis()
-                    .track_scroll(&self.x)
-                    .children(middle.clone().map(&mut cell)),
-            )
-            .children((middle.end..self.cols.len()).map(cell))
+        let mut strip = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .when_some(scope, |d, scope| {
+                d.on_children_prepainted(move |_, w, cx| w.set_focus_handle(&scope, cx))
+            })
+            .id("scrolling-columns")
+            .overflow_x_scroll()
+            .restrict_scroll_to_axis()
+            .track_scroll(&self.x);
+        let row = row.children((0..middle.start).map(&mut cell));
+        if focused {
+            strip = strip.children(middle.clone().map(&mut cell));
+        } else {
+            let mut end = middle.start;
+            for range in columns.ranges() {
+                let before = columns.width(end..range.start);
+                end = range.end;
+                strip = strip
+                    .when(before > Pixels::ZERO, |d| d.child(div().flex_none().w(before)))
+                    .children(range.map(&mut cell));
+            }
+            let after = columns.width(end..middle.end);
+            strip = strip.when(after > Pixels::ZERO, |d| d.child(div().flex_none().w(after)));
+        }
+        row.child(strip).children((middle.end..self.cols.len()).map(cell))
     }
 
-    pub(super) fn header(&self, columns: &ColumnLayout, cx: &mut App) -> Stateful<Div> {
+    pub(super) fn header(&self, columns: &ColumnLayout, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         let theme = cx.theme();
         let row = semantics::row("header", 0)
             .flex_none()
@@ -166,10 +187,16 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
             .text_color(theme.muted_foreground)
             .border_b_1()
             .border_color(theme.border);
-        self.cells(row, Row::Header, columns, cx)
+        self.cells(row, Row::Header, columns, window, cx)
     }
 
-    pub(super) fn body_row(&self, ix: usize, columns: &ColumnLayout, window: &Window, cx: &mut App) -> Stateful<Div> {
+    pub(super) fn body_row(
+        &self,
+        ix: usize,
+        columns: &ColumnLayout,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
         let theme = cx.theme();
         let loading = self.shows_skeleton();
         let item = self.items.get(ix).filter(|_| !loading);
@@ -185,7 +212,8 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
         let hover = theme.muted.opacity(0.5);
         let id = match (item, &self.row_id) {
             (Some(item), Some(key)) => key(item),
-            _ => ("row", ix).into(),
+            (Some(_), None) => self.positional_rows.item_id(ix),
+            (None, _) => ("row", ix).into(),
         };
         let row = if loading {
             div().id(id)
@@ -200,14 +228,14 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
             .when(matches!(content, Row::Total), |r| r.font_weight(FontWeight::MEDIUM))
             .when(marked, |r| r.bg(theme.muted).aria_selected(true))
             .when(!marked && item.is_some(), |r| r.hover(move |s| s.bg(hover)));
-        let row = self.cells(row, content, columns, cx);
-        match (item, &self.navigation) {
+        let row = match (item, &self.navigation) {
             (Some(_), Some(nav)) => nav.bind_row(row.cursor_pointer(), ix, window, |row| {
                 // Keep the bottom border from painting over the inset ring.
                 row.border_color(transparent_black()).shadow(crate::focus_ring(cx))
             }),
             _ => row,
-        }
+        };
+        self.cells(row, content, columns, window, cx)
     }
 
     fn interactive_rows(&mut self, table: Stateful<Div>, window: &Window) -> Stateful<Div> {
@@ -227,7 +255,48 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
         nav.bind(table)
     }
 
-    fn body(&self, columns: ColumnLayout, count: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_rows(&mut self, size: Size<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        if self.room != size.width {
+            let previous = self.content_height(cx);
+            self.room = size.width;
+            // Only a change in the scrollbar's presence affects the parent layout.
+            if previous != self.content_height(cx) {
+                let id = cx.entity_id();
+                cx.defer(move |cx| cx.notify(id));
+            }
+        }
+        if self.room <= Pixels::ZERO || size.height <= Pixels::ZERO {
+            return div();
+        }
+        let count = self.rendered_row_count();
+        let mut columns = self.columns(cx.theme());
+        columns.retain_focus(&mut self.cell_focus, window, cx);
+        let overflows = columns.overflow;
+        let bar_height = scrollbar_height(overflows);
+        let vertical = match &self.viewport {
+            Viewport::Fit(y) if count > 0 => Some(y),
+            _ => None,
+        };
+        let bar = overflows.then(|| scrollbar::horizontal(&self.x, columns.leading(), vertical));
+        let header = self.header(&columns, window, cx);
+        let body = self.body(columns, count, window, cx);
+        let mut table = div()
+            .relative()
+            .size_full()
+            .when(overflows, |table| table.on_scroll(cx.listener(Self::scroll_pinned)))
+            .pb(bar_height)
+            .child(header)
+            .child(body)
+            .children(bar);
+        if let Viewport::Fit(y) = &self.viewport {
+            table = table.flex().flex_col().when(count > 0, |d| {
+                d.child(scrollbar::vertical(y, head_height(cx.theme()), bar_height))
+            });
+        }
+        table
+    }
+
+    fn body(&self, columns: ColumnLayout, count: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if count == 0 {
             return self.empty_body(cx).into_any_element();
         }
@@ -240,11 +309,13 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
                 .children((0..count).map(|ix| self.body_row(ix, &columns, window, cx)))
                 .into_any_element();
         };
-        y.render(
-            "rows",
-            count,
-            cx.processor(move |this, ix, window, cx| this.body_row(ix, &columns, window, cx)),
-        )
+        // GPUI measures a uniform row during layout. Only create cells for rows that reach prepaint.
+        let height = self.row_height(cx.theme());
+        let render = Rc::new(cx.processor(move |this, ix, window, cx| this.body_row(ix, &columns, window, cx)));
+        y.render("rows", count, move |ix, _, _| {
+            let render = render.clone();
+            container_query(move |_, window, cx| render(ix, window, cx)).h(height)
+        })
         .w_full()
         .flex_1()
         .min_h_0()
@@ -297,9 +368,7 @@ impl<T: 'static, K: Clone + PartialEq + 'static> Render for DataTable<T, K> {
         let row_count = if loading { 1 } else { count + 1 };
         let table = semantics::table("data-table", row_count, self.cols.len())
             .when(loading && window.is_a11y_active(), |table| {
-                table
-                    .aria_description(crate::tr("common.loading"))
-                    .a11y_synthetic_children(|tree| tree.parent_node().set_busy())
+                semantics::loading(table, crate::tr("common.loading"))
             })
             .relative()
             .w_full()
@@ -312,33 +381,9 @@ impl<T: 'static, K: Clone + PartialEq + 'static> Render for DataTable<T, K> {
                 .child(container_query(cx.processor(Self::render_page)));
         }
 
-        let columns = self.columns(cx.theme());
-        let overflows = columns.overflow;
-        let bar_height = scrollbar_height(overflows);
-        let vertical = match &self.viewport {
-            Viewport::Fit(y) if count > 0 => Some(y),
-            _ => None,
-        };
-        let bar = overflows.then(|| scrollbar::horizontal(&self.x, columns.leading(), vertical));
-        let header = self.header(&columns, cx);
-        let body = self.body(columns, count, window, cx);
-        let mut table = table
-            .when(overflows, |table| table.on_scroll(cx.listener(Self::scroll_pinned)))
-            .pb(bar_height)
-            .child(crate::measure(&self.room, cx))
-            .child(header)
-            .child(body)
-            .children(bar);
-        if let Viewport::Fit(y) = &self.viewport {
-            table = table
-                .flex()
-                .flex_col()
-                .h(self.height_for(count, overflows, cx.theme()))
-                .max_h_full()
-                .when(count > 0, |d| {
-                    d.child(scrollbar::vertical(y, head_height(cx.theme()), bar_height))
-                });
-        }
         table
+            .h(self.content_height(cx))
+            .when(matches!(self.viewport, Viewport::Fit(_)), |d| d.max_h_full())
+            .child(container_query(cx.processor(Self::render_rows)))
     }
 }

@@ -2,7 +2,8 @@
 
 use std::ops::Range;
 
-use gpui::{App, Pixels, px};
+use gpui::{App, Pixels, Window, px};
+use treen_base::table::CellFocus;
 use treen_theme::{ActiveTheme as _, Theme};
 
 use super::{Column, DataTable, scrollbar};
@@ -31,7 +32,7 @@ impl<T, K> DataTable<T, K> {
 
     /// Return the full height before the parent constrains the viewport.
     pub fn content_height(&self, cx: &App) -> Pixels {
-        let room = self.room.get();
+        let room = self.room;
         let theme = cx.theme();
         let overflows = room > Pixels::ZERO && self.min_width(theme) > room;
         self.height_for(self.rendered_row_count(), overflows, theme)
@@ -55,7 +56,7 @@ impl<T, K> DataTable<T, K> {
         if growing == 0 {
             return Pixels::ZERO;
         }
-        ((self.room.get() - self.min_width(theme)).max(Pixels::ZERO) / growing as f32).floor()
+        ((self.room - self.min_width(theme)).max(Pixels::ZERO) / growing as f32).floor()
     }
 
     pub(super) fn columns(&self, theme: &Theme) -> ColumnLayout {
@@ -63,13 +64,13 @@ impl<T, K> DataTable<T, K> {
         let widths = self
             .cols
             .iter()
-            .map(|c| c.min_width(theme) + if c.fixed { Pixels::ZERO } else { extra })
-            .collect();
+            .map(|c| c.min_width(theme) + if c.fixed { Pixels::ZERO } else { extra });
         ColumnLayout::new(
             widths,
-            self.room.get(),
+            self.room,
             self.named_first(),
             self.cols.last().is_some_and(|c| c.pinned),
+            -self.x.offset().x,
         )
     }
 }
@@ -88,37 +89,115 @@ pub(super) const EMPTY_ROWS: usize = 3;
 /// The header and all rows share the same partition of columns in reading order.
 /// Only the middle section scrolls horizontally, with the same handle on each row.
 pub(super) struct ColumnLayout {
-    pub(super) widths: Vec<Pixels>,
+    // Cumulative edges include the end of the last column. Every row uses the same
+    // widths, visible range and spacer sizes, including the header and totals.
+    edges: Vec<Pixels>,
     pub(super) middle: Range<usize>,
+    pub(super) visible: Range<usize>,
+    // A disjoint second span is only needed on the frame when focus enters.
+    retained: Option<Range<usize>>,
     pub(super) overflow: bool,
 }
 
 impl ColumnLayout {
-    pub(super) fn new(widths: Vec<Pixels>, room: Pixels, first: usize, pin_last: bool) -> Self {
-        let n = widths.len();
-        let overflow = room > px(0.) && widths.iter().copied().sum::<Pixels>() > room;
+    pub(super) fn retain_focus(&mut self, focus: &mut CellFocus, window: &mut Window, cx: &App) {
+        if let Some(previous) = focus.prepare(self.overflow, &self.visible, &self.middle, window, cx) {
+            self.retain(previous);
+        }
+    }
+
+    pub(super) fn new(
+        widths: impl IntoIterator<Item = Pixels>,
+        room: Pixels,
+        first: usize,
+        pin_last: bool,
+        scroll_left: Pixels,
+    ) -> Self {
+        let widths = widths.into_iter();
+        let mut edges = Vec::with_capacity(widths.size_hint().0 + 1);
+        let mut total = Pixels::ZERO;
+        edges.push(total);
+        for width in widths {
+            total += width.max(Pixels::ZERO);
+            edges.push(total);
+        }
+        let n = edges.len() - 1;
+        let overflow = room > Pixels::ZERO && total > room;
         let mut middle = 0..n;
         if overflow {
-            // A narrow window still needs a scrollable viewport. Release the trailing actions
-            // first, then the leading columns if even those would occupy the whole width.
+            // Keep a scrollable viewport. Release the trailing actions first,
+            // then the leading columns if they would occupy the whole width.
             let left = (first + 1).min(n);
-            let leading: Pixels = widths[..left].iter().copied().sum();
-            if left < n && leading < room {
+            if left < n && edges[left] < room {
                 middle.start = left;
-                if pin_last && left + 1 < n && leading + widths[n - 1] < room {
+                if pin_last && left + 1 < n && edges[left] + (total - edges[n - 1]) < room {
                     middle.end -= 1;
                 }
             }
         }
+        let visible = if overflow {
+            Self::visible_columns(&edges, &middle, total - room, scroll_left)
+        } else {
+            middle.clone()
+        };
         Self {
-            widths,
+            edges,
             middle,
+            visible,
+            retained: None,
             overflow,
         }
     }
 
+    fn visible_columns(edges: &[Pixels], middle: &Range<usize>, overflow: Pixels, scroll_left: Pixels) -> Range<usize> {
+        // Replacing a single cell with a spacer saves no elements. If neither
+        // edge can hide two complete columns, keep the same cells while scrolling.
+        if middle.len() < 3 {
+            return middle.clone();
+        }
+        let left = edges[middle.start];
+        let right = edges[middle.end];
+        if edges[middle.start + 2] - left > overflow && right - edges[middle.end - 2] > overflow {
+            return middle.clone();
+        }
+        // The scroll handle may still have its old offset after a resize.
+        let offset = scroll_left.clamp(Pixels::ZERO, overflow);
+        let start = (left + offset).floor();
+        let end = (right - (overflow - offset)).ceil();
+        let starts = &edges[middle.clone()];
+        let ends = &edges[middle.start + 1..=middle.end];
+        let first = ends.partition_point(|&x| x <= start);
+        let last = starts.partition_point(|&x| x < end);
+        middle.start + first..middle.start + last
+    }
+
+    // Preserve both ends of a jump while locating a newly focused control.
+    // Keep the spans in reading order without building columns in the gap.
+    pub(super) fn retain(&mut self, previous: Range<usize>) {
+        let previous = previous.start.max(self.middle.start)..previous.end.min(self.middle.end);
+        if previous.is_empty() {
+            return;
+        }
+        if previous.end < self.visible.start {
+            self.retained = Some(std::mem::replace(&mut self.visible, previous));
+        } else if self.visible.end < previous.start {
+            self.retained = Some(previous);
+        } else {
+            self.visible.start = self.visible.start.min(previous.start);
+            self.visible.end = self.visible.end.max(previous.end);
+        }
+    }
+
+    pub(super) fn ranges(&self) -> impl Iterator<Item = Range<usize>> + '_ {
+        std::iter::once(&self.visible).chain(&self.retained).cloned()
+    }
+
+    pub(super) fn width(&self, range: Range<usize>) -> Pixels {
+        self.edges[range.end] - self.edges[range.start]
+    }
+
     pub(super) fn leading(&self) -> Pixels {
-        self.widths[..self.middle.start].iter().copied().sum()
+        self.edges[self.middle.start]
     }
 }
 

@@ -5,6 +5,7 @@ common:
   cancel: "取消"
   copied: "已复制"
   notifications: "通知"
+  row_actions: "行操作"
   sort_by: "按{column}排序"
   ascending: "升序"
   descending: "降序"

@@ -61,7 +61,7 @@ pub use resize::{OnPanelResize, OnResize, PanelGroup, PanelSize, Splitter, resiz
 pub use scroll::{ListRevision, ScrollTarget, ScrollThumb, Scrollbar, VirtualList, scroll_bounce};
 pub use slider::{OnSlide, SliderInput, SliderScale};
 pub use toast::{Toast, ToastFocus, ToastQueue};
-pub use tree::{TreeEntry, TreeEvent, TreeItem, TreeState};
+pub use tree::{TreeEntry, TreeEvent, TreeItem, TreeModel, TreeState};
 
 /// Install the default shortcuts when using Base on its own. Treen UI does this automatically.
 pub fn bind_keys(cx: &mut gpui::App) {

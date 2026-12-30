@@ -1,5 +1,7 @@
 //! Tree examples use independent viewports. Build the large collection only on its detail page.
 
+mod devices;
+
 use std::cell::OnceCell;
 
 use treen::ContextMenuItem;
@@ -74,15 +76,7 @@ tree::tree(&tree, |i, entry, _, _, _| {
         menu.item(ContextMenuItem::new("详情").icon(IconName::Info))
     })"#
     }),
-    variant("examples.many_devices", render, |_| {
-        r#"use treen::tree::TreeItem;
-
-TreeItem::new("devices", "设备列表").expanded(true)
-    .children((1..=10_000).map(|i| {
-        let id = format!("DV-{i:05}");
-        TreeItem::new(id.clone(), id)
-    }))"#
-    }),
+    variant("examples.many_devices", render, |_| include_str!("tree/devices.rs")),
 ];
 
 fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
@@ -91,7 +85,6 @@ fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     preview.examples.trees.render(i, compact, cx)
 }
 
-const DEVICES: usize = 10_000;
 const ACTIONS: [&str; 3] = ["upload", "download", "remove"];
 
 #[derive(Default)]
@@ -107,8 +100,8 @@ fn files() -> TreeItem {
         .expanded(true)
 }
 
-fn root(index: usize) -> TreeItem {
-    match index {
+fn new_tree(index: usize, cx: &mut Context<TreeState>) -> TreeState {
+    let root = match index {
         0 => files().child(TreeItem::new("audio", tr("audio"))),
         1 => files().expanded(false),
         2 => TreeItem::new("access", tr("access"))
@@ -120,18 +113,14 @@ fn root(index: usize) -> TreeItem {
         4 => TreeItem::new("workspace", tr("title_sample"))
             .child(files())
             .expanded(true),
-        _ => TreeItem::new("devices", tr("devices"))
-            .expanded(true)
-            .children((1..=DEVICES).map(|i| {
-                let id: SharedString = format!("DV-{i:05}").into();
-                TreeItem::new(id.clone(), id)
-            })),
-    }
+        _ => return devices::device_tree(tr("devices"), cx),
+    };
+    TreeState::new(cx).items(vec![root])
 }
 
 impl Trees {
     fn render(&self, index: usize, compact: bool, cx: &mut Context<Gallery>) -> AnyElement {
-        let state = self.states[index].get_or_init(|| cx.new(|cx| TreeState::new(cx).items(vec![root(index)])));
+        let state = self.states[index].get_or_init(|| cx.new(|cx| new_tree(index, cx)));
         let tree = state.clone();
         let view = cx.weak_entity();
         let allowed = self.allowed;

@@ -39,6 +39,14 @@ Base 从 [lib.rs](../crates/base/src/lib.rs) 注册按键并导出公共接口�
 | 构造参数、标签、图标和事件接口 | [button/mod.rs](../crates/ui/src/button/mod.rs) |
 | 图标与文字的排列、加载状态和焦点环的绘制 | [button/view.rs](../crates/ui/src/button/view.rs) |
 | 主按钮、危险按钮等变体在悬停、按下和选中时的配色 | [button/variant.rs](../crates/ui/src/button/variant.rs) |
+普通树直接用 `TreeState::new(cx).items(items)`。同步全量更新用 `set_items(items, cx)`，每次重建节点和 ID 索引，复用容量合适的缓冲区。清空树时释放全部模型存储。可见行单独分配，换成大部分目录折叠的树时也能释放多余的行索引。
+
+添加子节点时，非空目录累计子树的节点数和初始可见行数。安装时只需汇总根目录的计数，就能为整个模型预留空间。按前序写入节点时同时建立 ID 索引，记录每个分支的结束位置。生成可见行时直接跳过折叠分支，按 ID 定位隐藏节点时仍可沿父链展开。节点 ID 应在整棵树中唯一。
+
+数据量大时，宿主可以在 GPUI 的 `cx.background_spawn` 中同时生成节点和构建 `TreeModel`。模型不持有窗口、焦点或滚动状态。首次展示前准备好的模型通过 `TreeState::from_model(model, cx)` 创建控件。已有控件通过 `set_model(model, cx)` 直接接收模型。两种更新方式都沿用焦点和滚动句柄，清空选择。
+
+[设备树示例](../examples/gallery/src/pages/tree/devices.rs) 只加载一次，任务通过弱引用更新原来的树。需要反复刷新的宿主应在新请求开始时取消旧的回写任务，或在结果返回时检查请求版本。请求次序和加载提示由宿主管理。
+
 | 复制到剪贴板和复制后的短暂反馈 | [button/copy.rs](../crates/ui/src/button/copy.rs) |
 | 按钮渲染和交互测试 | [button/tests.rs](../crates/ui/src/button/tests.rs) |
 | 按钮、链接和可点击行的键盘激活与无障碍行为 | [base/src/interaction/pressable.rs](../crates/base/src/interaction/pressable.rs) 和[行为测试](../crates/base/src/interaction/tests/pressable.rs) |
@@ -55,7 +63,8 @@ Base 从 [lib.rs](../crates/base/src/lib.rs) 注册按键并导出公共接口�
 | 输入与日期 | [文本编辑](../crates/base/src/input/)、[日期选择规则](../crates/base/src/calendar/model.rs) | [编辑器](../crates/ui/src/text_editor.rs)、[日历](../crates/ui/src/calendar/mod.rs)、[日期框](../crates/ui/src/date_picker/mod.rs) |
 | 表单字段 | [标签焦点、嵌套作用域和无障碍属性](../crates/base/src/field.rs) | [字段布局、提示和错误文案](../crates/ui/src/field/mod.rs) |
 | 选项列表 | [选择与过滤](../crates/base/src/select/model.rs)、[触发器、焦点、关闭和键盘导航](../crates/base/src/select/interaction.rs)、[选项交互](../crates/base/src/select/options.rs) | [触发器外观、菜单尺寸和自定义内容](../crates/ui/src/select/view.rs) |
-| 数据表格 | [表格语义](../crates/base/src/table/mod.rs)、[活动行、焦点和过期事件检查](../crates/base/src/table/navigation.rs) | [数据和回调](../crates/ui/src/table/data_table/mod.rs)、[列布局与滚动](../crates/ui/src/table/data_table/view.rs) |
+| 数据表格 | [表格语义](../crates/base/src/table/mod.rs)、[行导航与过期事件检查](../crates/base/src/table/navigation.rs)、[虚拟列的焦点保持](../crates/base/src/table/focus.rs) | [数据和回调](../crates/ui/src/table/data_table/mod.rs)、[列宽与可见范围](../crates/ui/src/table/data_table/layout.rs)、[行渲染](../crates/ui/src/table/data_table/page.rs) |
+| 消息与进度 | [角色、播报和进度值](../crates/base/src/feedback.rs)、[通知队列与焦点返回](../crates/base/src/toast.rs) | [提示](../crates/ui/src/alert/)、[通知](../crates/ui/src/notification/)、[进度条与进度环](../crates/ui/src/progress/)、[加载指示器](../crates/ui/src/spinner/) |
 | 指针与触摸拖动 | [拖动生命周期](../crates/base/src/interaction/drag.rs)、[面板尺寸](../crates/base/src/resize/panels.rs)、[滑块刻度](../crates/base/src/slider/scale.rs)和[输入](../crates/base/src/slider/mod.rs) | [分栏](../crates/ui/src/resizable/mod.rs)、[滑块](../crates/ui/src/slider/mod.rs) |
 | 窗口与弹层 | [窗口初始化](../crates/ui/src/surface/mod.rs)、[订阅清理](../crates/ui/src/surface/registration.rs)、[弹层顺序与焦点恢复](../crates/ui/src/overlay/) | [对话框](../crates/ui/src/dialog/)、[抽屉](../crates/ui/src/sheet/)、[通知](../crates/ui/src/notification/) |
 | 命令面板 | [查询、过滤和高亮](../crates/base/src/command/mod.rs)、[搜索框按键、列表语义和指针](../crates/base/src/command/rows.rs) | [条目与对话框入口](../crates/ui/src/command/mod.rs)、[搜索框、分组标题和行的外观](../crates/ui/src/command/view.rs) |
@@ -63,7 +72,13 @@ Base 从 [lib.rs](../crates/base/src/lib.rs) 注册按键并导出公共接口�
 
 两种菜单分别处理触发方式和定位。每个打开的菜单拥有一个 `MenuState` 和一个焦点句柄。Base 通过 `MenuPanel` 直接读取各层的可用项、名称和子菜单标记，每层只保存一份条目。[UI 交互处理](../crates/ui/src/menu/interaction.rs)按需构建子菜单、调度计时器并派发命令。[共用视图](../crates/ui/src/menu/view.rs)负责绘制各层和标记当前活动项。
 
-`Select` 和 `DatePicker` 共用 [combo_box](../crates/base/src/overlay/combo_box.rs) 触发器。刷新选项时，[SelectState](../crates/base/src/select/model.rs) 先核对已选项在原位置的值。如果位置改变或有保留的缺失项，就按新列表的顺序重新匹配。每次刷新都会更新筛选结果并使旧的点击事件失效。
+普通容器、树行和编辑器共用[上下文菜单入口](../crates/ui/src/menu/context_menu.rs)。键盘打开时由 `MenuState` 选择首个可用项。树行通过 `TreeState::actionable_entry` 核对可见位置、稳定标识和禁用状态。编辑器复用已有文本布局确定插入点，菜单和命令执行都由 `TextState::can_perform` 判断剪贴板操作权限。
+
+两个选择器共用[弹层定位和入场效果](../crates/ui/src/overlay/popup.rs)，各自传入主题时长。日期预设的单日或范围类型、日期限制由 `DateLimits::allows_preset` 统一检查。通知、选择器和其他带外阴影的面板共用 [fade_slide](../crates/ui/src/animation/mod.rs)，面板完全不透明后再显示外阴影。
+
+`Select` 和 `DatePicker` 共用 [combo_box](../crates/base/src/overlay/combo_box.rs) 触发器。刷新选项时，[SelectState](../crates/base/src/select/model.rs) 保留原位置上值相同的选项，只查找位置变化的选项和之前保留的缺失项。大量文本值需要查找时，复用旧筛选结果的空间，按值排序行号并二分查找。少量查找和其他自定义值仍用相等比较。选中项按新菜单顺序排列，仍缺失的项按原顺序处理。
+
+搜索词为空且旧行号完整时，选项重排不改变行号序列，增删选项只需补齐或截短尾部。旧行号只覆盖部分选项或已用于按值排序时，重新生成菜单行号。有搜索词时按新标签重新筛选。每次刷新都会使旧的点击事件失效。
 
 表格仅在注册行操作后创建 `RowNavigation`。刷新时先比较原位置的行键，位置发生变化才查找整张表。视图在表格聚焦后处理待滚动的行。
 

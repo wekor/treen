@@ -10,7 +10,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use treen_base::{scroll_bounce, tree as base};
 
-pub use treen_base::{TreeEntry, TreeEvent, TreeItem, TreeState, tree::disclosure};
+pub use treen_base::{TreeEntry, TreeEvent, TreeItem, TreeModel, TreeState, tree::disclosure};
 
 use crate::ScrollableElement as _;
 
@@ -19,13 +19,6 @@ type MenuBuilder = dyn Fn(usize, &TreeEntry, PopupMenu, &mut Window, &mut Contex
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 /// The picked row, and where it is drawn.
 type PickedRow = (usize, SharedString, Bounds<Pixels>);
-
-fn menu_entry(state: &TreeState, ix: usize, id: &SharedString) -> Option<TreeEntry> {
-    state
-        .entry(ix)
-        .filter(|e| e.item().id == *id && !e.is_disabled())
-        .cloned()
-}
 
 /// A tree over `state`, each row drawn by `render_item`.
 pub fn tree<R>(state: &Entity<TreeState>, render_item: R) -> Tree
@@ -67,7 +60,7 @@ impl Tree {
         self
     }
 
-    /// A row's menu on a right click built for that row.
+    /// Open a row's menu on right click or Shift+F10 on the active row.
     pub fn context_menu<F>(mut self, f: F) -> Self
     where
         F: Fn(usize, &TreeEntry, PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
@@ -92,7 +85,7 @@ fn open_row_menu(
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
-    let Some(entry) = menu_entry(state.read(cx), ix, id) else {
+    let Some(entry) = state.read(cx).actionable_entry(ix, id).cloned() else {
         return false;
     };
     let menu = PopupMenu::build(window, cx, |m, window, cx| build(ix, &entry, m, window, cx));
@@ -105,8 +98,8 @@ impl RenderOnce for Tree {
         let tree = state.read(cx);
         let list = tree.scroll_handle().clone();
         let count = tree.len();
-        let selected = tree.selected_index();
-        let active = selected.or_else(|| tree.active_index());
+        let selection = tree.selection();
+        let active = selection.active;
         let focus_visible = crate::focus_visible(&tree.focus_handle(cx), window);
         let source = context_menu_source(state.entity_id(), window, cx);
         let mut root = base::root(&state, window, cx)
@@ -114,9 +107,12 @@ impl RenderOnce for Tree {
             .size_full()
             .when_some(self.label, |d, name| d.aria_label(name));
         root.style().refine(&self.style);
-        let picked: Rc<RefCell<Option<PickedRow>>> = Rc::default();
-        if let Some(menu) = self.menu.clone() {
-            let anchor = picked.clone();
+        let picked = self
+            .menu
+            .as_ref()
+            .and(active)
+            .map(|_| Rc::new(RefCell::new(None::<PickedRow>)));
+        if let (Some(menu), Some(anchor)) = (self.menu.clone(), picked.clone()) {
             let tree = state.clone();
             root = root.on_action(move |_: &ShowContextMenu, window, cx| {
                 let opened = anchor.borrow().as_ref().is_some_and(|(ix, id, bounds)| {
@@ -141,24 +137,24 @@ impl RenderOnce for Tree {
                 let Some(entry) = state.read(cx).entry(ix).cloned() else {
                     return div().into_any_element();
                 };
-                let is_selected = selected == Some(ix);
+                let is_selected = selection.selected == Some(ix);
                 let is_active = active == Some(ix);
                 let item = (self.render_item)(ix, &entry, is_selected, window, cx)
                     .disabled(entry.is_disabled())
                     .selected(is_selected)
                     .secondary_selected(source.as_ref() == Some(&entry.item().id));
-                let mut row = base::row(&state, ix, &entry, is_selected, self.toggle_on_click)
+                let mut row = selection
+                    .row(&state, ix, &entry, self.toggle_on_click)
                     .relative()
-                    .when(is_active && !is_selected, |row| {
-                        row.aria_active_descendant()
-                            .when(focus_visible, |row| row.shadow(crate::focus_ring(cx)))
+                    .when(is_active && !is_selected && focus_visible, |row| {
+                        row.shadow(crate::focus_ring(cx))
                     })
                     .child(item);
                 if let Some(menu) = &self.menu
                     && !entry.is_disabled()
                 {
                     let id = entry.item().id.clone();
-                    if is_active {
+                    if is_active && let Some(picked) = &picked {
                         let (picked, key) = (picked.clone(), id.clone());
                         row = row.child(crate::layout::measure_bounds(move |bounds, _, _| {
                             *picked.borrow_mut() = Some((ix, key, bounds));
@@ -296,23 +292,12 @@ impl RenderOnce for ListItem {
 
 #[cfg(test)]
 mod tests {
-    use super::{ListItem, TreeItem, TreeState, menu_entry, tree};
+    use super::{ListItem, TreeItem, TreeState, tree};
     use crate::tests::{accessibility_nodes, themed_app};
     use gpui::{
-        AppContext, Context, Entity, IntoElement, ParentElement, Render, ScrollStrategy, Styled, TestAppContext,
-        Window, div, px,
+        AppContext, Context, Entity, IntoElement, ParentElement, Render, ScrollStrategy, Styled, Window, div, px,
     };
     use std::{cell::Cell, rc::Rc};
-
-    #[test]
-    fn a_reused_row_index_cannot_open_another_nodes_menu() {
-        let app = TestAppContext::single();
-        app.update(|cx| {
-            let tree = TreeState::new(cx).items(vec![TreeItem::new("b", "B")]);
-            assert!(menu_entry(&tree, 0, &"a".into()).is_none());
-            assert!(menu_entry(&tree, 0, &"b".into()).is_some());
-        });
-    }
 
     struct Sample {
         state: Entity<TreeState>,
@@ -333,6 +318,53 @@ mod tests {
     }
 
     #[test]
+    fn keyboard_row_menu_skips_disabled_items_and_confirms_the_first_action() {
+        use crate::{
+            menu::{PopupMenuItem, context_menus},
+            tests::press,
+        };
+
+        struct Files(Entity<TreeState>, Rc<Cell<usize>>);
+        impl Render for Files {
+            fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let hits = self.1.clone();
+                let files = tree(&self.0, |i, e, _, _, _| ListItem::new(i).child(e.item().label.clone())).context_menu(
+                    move |_, _, menu, _, _| {
+                        let hits = hits.clone();
+                        menu.item(PopupMenuItem::new("Unavailable").disabled(true))
+                            .separator()
+                            .item(PopupMenuItem::new("Open").on_click(move |_, _, _| hits.set(hits.get() + 1)))
+                    },
+                );
+                div().size_full().child(files).children(context_menus(w, cx))
+            }
+        }
+
+        let mut app = themed_app();
+        let (view, cx) = app.add_window_view(|_, cx| {
+            Files(
+                cx.new(|cx| TreeState::new(cx).items(vec![TreeItem::new("file", "File")])),
+                Rc::default(),
+            )
+        });
+        cx.simulate_accessibility_activation();
+        cx.update(|w, cx| {
+            view.read(cx).0.clone().update(cx, |s, cx| {
+                s.focus(w, cx);
+                s.set_selected_index(Some(0), cx);
+            });
+            w.draw(cx).clear(cx);
+        });
+        press(cx, "shift-f10");
+        cx.update(|w, cx| assert!(context_menus(w, cx).is_some()));
+        press(cx, "enter");
+        cx.update(|w, cx| {
+            assert_eq!(view.read(cx).1.get(), 1);
+            assert!(context_menus(w, cx).is_none());
+        });
+    }
+
+    #[test]
     fn keyboard_navigation_continues_from_the_folded_ancestor_of_the_selection() {
         use crate::tests::press;
         let mut app = themed_app();
@@ -349,6 +381,7 @@ mod tests {
             }),
             calls: Rc::default(),
         });
+        cx.simulate_accessibility_activation();
         let state = cx.update(|window, cx| {
             let state = view.read(cx).state.clone();
             state.update(cx, |tree, cx| {
@@ -358,6 +391,10 @@ mod tests {
                 assert_eq!(tree.selected_index(), None);
             });
             window.draw(cx).clear(cx);
+            let tree: serde_json::Value = serde_json::from_str(&window.debug_a11y_tree_json().unwrap()).unwrap();
+            let active = &tree["nodes"][tree["active_descendant_focus"].as_str().unwrap()]["aria"];
+            assert_eq!(active["label"], "Parent");
+            assert_eq!(active["selected"], false);
             state
         });
         press(cx, "right");

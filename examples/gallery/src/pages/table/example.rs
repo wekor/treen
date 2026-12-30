@@ -9,6 +9,7 @@ enum Sort {
 }
 
 struct File {
+    id: usize,
     name: String,
     mb: usize,
 }
@@ -39,6 +40,7 @@ impl Files {
             .sortable_by(Sort::Size),
         ];
         let rows = table::new_with_ids(columns, ("没有匹配的文件", Some("试试其他关键词".into())), cx);
+        table::set_row_id(&rows, |file| file.id.into(), cx);
         table::set_density(&rows, table::RowDensity::Compact, cx);
         table::set_viewport(&rows, table::ViewportMode::Paged, cx);
         table::on_sort(&rows, cx, |view: &mut Self, key, cx| {
@@ -73,6 +75,7 @@ impl Files {
             cx.background_executor().timer(Duration::from_millis(250)).await;
             let mut files: Vec<_> = (1..=17)
                 .map(|id| File {
+                    id,
                     name: format!("clip-{id:02}.mp4"),
                     mb: 10 + id * 37 % 100,
                 })
