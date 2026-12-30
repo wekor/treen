@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.4](https://github.com/wekor/treen/compare/v0.0.3...v0.0.4) - 2026-12-30
+
+### Added
+
+- add charts ([#21](https://github.com/wekor/treen/pull/21))
+- [**breaking**] refine component styles and default digits ([#20](https://github.com/wekor/treen/pull/20))
+- improve tables, trees and virtual columns ([#19](https://github.com/wekor/treen/pull/19))
+- add tab variants and panels ([#18](https://github.com/wekor/treen/pull/18))
+- add notification positions and improve overlays ([#16](https://github.com/wekor/treen/pull/16))
+- [**breaking**] replace clickable with Pressable ([#15](https://github.com/wekor/treen/pull/15))
+
+### Fixed
+
+- improve text input and select ([#17](https://github.com/wekor/treen/pull/17))
+- let sheet padding and gap replace the built-in insets ([#13](https://github.com/wekor/treen/pull/13))
+
 ## [0.0.3](https://github.com/wekor/treen/compare/v0.0.2...v0.0.3) - 2026-12-25
 
 ### Added
