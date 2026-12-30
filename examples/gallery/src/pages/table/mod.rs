@@ -165,19 +165,20 @@ fn load_page(table: &Entity<DataTable<usize>>, page: usize, cx: &mut App) {
 }
 
 fn make_table(paged: bool, cx: &mut Context<Gallery>) -> Entity<DataTable<usize>> {
-    let width = px(if paged { 240. } else { 132. });
+    // Keep the file count in view and leave room to scroll to the size column.
+    let (files_width, size_width) = if paged { (108., 288.) } else { (132., 132.) };
     let columns = vec![
         Column::new(tr("device"), px(144.), |i: &usize, _| {
             format!("DV-{:06}", i + 1).into_any_element()
         }),
-        Column::new(tr("batch"), width, |i: &usize, _| {
+        Column::new(tr("batch"), px(132.), |i: &usize, _| {
             format!("B-{:04}", i / 30 + 1).into_any_element()
         }),
-        Column::new(tr("files"), width, |i: &usize, _| {
+        Column::new(tr("files"), px(files_width), |i: &usize, _| {
             (i % 12 + 1).to_string().into_any_element()
         })
         .right(),
-        Column::new(tr("size"), width, |i: &usize, _| {
+        Column::new(tr("size"), px(size_width), |i: &usize, _| {
             format!("{} MB", 50 + i % 800).into_any_element()
         })
         .right(),

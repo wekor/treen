@@ -492,7 +492,7 @@ DropdownMenu、Select、Popover 和 DatePicker 使用本帧的触发器边界定
 
 宿主用 `LayoutDirection::Rtl.set_global(cx)` 切换逻辑方向。标签和横向单选组随方向调整视觉排列，左右键移动到对应一侧。Home、End 和回调中的索引仍按传入顺序解释。上下键和分隔条的物理移动方向保持不变。
 
-树的 `active_index()` 指向当前可见的活动项，`selected_index()` 表示业务选择。折叠父项后两者可能不同。支持上下文菜单的控件在获得焦点时可用 Shift+F10 打开菜单。
+树的 `active_index()` 指向当前可见的活动项，`selected_index()` 表示业务选择。折叠父项后两者可能不同。按 Shift+F10 打开当前活动行的上下文菜单。键盘打开菜单时高亮首个可用项，可直接按 Enter 确认。右键打开时由指针位置决定高亮项。
 
 ### 动态标签页
 

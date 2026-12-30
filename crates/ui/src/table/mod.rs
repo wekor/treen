@@ -346,6 +346,8 @@ macro_rules! cell {
                 let mut element = semantics::$base(($id, self.ix), self.ix)
                     .flex()
                     .items_center()
+                    .min_w_0()
+                    .overflow_hidden()
                     // Cells without explicit widths share the available space.
                     .when(self.style.size.width.is_none(), |c| {
                         c.flex_shrink_1().flex_basis(relative(1.))
@@ -458,6 +460,77 @@ mod tests {
         let mut app = crate::tests::themed_app();
         let (_, cx) = app.add_window_view(|_, _| Sample);
         cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    #[test]
+    fn changing_numbers_keeps_column_edges_and_inherited_font_features() {
+        use super::{Column, DataTable, Table, TableBody, TableCell, new, row, set_rows};
+        use crate::ActiveTheme as _;
+        use gpui::*;
+
+        struct Sample {
+            value: usize,
+            table: Entity<DataTable<usize>>,
+        }
+
+        fn marker(name: &'static str) -> impl IntoElement {
+            let probe = canvas(
+                |_, w, cx| assert_eq!(w.text_style().font_features, cx.theme().font().features),
+                |_, _, _, _| {},
+            );
+            div()
+                .debug_selector(move || name.into())
+                .size(px(8.))
+                .child(probe.size_full())
+        }
+
+        impl Render for Sample {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .w(px(240.))
+                    .h(px(200.))
+                    .font_features(cx.theme().font().features.clone())
+                    .child(
+                        Table::new().child(
+                            TableBody::new().child(
+                                row()
+                                    .child(TableCell::new().text_right().child(self.value.to_string()))
+                                    .child(TableCell::new().child(marker("basic"))),
+                            ),
+                        ),
+                    )
+                    .child(self.table.clone())
+            }
+        }
+
+        let mut app = crate::tests::themed_app();
+        let (view, cx) = app.add_window_view(|_, cx| {
+            let columns = vec![
+                Column::new("Count", 120., |v: &usize, _| v.to_string().into_any_element()).right(),
+                Column::new("Next", 120., |_, _| marker("data").into_any_element()),
+            ];
+            let table = new(columns, ("Empty", None), cx);
+            set_rows(&table, vec![0], cx);
+            Sample { value: 0, table }
+        });
+        let mut measure = |value, theme: &str| {
+            cx.update(|w, cx| {
+                treen_theme::apply(theme, cx).unwrap();
+                view.update(cx, |sample, cx| {
+                    sample.value = value;
+                    set_rows(&sample.table, vec![value], cx);
+                    cx.notify();
+                });
+                w.draw(cx).clear(cx);
+            });
+            ["basic", "data"].map(|name| cx.debug_bounds(name).unwrap().left())
+        };
+        let start = measure(0, "{}");
+        for theme in ["{}", r#"{"tokens":{"font":{"features":{"tnum":1,"liga":0}}}}"#] {
+            for value in [9, 10, 11, 88, 99, 100, 999, 1000, usize::MAX] {
+                assert_eq!(measure(value, theme), start, "{value}");
+            }
+        }
     }
 
     #[test]

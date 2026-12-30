@@ -36,31 +36,15 @@ pub fn expand_icon(open: bool, cx: &App) -> AnyElement {
 
 /// Show the sort direction. `Some(true)` means descending and `None` means unsorted.
 pub fn sort_button(id: impl Into<ElementId>, on: Option<bool>) -> Button {
-    Button::new(id).ghost().xsmall().icon(match on {
+    Button::new(id).ghost().xsmall().icon(sort_icon(on))
+}
+
+pub(super) fn sort_icon(on: Option<bool>) -> IconName {
+    match on {
         Some(true) => IconName::SortDescending,
         Some(false) => IconName::SortAscending,
         None => IconName::ChevronsUpDown,
-    })
-}
-
-/// Cycle through descending, ascending and the original order.
-pub fn next_sort<B: PartialEq>(sort: Option<(B, bool)>, by: B) -> Option<(B, bool)> {
-    match sort {
-        Some((b, true)) if b == by => Some((by, false)),
-        Some((b, false)) if b == by => None,
-        _ => Some((by, true)),
     }
-}
-
-/// Stably sort numeric values and keep missing values last in both directions.
-pub fn sort_by_figure<T>(rows: &mut [T], key: impl Fn(&T) -> Option<f64>, most_first: bool) {
-    rows.sort_by(|a, b| match (key(a), key(b)) {
-        (Some(x), Some(y)) if most_first => y.total_cmp(&x),
-        (Some(x), Some(y)) => x.total_cmp(&y),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => std::cmp::Ordering::Equal,
-    });
 }
 
 type RowActionHandler = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -129,41 +113,37 @@ pub const ACTIONS_WIDTH: Pixels = px(72.);
 /// Open a row menu with destructive actions grouped at the end.
 pub fn actions(id: impl Into<ElementId>, actions: Vec<RowAction>) -> AnyElement {
     let actions: Rc<Vec<RowAction>> = Rc::new(actions);
-    div()
-        // Stop the press before it can activate the enclosing row.
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(
-            Button::new(id)
-                .ghost()
-                .small()
-                .icon(IconName::Ellipsis)
-                .dropdown_menu(move |mut menu, _, cx| {
-                    let (plain, destructive): (Vec<&RowAction>, Vec<&RowAction>) =
-                        actions.iter().partition(|a| a.tone != ActionTone::Destructive);
-                    for (i, group) in [plain, destructive].into_iter().enumerate() {
-                        if i > 0 && !group.is_empty() {
-                            menu = menu.separator();
+    Button::new(id)
+        .ghost()
+        .small()
+        .icon(IconName::Ellipsis)
+        .accessibility_label(crate::tr("common.row_actions"))
+        .dropdown_menu(move |mut menu, _, cx| {
+            let (plain, destructive): (Vec<&RowAction>, Vec<&RowAction>) =
+                actions.iter().partition(|a| a.tone != ActionTone::Destructive);
+            for (i, group) in [plain, destructive].into_iter().enumerate() {
+                if i > 0 && !group.is_empty() {
+                    menu = menu.separator();
+                }
+                for a in group {
+                    let run = a.run.clone();
+                    let item = match a.tone {
+                        ActionTone::Plain => PopupMenuItem::new(a.label.clone()).icon(a.icon.clone()),
+                        ActionTone::Destructive => {
+                            PopupMenuItem::new(a.label.clone()).icon(a.icon.clone()).destructive()
                         }
-                        for a in group {
-                            let run = a.run.clone();
-                            let color = match a.tone {
-                                ActionTone::Plain => None,
-                                ActionTone::Warning => Some(cx.theme().status(StatusColor::Warning).text),
-                                ActionTone::Destructive => Some(cx.theme().status(StatusColor::Destructive).text),
-                            };
-                            let item = match color {
-                                Some(color) => {
-                                    let label = a.label.clone();
-                                    PopupMenuItem::element(move |_, _| div().text_color(color).child(label.clone()))
-                                        .icon(a.icon.clone().text_color(color))
-                                }
-                                None => PopupMenuItem::new(a.label.clone()).icon(a.icon.clone()),
-                            };
-                            menu = menu.item(item.disabled(a.disabled).on_click(move |_, window, cx| run(window, cx)));
+                        ActionTone::Warning => {
+                            let color = cx.theme().status(StatusColor::Warning).text;
+                            let label = a.label.clone();
+                            PopupMenuItem::element(move |_, _| div().text_color(color).child(label.clone()))
+                                .accessibility_label(a.label.clone())
+                                .icon(a.icon.clone().text_color(color))
                         }
-                    }
-                    menu
-                }),
-        )
+                    };
+                    menu = menu.item(item.disabled(a.disabled).on_click(move |_, window, cx| run(window, cx)));
+                }
+            }
+            menu
+        })
         .into_any_element()
 }

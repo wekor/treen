@@ -5,6 +5,26 @@ use gpui::{
 };
 
 #[test]
+fn sort_cycles_per_column_and_restarts_when_the_key_changes() {
+    let descending = table::next_sort(None, "amount");
+    assert_eq!(descending, Some(("amount", true)));
+    let ascending = table::next_sort(descending, "amount");
+    assert_eq!(ascending, Some(("amount", false)));
+    assert_eq!(table::next_sort(ascending, "amount"), None);
+    assert_eq!(table::next_sort(ascending, "date"), Some(("date", true)));
+}
+
+#[test]
+fn numeric_sort_preserves_ties_and_keeps_missing_values_last() {
+    let values = [None, Some(8.), Some(3.), Some(8.), None];
+    let mut rows = [0, 1, 2, 3, 4];
+    table::sort_by_figure(&mut rows, |&i| values[i], true);
+    assert_eq!(rows, [1, 3, 2, 0, 4]);
+    table::sort_by_figure(&mut rows, |&i| values[i], false);
+    assert_eq!(rows, [2, 1, 3, 0, 4]);
+}
+
+#[test]
 fn offscreen_rows_count_toward_the_table_and_keep_their_logical_indices() {
     struct Records(VirtualList);
 

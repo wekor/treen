@@ -35,16 +35,20 @@ impl Page {
 }
 
 impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
-    pub(super) fn render_page(&mut self, size: Size<Pixels>, _: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_page(&mut self, size: Size<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let Viewport::Paged(page) = &self.viewport else {
             return div();
         };
         let theme = cx.theme();
         let inset = theme.space().s8;
-        self.room.set((size.width - inset * 2.).max(px(0.)).round());
+        self.room = (size.width - inset * 2.).max(px(0.));
+        if self.room <= Pixels::ZERO || size.height <= Pixels::ZERO {
+            return div();
+        }
         page.y.set_estimated_height(self.row_height(theme));
         let count = self.rendered_row_count();
-        let columns = self.columns(theme);
+        let mut columns = self.columns(theme);
+        columns.retain_focus(&mut self.cell_focus, window, cx);
         let horizontal = columns.overflow;
         let leading = columns.leading() + inset;
         let bottom = scrollbar_height(horizontal);
@@ -53,7 +57,7 @@ impl<T: 'static, K: Clone + PartialEq + 'static> DataTable<T, K> {
             "page-rows",
             1 + count.max(1),
             cx.processor(move |rows, index, window, cx| match index {
-                0 => rows.header(&columns, cx).into_any_element(),
+                0 => rows.header(&columns, window, cx).into_any_element(),
                 _ if count == 0 => rows.empty_body(cx).into_any_element(),
                 _ => rows.body_row(index - 1, &columns, window, cx).into_any_element(),
             }),
@@ -261,7 +265,7 @@ mod tests {
             // Neither a cold start nor a previously wider viewport should need a second draw.
             let x = table.read(cx).x.clone();
             for stale in [px(0.), px(1200.)] {
-                table.read(cx).room.set(stale);
+                table.update(cx, |t, _| t.room = stale);
                 rendered.borrow_mut().clear();
                 draw(w, cx);
                 assert!(x.max_offset().x > px(100.));

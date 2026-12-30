@@ -5699,6 +5699,7 @@ version = "0.0.3"
 dependencies = [
  "chrono",
  "gpui",
+ "hashbrown 0.17.1",
  "serde_json",
  "unicode-segmentation",
 ]

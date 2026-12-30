@@ -5,6 +5,7 @@ common:
   cancel: "Cancel"
   copied: "Copied"
   notifications: "Notifications"
+  row_actions: "Row actions"
   sort_by: "Sort by {column}"
   ascending: "Ascending"
   descending: "Descending"

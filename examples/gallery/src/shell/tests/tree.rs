@@ -136,11 +136,38 @@ fn tree_context_menu_keeps_the_original_selection_and_restores_focus() {
 }
 
 #[test]
+fn replacing_examples_during_device_loading_releases_the_old_tree() {
+    let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
+    let (old, current) = app
+        .update_window(handle, |_, w, cx| {
+            let old = open_trees(&view, w, cx)[5].downgrade();
+            // Changing the gallery language replaces the examples while a load can be pending.
+            view.update(cx, |gallery, _| gallery.examples = crate::pages::Examples::new());
+            let current = open_trees(&view, w, cx)[5].clone();
+            assert!(current.read(cx).is_empty());
+            (old, current)
+        })
+        .unwrap();
+    app.run_until_parked();
+    assert!(old.upgrade().is_none());
+    app.update(|cx| assert_eq!(current.read(cx).index_of(&"DV-10000".into()), Some(10_000)));
+}
+
+#[test]
 fn the_virtual_tree_reaches_its_last_record_without_scrolling_the_page() {
     let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
+    let tree = app
+        .update_window(handle, |_, w, cx| {
+            assert!(view.read(cx).examples.trees.states[5].get().is_none());
+            let [expanded, _, _, _, _, tree] = open_trees(&view, w, cx);
+            assert!(tree.read(cx).is_empty());
+            assert_eq!(expanded.read(cx).len(), 4);
+            tree
+        })
+        .unwrap();
+    app.run_until_parked();
     app.update_window(handle, |_, w, cx| {
-        assert!(view.read(cx).examples.trees.states[5].get().is_none());
-        let tree = open_trees(&view, w, cx)[5].clone();
+        assert_eq!(tree.read(cx).len(), 10_001);
         preview(&view, 5, w, cx);
         let outer_offset = view.read(cx).detail.offset();
         let scroll = tree.read(cx).scroll_handle().scroll();

@@ -1,6 +1,6 @@
 //! A single table focus target with an active data row, independent of the viewport.
 
-use crate::Step;
+use crate::{ListRevision, Step, interaction::ChildPress};
 use gpui::*;
 use std::rc::Rc;
 
@@ -50,7 +50,7 @@ pub fn navigable(
 /// Input captured by a rendered table. Pass it to [RowNavigation::apply] on the live table.
 #[derive(Clone, Copy)]
 pub struct RowRequest {
-    revision: u64,
+    revision: ListRevision,
     input: RowInput,
 }
 
@@ -68,7 +68,8 @@ pub struct RowNavigation {
     focus: FocusHandle,
     active: usize,
     reveal: bool,
-    revision: u64,
+    press: ChildPress,
+    revision: ListRevision,
     /// The owner may replace the handler without losing the active row.
     pub on_request: OnRowRequest,
 }
@@ -80,14 +81,15 @@ impl RowNavigation {
             focus: cx.focus_handle(),
             active: 0,
             reveal: false,
-            revision: 0,
+            press: ChildPress::default(),
+            revision: ListRevision::default(),
             on_request,
         }
     }
 
     /// Invalidate old input and follow the active row by key, falling back to the first row.
     pub fn remap<T>(&mut self, before: &[T], after: &[T], key: Option<&dyn Fn(&T) -> ElementId>) {
-        self.revision = self.revision.wrapping_add(1);
+        self.revision.advance();
         let next = key.and_then(|key| {
             let id = key(before.get(self.active)?);
             // Refreshes that preserve order only need the two active keys.
@@ -147,7 +149,7 @@ impl RowNavigation {
     pub fn bind(&self, table: Stateful<Div>) -> Stateful<Div> {
         let revision = self.revision;
         let dispatch = self.on_request.clone();
-        navigable(table, &self.focus, move |command, window, cx| {
+        navigable(self.press.bind(table), &self.focus, move |command, window, cx| {
             dispatch(
                 RowRequest {
                     revision,
@@ -178,7 +180,8 @@ impl RowNavigation {
             input: RowInput::Click(index),
         };
         let dispatch = self.on_request.clone();
-        row.on_click(move |_, window, cx| dispatch(request, window, cx))
+        self.press
+            .on_click(row, move |_, window, cx| dispatch(request, window, cx))
     }
 }
 

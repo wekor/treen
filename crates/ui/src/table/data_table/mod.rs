@@ -1,22 +1,21 @@
 //! Column definitions, table state and public update operations.
 
 mod actions;
+mod cell;
 mod layout;
 mod page;
 mod view;
 
-pub use actions::{
-    ACTIONS_WIDTH, RowAction, actions, actions_title, chevron_column, expand_icon, next_sort, sort_button,
-    sort_by_figure,
-};
+pub use actions::{ACTIONS_WIDTH, RowAction, actions, actions_title, chevron_column, expand_icon, sort_button};
+pub use treen_base::table::{next_sort, sort_by_figure};
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::*;
 use treen_base::{
-    VirtualList,
-    table::{OnRowRequest, RowNavigation},
+    ListRevision, VirtualList,
+    table::{CellFocus, OnRowRequest, RowNavigation},
 };
 
 use self::page::Page;
@@ -177,6 +176,8 @@ pub struct DataTable<T: 'static, K: 'static = usize> {
     empty: (SharedString, Option<SharedString>),
     navigation: Option<RowNavigation>,
     row_id: Option<RowId<T>>,
+    // Cell controls can own a pending press even in a table without row navigation.
+    positional_rows: ListRevision,
     total: Option<(SharedString, T)>,
     sort: Option<(K, bool)>,
     on_sort: Option<SortHandler<K>>,
@@ -188,7 +189,8 @@ pub struct DataTable<T: 'static, K: 'static = usize> {
     skeleton_requested: Cell<bool>,
     density: RowDensity,
     viewport: Viewport,
-    room: Rc<Cell<Pixels>>,
+    room: Pixels,
+    cell_focus: CellFocus,
     /// All visible rows and the header follow the same horizontal offset.
     x: ScrollHandle,
     swipe: OngoingScroll,
@@ -289,6 +291,7 @@ pub fn new_with_ids<T: 'static, K: PartialEq + 'static>(
         empty: (empty.0.into(), empty.1),
         navigation: None,
         row_id: None,
+        positional_rows: ListRevision::default(),
         total: None,
         sort: None,
         on_sort: None,
@@ -299,7 +302,8 @@ pub fn new_with_ids<T: 'static, K: PartialEq + 'static>(
         skeleton_requested: Cell::new(false),
         density: RowDensity::Regular,
         viewport: Viewport::Embedded,
-        room: Rc::default(),
+        room: Pixels::ZERO,
+        cell_focus: CellFocus::default(),
         x: ScrollHandle::new(),
         swipe: OngoingScroll::default(),
     })
@@ -368,6 +372,9 @@ fn replace_rows<T: 'static, K: 'static>(
         t.skeleton_rows.set(0);
         if let Some(nav) = &mut t.navigation {
             nav.remap(&t.items, &items, t.row_id.as_deref());
+        }
+        if t.row_id.is_none() {
+            t.positional_rows.advance();
         }
         t.items = items;
         cx.notify();
@@ -506,7 +513,8 @@ pub fn set_row_id<T: 'static, K: 'static>(
 }
 
 /// Activate a row by click, Enter or Space. Arrow keys, Home and End only move focus.
-/// Nested controls can stop propagation and handle their own commands.
+/// Nested controls claim a primary press with `window.prevent_default()`.
+/// They retain their own keyboard commands.
 pub fn on_row_click<T: Clone + 'static, V: 'static, K: 'static>(
     table: &Entity<DataTable<T, K>>,
     cx: &mut Context<V>,

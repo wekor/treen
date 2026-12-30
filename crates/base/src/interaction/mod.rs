@@ -18,4 +18,4 @@ pub use tooltip::pointer_tooltip;
 pub(crate) use control::block_primary_press;
 pub(crate) use drag::axis_drag;
 pub(crate) use keys::{ArrowKeys, FocusTarget, vertical_navigation};
-pub(crate) use pressable::{focus_on_press, stored_focus};
+pub(crate) use pressable::{ChildPress, focus_on_press, stored_focus};
