@@ -68,7 +68,7 @@ fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
         let view = view.clone();
         let label = format!("DV-{:06}", i + 1);
         let expanded = expandable && selected == Some(i);
-        treen::clickable(("device", i), cx)
+        treen::Pressable::new(("device", i))
             .role(Role::ListItem)
             .aria_position_in_set(i + 1)
             .aria_size_of_set(count)
@@ -84,6 +84,9 @@ fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
             .items_center()
             .justify_between()
             .text_sm()
+            .line_height(phi())
+            .cursor_pointer()
+            .focus_visible(|s| s.shadow(treen::focus_ring(cx)))
             .bg(if selected == Some(i) {
                 active
             } else {

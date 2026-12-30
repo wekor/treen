@@ -48,6 +48,7 @@ impl Step {
 
 // The group owns focus, selection and event propagation. Only translate
 // navigation keys that have not already been handled by another control.
+#[derive(Clone, Copy)]
 pub(crate) enum ArrowKeys {
     Horizontal,
     Vertical,

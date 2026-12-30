@@ -3,10 +3,10 @@
 use std::{cell::Cell, rc::Rc};
 
 use crate::style::{SectionStyle, refine_section, surface_ring};
-use crate::{ActiveTheme as _, Clickable, LayoutDirection, Sizable, Size, clickable};
+use crate::{ActiveTheme as _, LayoutDirection, Sizable, Size};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use treen_base::ClickHandlers;
+use treen_base::{ClickHandlers, Pressable};
 
 type Cover = Box<dyn FnOnce(Pixels, Pixels) -> AnyElement>;
 
@@ -388,8 +388,14 @@ impl RenderOnce for Card {
                 .take()
                 .or_else(|| self.title.as_ref().and_then(Caption::text));
             let description = self.description.as_ref().and_then(Caption::text);
-            let control = Clickable::container(id, std::mem::take(&mut self.clicks));
-            let root = clickable::styled(control, cx)
+            let ring = crate::focus_ring(cx);
+            let root = Pressable::container(id, std::mem::take(&mut self.clicks))
+                .flex()
+                .items_stretch()
+                .justify_start()
+                .line_height(phi())
+                .cursor_pointer()
+                .focus_visible(move |s| s.shadow(ring))
                 .when_some(label, |root, label| root.accessibility_label(label))
                 .when_some(description, |root, text| root.aria_description(text));
             RenderOnce::render(self.layout(root, true, window, cx), window, cx).into_any_element()

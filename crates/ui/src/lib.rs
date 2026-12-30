@@ -70,7 +70,6 @@ mod text_editor;
 mod button;
 mod calendar;
 mod checkbox;
-mod clickable;
 mod date_picker;
 mod field;
 mod form;
@@ -141,7 +140,6 @@ pub use button::{Button, ButtonColors, ButtonVariant, ButtonVariants, LinkColor}
 pub use calendar::{Calendar, DateSelection};
 pub use card::Card;
 pub use checkbox::Checkbox;
-pub use clickable::{Clickable, clickable};
 pub use collapsible::Collapsible;
 pub use command::{Command, CommandGroup, CommandItem, CommandState, open_command};
 pub use date_picker::DatePicker;
@@ -194,8 +192,7 @@ pub use tooltip::Tooltip;
 pub use treen_assets::LUCIDE_LICENSE;
 #[cfg(feature = "embed")]
 pub use treen_assets::assets;
-pub use treen_base::{LayoutDirection, Transition};
-pub use treen_base::{PopoverState, VirtualList};
+pub use treen_base::{LayoutDirection, PopoverState, Pressable, Transition, VirtualList};
 pub use typography::{Typography, clamped, dash, faint_dash, mono, phrases, text_label, truncated};
 pub use virtual_list::virtual_list;
 

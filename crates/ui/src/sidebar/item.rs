@@ -1,12 +1,12 @@
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use std::rc::Rc;
-use treen_base::{NavigationBranch, NavigationItem, NavigationLevel};
+use treen_base::{NavigationBranch, NavigationItem, NavigationLevel, Pressable};
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::icon::DirectionIcons as _;
 use crate::style::{BADGE_HEIGHT, focus_ring_with_color};
-use crate::{ActiveTheme as _, Clickable, Icon, LayoutDirection, Sizable as _, Size, Tooltip};
+use crate::{ActiveTheme as _, Icon, LayoutDirection, Sizable as _, Size, Tooltip};
 
 type OnClick = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 type DrawSuffix = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
@@ -169,11 +169,11 @@ impl SidebarItem {
     }
 
     /// Render a standalone shortcut with its own Tab stop, without its children.
-    pub fn into_button(self, collapsed: bool, cx: &App) -> Clickable {
+    pub fn into_button(self, collapsed: bool, cx: &App) -> Pressable {
         self.row(collapsed, &NavigationLevel::default(), false, cx)
     }
 
-    pub(super) fn row(self, collapsed: bool, level: &NavigationLevel, guides: bool, cx: &App) -> Clickable {
+    pub(super) fn row(self, collapsed: bool, level: &NavigationLevel, guides: bool, cx: &App) -> Pressable {
         let t = cx.theme();
         let current = self.destination.active;
         let active = current || level.hidden_active;

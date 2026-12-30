@@ -38,7 +38,12 @@ fn a_container_respects_claimed_presses_and_exposes_only_enabled_actions() {
             let node = nodes.values().find(|n| n["aria"]["label"] == "Row").unwrap();
             assert_eq!(supports_action(&node["aria"], "Click"), !disabled);
         });
-        cx.simulate_click(point(px(20.), px(20.)), Modifiers::default());
+        cx.simulate_mouse_down(point(px(20.), px(20.)), MouseButton::Left, Modifiers::default());
+        cx.update(|w, cx| {
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        cx.simulate_mouse_up(point(px(20.), px(20.)), MouseButton::Left, Modifiers::default());
         cx.update(|_, cx| assert_eq!(row.read(cx).count, 0));
         cx.simulate_click(point(px(80.), px(20.)), Modifiers::default());
         cx.update(|_, cx| assert_eq!(row.read(cx).count, usize::from(!disabled)));
