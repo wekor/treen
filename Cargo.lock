@@ -5729,6 +5729,7 @@ version = "0.0.3"
 dependencies = [
  "chrono",
  "gpui",
+ "itoa",
  "log",
  "rust-i18n",
  "serde_json",

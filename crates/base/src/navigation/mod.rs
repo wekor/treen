@@ -11,13 +11,18 @@ mod virtual_navigation;
 
 pub use list::{NavigationRow, navigation_list};
 pub use pagination::{PageItem, Pagination};
-pub use tabs::{tab_list, tab_list_with_ids};
+pub use tabs::{OnTabSelect, TabList, TabListParts, TabSelection, tab_list, tab_list_with_ids, tab_panel};
 pub use tree::{NavigationBranch, NavigationLayout, NavigationLevel, NavigationTree};
 pub use typeahead::Typeahead;
 pub use virtual_navigation::virtual_navigation;
 
 use crate::Pressable;
 use gpui::{ElementId, StatefulInteractiveElement};
+
+/// Mark the current page or location without changing the control's role or focus.
+pub fn current_destination<E: StatefulInteractiveElement>(element: E, current: gpui::accesskit::AriaCurrent) -> E {
+    element.a11y_synthetic_children(move |tree| tree.parent_node().set_aria_current(current))
+}
 
 /// A destination with a stable identity independent of its position or translated label.
 #[derive(Clone)]

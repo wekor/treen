@@ -109,6 +109,10 @@ impl Gallery {
                 Component::Slider if index == 2 => 204.,
                 Component::Accordion => 284.,
                 Component::Stepper if index == 2 => 296.,
+                Component::Stepper if variant.title == "examples.sizes" => 212.,
+                Component::Tabs if variant.title == "examples.tab_styles" => 304.,
+                Component::Tabs if variant.title == "examples.tabs_panel" => 190.,
+                Component::Tabs if variant.title == "examples.tabs_vertical" => 172.,
                 Component::Calendar => 344.,
                 Component::Table if variant.standalone => 362.,
                 Component::Resizable if variant.standalone => 264.,
@@ -131,7 +135,11 @@ impl Gallery {
                 | Component::Textarea
                 | Component::Select
                 | Component::Separator => 336.,
-                Component::Accordion | Component::Alert | Component::DescriptionList | Component::Stepper => 480.,
+                Component::Accordion
+                | Component::Alert
+                | Component::DescriptionList
+                | Component::Stepper
+                | Component::Tabs => 480.,
                 _ => 764.,
             };
             panel

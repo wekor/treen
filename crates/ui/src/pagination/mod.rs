@@ -58,18 +58,6 @@ impl Pagination {
     }
 }
 
-/// Return the part of a gap shown in its menu.
-fn menu_pages(hidden: std::ops::Range<usize>, current: usize) -> std::ops::Range<usize> {
-    if hidden.len() <= MENU_PAGES {
-        return hidden;
-    }
-    if current < hidden.start {
-        hidden.start..hidden.start + MENU_PAGES
-    } else {
-        hidden.end - MENU_PAGES..hidden.end
-    }
-}
-
 impl RenderOnce for Pagination {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let rtl = crate::LayoutDirection::global(cx).is_rtl();
@@ -113,13 +101,13 @@ impl RenderOnce for Pagination {
                 .child(Icon::new(crate::LayoutDirection::global(cx).forward()).with_size(Size::Medium)),
         );
         let items = state.items().map(|item| match item {
-            PageItem::Page(page) if page == current => Button::new(("page", page))
-                .outline()
-                .a11y_synthetic_children(|tree| tree.parent_node().set_aria_current(accesskit::AriaCurrent::Page))
-                .min_w(square)
-                .px(theme.space().s8)
-                .label(page.to_string())
-                .into_any_element(),
+            PageItem::Page(page) if page == current => {
+                treen_base::current_destination(Button::new(("page", page)).outline(), accesskit::AriaCurrent::Page)
+                    .min_w(square)
+                    .px(theme.space().s8)
+                    .label(page.to_string())
+                    .into_any_element()
+            }
             PageItem::Page(page) => go(
                 Some(page),
                 Button::new(("page", page))
@@ -138,7 +126,7 @@ impl RenderOnce for Pagination {
                     .icon(IconName::Ellipsis)
                     .accessibility_label(tr("common.more_pages"))
                     .dropdown_menu(move |mut menu, _, _| {
-                        for page in menu_pages(hidden.clone(), current) {
+                        for page in state.menu_pages(hidden.clone(), MENU_PAGES) {
                             let change = change.clone();
                             menu = menu.item(PopupMenuItem::new(page.to_string()).on_click(move |_, window, cx| {
                                 if let Some(change) = &change {
@@ -168,16 +156,9 @@ impl RenderOnce for Pagination {
 
 #[cfg(test)]
 mod tests {
-    use super::{Pagination, menu_pages};
+    use super::Pagination;
     use crate::tests::{accessibility_nodes, press, themed_app};
     use gpui::{Context, IntoElement, Render, VisualTestContext, Window};
-
-    #[test]
-    fn a_short_gap_lists_every_page_and_a_long_one_those_nearest() {
-        assert_eq!(menu_pages(2..8, 1), 2..8);
-        assert_eq!(menu_pages(4..10_000, 1), 4..104);
-        assert_eq!(menu_pages(2..9_997, 10_000), 9_897..9_997);
-    }
 
     struct Results {
         current: usize,

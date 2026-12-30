@@ -1,20 +1,19 @@
 //! Ordered steps with a current position and optional descriptions. The compact layout uses numbered
-//! markers. The full layout uses icons. Each step delegates activation and focus to Treen's pressable.
+//! markers. The full layout uses icons. Interactive steps use [`Pressable`] for activation and focus.
 //! A vertical stepper places wrapping descriptions and custom content beside the markers.
 
-use std::{cmp::Ordering, rc::Rc};
+use std::rc::Rc;
+use treen_base::Pressable;
+use treen_base::stepper::{self, StepStatus};
 use treen_theme::StatusColor;
 
 use crate::{ActiveTheme as _, Icon, Sizable, Size, tr};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use treen_base::Pressable;
 
 type OnSelect = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
 
-const INDICATOR_SIZE: Pixels = px(44.);
-const DISK_SIZE: Pixels = px(24.);
-const CONNECTOR_INSET: Pixels = px(34.);
+const DEFAULT_MARKER: Pixels = px(44.);
 const CONNECTOR_THICKNESS: Pixels = px(2.);
 // The current step stays highlighted independently of keyboard focus.
 const CURRENT_STEP_SPREAD: Pixels = px(4.);
@@ -22,6 +21,10 @@ const CURRENT_STEP_SPREAD: Pixels = px(4.);
 const VERTICAL_CONNECTOR_GAP: Pixels = px(6.);
 
 /// An ordered sequence of steps with a controlled current index.
+///
+/// [`Sizable`] sets the marker size for every step on either axis. Extra small
+/// and small use compact 20 and 24 px disks. Medium (default) and large use
+/// 44 and 52 px icon markers. Passing pixels sets the side of an icon marker.
 #[derive(IntoElement)]
 #[must_use]
 pub struct Stepper {
@@ -148,17 +151,6 @@ impl StepperItem {
         self
     }
 
-    fn status(&self, index: usize, current: usize) -> StepStatus {
-        if self.error {
-            return StepStatus::Failed;
-        }
-        match index.cmp(&current) {
-            Ordering::Less => StepStatus::Completed,
-            Ordering::Equal => StepStatus::Current,
-            Ordering::Greater => StepStatus::Upcoming,
-        }
-    }
-
     fn describe<E: StatefulInteractiveElement>(&self, element: E, index: usize, status: StepStatus) -> E {
         let label = if self.title.is_empty() {
             (index + 1).to_string().into()
@@ -187,14 +179,6 @@ impl ParentElement for StepperItem {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum StepStatus {
-    Completed,
-    Current,
-    Failed,
-    Upcoming,
-}
-
 impl RenderOnce for Stepper {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let accessible = window.is_a11y_active();
@@ -202,101 +186,116 @@ impl RenderOnce for Stepper {
         let selected = self.step;
         let on_select = self.on_select;
         let vertical = self.axis == Axis::Vertical;
-        div()
-            .id(self.id)
-            .role(if on_select.is_some() { Role::Group } else { Role::List })
+        let size = StepSize::new(self.size);
+        stepper::root(self.id, on_select.is_some())
             .w_full()
             .flex()
             .when(vertical, |root| root.flex_col())
             .children(self.items.into_iter().enumerate().map(|(i, mut item)| {
-                let status = item.status(i, selected);
+                let status = StepStatus::at(i, selected, item.error);
                 let last = i + 1 == count;
                 let id = ("stepper-step", i);
                 // Keep the button at the same ID path when the axis changes.
                 if let Some(on_select) = on_select.clone() {
-                    let ring = crate::focus_ring(cx);
                     let button = Pressable::new(id)
-                        .flex()
-                        .items_stretch()
-                        .justify_start()
                         .line_height(phi())
                         .cursor_pointer()
-                        .focus_visible(move |s| s.shadow(ring))
+                        .focus_visible(|s| s.shadow(crate::focus_ring(cx)))
                         .disabled(item.disabled)
                         .when(accessible, |button| item.describe(button, i, status))
                         .when(item.disabled, |b| b.cursor_default())
                         .on_click(move |_, window, cx| on_select(&i, window, cx));
                     if vertical {
-                        let body = vertical_body(i, self.size, &mut item, cx);
-                        let header = vertical_header(button, self.size, i, item, status, cx);
-                        return vertical_step(div(), self.size, header, body, status, last, cx);
+                        let body = vertical_body(i, size, &mut item, cx);
+                        let header = vertical_header(button, size, i, item, status, cx);
+                        return vertical_step(div(), size, header, body, status, last, cx);
                     }
-                    return draw_step(button, self.size, i, item, status, last, cx).into_any_element();
+                    return draw_step(button, size, i, item, status, last, cx).into_any_element();
                 }
 
                 item.disabled = true;
                 // Keep the child ID path stable when an accessibility client connects.
                 let entry = (accessible || !item.children.is_empty()).then(|| {
                     div().id(id).when(accessible, |entry| {
-                        let entry = entry
-                            .role(Role::ListItem)
-                            .aria_position_in_set(i + 1)
-                            .aria_size_of_set(count);
+                        let entry = stepper::list_item(entry, i, count);
                         item.describe(entry, i, status)
                     })
                 });
                 if vertical {
-                    let body = vertical_body(i, self.size, &mut item, cx);
-                    let header = vertical_header(div(), self.size, i, item, status, cx);
+                    let body = vertical_body(i, size, &mut item, cx);
+                    let header = vertical_header(div(), size, i, item, status, cx);
                     return match entry {
-                        Some(entry) => vertical_step(entry, self.size, header, body, status, last, cx),
-                        None => vertical_step(div(), self.size, header, body, status, last, cx),
+                        Some(entry) => vertical_step(entry, size, header, body, status, last, cx),
+                        None => vertical_step(div(), size, header, body, status, last, cx),
                     };
                 }
                 match entry {
-                    Some(entry) => draw_step(entry, self.size, i, item, status, last, cx).into_any_element(),
-                    None => draw_step(div(), self.size, i, item, status, last, cx).into_any_element(),
+                    Some(entry) => draw_step(entry, size, i, item, status, last, cx).into_any_element(),
+                    None => draw_step(div(), size, i, item, status, last, cx).into_any_element(),
                 }
             }))
     }
 }
 
-fn is_compact(size: Size) -> bool {
-    matches!(size, Size::XSmall | Size::Small)
+#[derive(Clone, Copy)]
+struct StepSize {
+    marker: Pixels,
+    icon: Size,
+    title: Rems,
+    detail: Rems,
+    compact: bool,
 }
 
-fn marker_size(size: Size) -> Pixels {
-    if is_compact(size) { DISK_SIZE } else { INDICATOR_SIZE }
-}
+impl StepSize {
+    fn new(size: Size) -> Self {
+        let (marker, title, detail) = match size {
+            Size::XSmall => (px(20.), rems(0.75), rems(0.75)),
+            Size::Small => (px(24.), rems(0.875), rems(0.875)),
+            Size::Medium => (DEFAULT_MARKER, rems(1.), rems(0.875)),
+            Size::Large => (px(52.), rems(1.125), rems(1.)),
+            Size::Size(side) => (side.max(px(0.)), rems(1.), rems(0.875)),
+        };
+        Self {
+            marker,
+            icon: match size {
+                // Explicit pixels describe the marker, not the glyph inside it.
+                Size::Size(_) => Size::Size(marker * (16. / DEFAULT_MARKER.as_f32())),
+                preset => preset,
+            },
+            title,
+            detail,
+            compact: matches!(size, Size::XSmall | Size::Small),
+        }
+    }
 
-fn connector_color(size: Size, status: StepStatus, cx: &App) -> Hsla {
-    let t = cx.theme();
-    match (status, is_compact(size)) {
-        (StepStatus::Completed, _) => t.primary,
-        (_, true) => t.muted,
-        (_, false) => t.border,
+    fn connector_color(self, status: StepStatus, cx: &App) -> Hsla {
+        let t = cx.theme();
+        match status {
+            StepStatus::Completed => t.primary,
+            _ if self.compact => t.muted,
+            _ => t.border,
+        }
     }
 }
 
 /// Render the marker beside the title and description of a vertical step.
 fn vertical_header<E: Styled + InteractiveElement + ParentElement>(
     mut header: E,
-    size: Size,
+    size: StepSize,
     i: usize,
     item: StepperItem,
     status: StepStatus,
     cx: &App,
 ) -> E {
     let t = cx.theme();
-    let compact = is_compact(size);
-    let marker = if compact {
-        disk(i, item.icon, status, item.disabled, cx)
+    let marker = if size.compact {
+        disk(size, i, item.icon, status, item.disabled, cx)
     } else {
-        indicator(item.icon, status, cx).flex_none()
+        indicator(size, item.icon, status, cx).flex_none()
     };
     let mut title = div()
         .font_weight(FontWeight::SEMIBOLD)
-        .map(|d| if compact { d.text_sm() } else { d.text_base() })
+        .text_size(size.title)
         .when(status == StepStatus::Current, |d| d.text_color(t.primary));
     if !item.disabled {
         let group = SharedString::from(format!("stepper-{i}"));
@@ -306,15 +305,17 @@ fn vertical_header<E: Styled + InteractiveElement + ParentElement>(
     let text = div()
         .flex_1()
         .min_w_0()
-        .min_h(marker_size(size))
+        .min_h(size.marker)
         .flex()
         .flex_col()
         .justify_center()
         .children((!item.title.is_empty()).then(|| title.child(item.title)))
-        .children(
-            item.description
-                .map(|detail| div().text_sm().text_color(t.muted_foreground).child(detail)),
-        );
+        .children(item.description.map(|detail| {
+            div()
+                .text_size(size.detail)
+                .text_color(t.muted_foreground)
+                .child(detail)
+        }));
     header
         .flex()
         .items_start()
@@ -325,12 +326,12 @@ fn vertical_header<E: Styled + InteractiveElement + ParentElement>(
 }
 
 // Scope custom controls separately from the header and from every other step's controls.
-fn vertical_body(i: usize, size: Size, item: &mut StepperItem, cx: &App) -> Option<Stateful<Div>> {
+fn vertical_body(i: usize, size: StepSize, item: &mut StepperItem, cx: &App) -> Option<Stateful<Div>> {
     let space = cx.theme().space();
     (!item.children.is_empty()).then(|| {
         div()
             .id(("stepper-body", i))
-            .pl(marker_size(size) + space.s12)
+            .pl(size.marker + space.s12)
             .pt(space.s8)
             .flex()
             .flex_col()
@@ -343,7 +344,7 @@ fn vertical_body(i: usize, size: Size, item: &mut StepperItem, cx: &App) -> Opti
 /// Stack a vertical step's header over its content and draw the line to the next marker.
 fn vertical_step<E: Styled + ParentElement + IntoElement>(
     step: E,
-    size: Size,
+    size: StepSize,
     header: impl IntoElement,
     body: Option<Stateful<Div>>,
     status: StepStatus,
@@ -351,7 +352,7 @@ fn vertical_step<E: Styled + ParentElement + IntoElement>(
     cx: &App,
 ) -> AnyElement {
     let t = cx.theme();
-    let marker = marker_size(size);
+    let marker = size.marker;
     let line = (!last).then(|| {
         div()
             .absolute()
@@ -359,7 +360,7 @@ fn vertical_step<E: Styled + ParentElement + IntoElement>(
             .top(marker + VERTICAL_CONNECTOR_GAP)
             .bottom(VERTICAL_CONNECTOR_GAP)
             .w(CONNECTOR_THICKNESS)
-            .bg(connector_color(size, status, cx))
+            .bg(size.connector_color(status, cx))
     });
     step.relative()
         .flex()
@@ -371,25 +372,8 @@ fn vertical_step<E: Styled + ParentElement + IntoElement>(
         .into_any_element()
 }
 
-fn draw_step<E: Styled + InteractiveElement + ParentElement>(
-    base: E,
-    size: Size,
-    i: usize,
-    item: StepperItem,
-    status: StepStatus,
-    last: bool,
-    cx: &App,
-) -> E {
-    let base = base.relative().flex_1().min_w_0().flex().flex_col().items_center();
-    if is_compact(size) {
-        small_step(base, i, item, status, last, cx)
-    } else {
-        step(base, i, item, status, last, cx)
-    }
-}
-
 /// Render the bordered icon marker of the full layout.
-fn indicator(icon: Option<Icon>, status: StepStatus, cx: &App) -> Div {
+fn indicator(size: StepSize, icon: Option<Icon>, status: StepStatus, cx: &App) -> Div {
     let t = cx.theme();
     let (edge, fill, glyph) = match status {
         StepStatus::Completed => (t.primary, t.primary, t.primary_foreground),
@@ -402,7 +386,7 @@ fn indicator(icon: Option<Icon>, status: StepStatus, cx: &App) -> Div {
         StepStatus::Upcoming => (t.strong_border(), t.background, t.muted_foreground),
     };
     div()
-        .size(INDICATOR_SIZE)
+        .size(size.marker)
         .rounded(t.radius().r14)
         .border_1()
         .border_color(edge)
@@ -416,15 +400,15 @@ fn indicator(icon: Option<Icon>, status: StepStatus, cx: &App) -> Div {
                 BoxShadow::new(px(0.), px(0.), edge.opacity(0.14)).spread_radius(CURRENT_STEP_SPREAD),
             ])
         })
-        .children(icon.map(|icon| icon.with_size(Size::Medium)))
+        .children(icon.map(|icon| icon.with_size(size.icon)))
 }
 
 /// Render the numbered marker of the compact layout.
-fn disk(i: usize, icon: Option<Icon>, status: StepStatus, disabled: bool, cx: &App) -> Div {
+fn disk(size: StepSize, i: usize, icon: Option<Icon>, status: StepStatus, disabled: bool, cx: &App) -> Div {
     let t = cx.theme();
     let hover = t.secondary_hover();
     div()
-        .size(DISK_SIZE)
+        .size(size.marker)
         .flex_none()
         .rounded_full()
         .flex()
@@ -443,25 +427,14 @@ fn disk(i: usize, icon: Option<Icon>, status: StepStatus, disabled: bool, cx: &A
             d.hover(move |d| d.bg(hover))
         })
         .child(match icon {
-            Some(icon) => icon.small().into_any_element(),
+            Some(icon) => icon.with_size(size.icon).into_any_element(),
             None => div().child((i + 1).to_string()).into_any_element(),
         })
 }
 
-// Center the line on the markers and leave the same inset at both ends.
-fn connector(marker: Pixels, inset: Pixels, color: Hsla) -> Div {
-    div()
-        .absolute()
-        .top((marker - CONNECTOR_THICKNESS) * 0.5)
-        .left(relative(0.5))
-        .right(relative(-0.5))
-        .mx(inset)
-        .h(CONNECTOR_THICKNESS)
-        .bg(color)
-}
-
-fn step<E: Styled + InteractiveElement + ParentElement>(
-    mut button: E,
+fn draw_step<E: Styled + InteractiveElement + ParentElement>(
+    button: E,
+    size: StepSize,
     i: usize,
     item: StepperItem,
     status: StepStatus,
@@ -469,16 +442,37 @@ fn step<E: Styled + InteractiveElement + ParentElement>(
     cx: &App,
 ) -> E {
     let t = cx.theme();
-    let indicator = indicator(item.icon, status, cx);
     let line = (!last).then(|| {
-        connector(
-            INDICATOR_SIZE,
-            CONNECTOR_INSET,
-            connector_color(Size::Medium, status, cx),
-        )
+        let gap = if size.compact { t.space().s4 } else { t.space().s12 };
+        div()
+            .absolute()
+            .top((size.marker - CONNECTOR_THICKNESS) * 0.5)
+            .left(relative(0.5))
+            .right(relative(-0.5))
+            .mx(size.marker * 0.5 + gap)
+            .h(CONNECTOR_THICKNESS)
+            .bg(size.connector_color(status, cx))
     });
+    let mut button = button
+        .relative()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .children(line);
+    if size.compact {
+        return button
+            .gap(t.space().s8)
+            .text_size(size.title)
+            .child(disk(size, i, item.icon, status, item.disabled, cx))
+            .children((item.children.is_empty() && !item.title.is_empty()).then_some(item.title))
+            .children(item.children);
+    }
+
+    let indicator = indicator(size, item.icon, status, cx);
     let mut title = div()
-        .text_base()
+        .text_size(size.title)
         .font_weight(FontWeight::SEMIBOLD)
         .when(status == StepStatus::Current, |d| d.text_color(t.primary));
     if !item.disabled {
@@ -490,62 +484,100 @@ fn step<E: Styled + InteractiveElement + ParentElement>(
         .px(t.space().s12)
         .text_center()
         .gap(t.space().s4)
-        .children(line)
         .child(div().mb(t.space().s8).child(indicator))
         .child(title.child(item.title))
         // Reserve a line for missing descriptions to keep titles aligned.
         .child(
             div()
-                .text_sm()
+                .text_size(size.detail)
                 .text_color(t.muted_foreground)
                 .child(item.description.unwrap_or_else(|| "\u{a0}".into())),
         )
 }
 
-/// Render a compact marker and connector above the supplied content.
-fn small_step<E: Styled + InteractiveElement + ParentElement>(
-    button: E,
-    i: usize,
-    item: StepperItem,
-    status: StepStatus,
-    last: bool,
-    cx: &App,
-) -> E {
-    let t = cx.theme();
-    let disk = disk(i, item.icon, status, item.disabled, cx);
-    let line = (!last).then(|| {
-        let inset = DISK_SIZE * 0.5 + t.space().s4;
-        connector(DISK_SIZE, inset, connector_color(Size::Small, status, cx))
-    });
-    button
-        .gap(t.space().s8)
-        .text_sm()
-        .children(line)
-        .child(disk)
-        .children((item.children.is_empty() && !item.title.is_empty()).then_some(item.title))
-        .children(item.children)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{StepStatus, Stepper, StepperItem};
+    use super::{Stepper, StepperItem};
     use crate::{
-        Button, Sizable as _,
+        ActiveTheme as _, Button, Pressable, Sizable as _, Size,
         tests::{accessibility_nodes, press, themed_app},
         tr,
     };
     use gpui::{
-        Axis, Context, InteractiveElement as _, IntoElement, ParentElement, Render, StatefulInteractiveElement as _,
-        Styled as _, Window, div, px,
+        Axis, Context, InteractiveElement as _, IntoElement, Modifiers, ParentElement, Render,
+        StatefulInteractiveElement as _, Styled as _, Window, div, px, size,
     };
 
     #[test]
-    fn failure_takes_priority_even_when_the_current_index_passes_the_last_step() {
-        let step = StepperItem::new();
-        assert_eq!(step.status(0, usize::MAX), StepStatus::Completed);
-        let failed = step.error(true);
-        for current in [0, 1, usize::MAX] {
-            assert_eq!(failed.status(1, current), StepStatus::Failed);
+    fn sized_steps_keep_connectors_centered_and_content_clear_of_the_marker() {
+        struct Sample {
+            axis: Axis,
+            size: Size,
+            selected: Option<usize>,
+        }
+
+        impl Render for Sample {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let mut first = StepperItem::new().title("First");
+                if self.axis == Axis::Vertical {
+                    first = first.child(div().size(px(8.)).debug_selector(|| "note".into()));
+                }
+                div().w(px(360.)).child(
+                    Stepper::new("steps")
+                        .axis(self.axis)
+                        .with_size(self.size)
+                        .selected_index(1)
+                        .items([first, StepperItem::new().title("Second")])
+                        .on_select(cx.listener(|s, &index, _, _| s.selected = Some(index))),
+                )
+            }
+        }
+
+        let mut app = themed_app();
+        let (view, cx) = app.add_window_view(|_, _| Sample {
+            axis: Axis::Horizontal,
+            size: Size::Medium,
+            selected: None,
+        });
+        for (preset, side) in [
+            (Size::XSmall, 20.),
+            (Size::Small, 24.),
+            (Size::Medium, 44.),
+            (Size::Large, 52.),
+            (px(36.).into(), 36.),
+        ] {
+            for axis in [Axis::Horizontal, Axis::Vertical] {
+                let marker = cx.update(|w, cx| {
+                    view.update(cx, |s, cx| {
+                        s.axis = axis;
+                        s.size = preset;
+                        s.selected = None;
+                        cx.notify();
+                    });
+                    w.draw(cx).clear(cx);
+                    let quads = w.painted_quads();
+                    let filled = quads
+                        .iter()
+                        .filter(|q| q.background.as_solid() == Some(cx.theme().primary))
+                        .map(|q| q.bounds.map(|p| px(p.as_f32() / w.scale_factor())));
+                    let marker = filled.clone().find(|b| b.size.width == b.size.height).unwrap();
+                    let line = filled.clone().find(|b| b.size.width != b.size.height).unwrap();
+                    assert_eq!(marker.size, size(px(side), px(side)), "{preset:?} {axis:?}");
+                    if axis == Axis::Horizontal {
+                        assert_eq!(line.center().y, marker.center().y);
+                        assert!(line.left() > marker.right());
+                    } else {
+                        assert_eq!(line.center().x, marker.center().x);
+                        assert!(line.top() > marker.bottom());
+                    }
+                    marker
+                });
+                if axis == Axis::Vertical {
+                    assert_eq!(cx.debug_bounds("note").unwrap().left(), marker.right() + px(12.));
+                }
+                cx.simulate_click(marker.center(), Modifiers::default());
+                cx.update(|_, cx| assert_eq!(view.read(cx).selected, Some(0)));
+            }
         }
     }
 
@@ -690,9 +722,10 @@ mod tests {
     }
 
     #[test]
-    fn changing_axis_keeps_keyboard_focus_on_the_same_step() {
+    fn resizing_and_changing_axis_keep_keyboard_focus_on_the_same_step() {
         struct Setup {
             axis: Axis,
+            size: Size,
             selected: Vec<usize>,
         }
 
@@ -700,6 +733,7 @@ mod tests {
             fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
                 Stepper::new("setup")
                     .axis(self.axis)
+                    .with_size(self.size)
                     .items(["General", "Access", "Files"].map(|title| StepperItem::new().title(title)))
                     .on_select(cx.listener(|this, index: &usize, _, _| this.selected.push(*index)))
             }
@@ -708,6 +742,7 @@ mod tests {
         let mut app = themed_app();
         let (view, cx) = app.add_window_view(|_, _| Setup {
             axis: Axis::Horizontal,
+            size: Size::Medium,
             selected: Vec::new(),
         });
         cx.update(|w, cx| {
@@ -715,17 +750,23 @@ mod tests {
             w.focus_next(cx);
             w.focus_next(cx);
         });
-        for axis in [Axis::Vertical, Axis::Horizontal] {
+        for (axis, size) in [
+            (Axis::Horizontal, Size::XSmall),
+            (Axis::Vertical, Size::Large),
+            (Axis::Vertical, px(36.).into()),
+            (Axis::Horizontal, Size::Small),
+        ] {
             cx.update(|w, cx| {
                 view.update(cx, |this, cx| {
                     this.axis = axis;
+                    this.size = size;
                     cx.notify();
                 });
                 w.draw(cx).clear(cx);
             });
             press(cx, "enter");
         }
-        cx.update(|_, cx| assert_eq!(view.read(cx).selected, [1, 1]));
+        cx.update(|_, cx| assert_eq!(view.read(cx).selected, [1; 4]));
     }
 
     #[test]
@@ -739,7 +780,7 @@ mod tests {
                     .small()
                     .items(["General", "Access"].map(|title| {
                         StepperItem::new().title(title).child(
-                            crate::Pressable::new("header")
+                            Pressable::new("header")
                                 .accessibility_label("Edit")
                                 .child("Edit")
                                 .on_click(cx.listener(move |this, _, _, _| this.0.push(title))),
