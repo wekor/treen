@@ -1,6 +1,6 @@
 //! Non-modal popup state. The trigger is a normal pressable and keeps its own focus target.
 
-use super::{POPUP_PRIORITY, PopupAction};
+use super::{FocusReturn, POPUP_PRIORITY, PopupAction};
 use gpui::*;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -21,7 +21,7 @@ pub struct PopoverState {
     change: Option<PopoverChange>,
     bounds: Option<Bounds<Pixels>>,
     focus: FocusHandle,
-    trigger: WeakFocusHandle,
+    trigger: FocusReturn,
 }
 
 impl Focusable for PopoverState {
@@ -46,10 +46,10 @@ impl PopoverState {
             change: None,
             bounds: None,
             focus: cx.focus_handle(),
-            trigger: trigger.downgrade(),
+            trigger: FocusReturn::only_rendered(trigger),
         });
         state.update(cx, |s, cx| {
-            s.trigger = trigger.downgrade();
+            s.trigger = FocusReturn::only_rendered(trigger);
             s.controlled = open.is_some();
             s.change = change;
             if let Some(open) = open
@@ -133,7 +133,7 @@ impl PopoverState {
             if !self.focus.contains_focused(window, cx) {
                 self.focus.focus(window, cx);
             }
-        } else if let Some(trigger) = self.trigger.upgrade() {
+        } else if let Some(trigger) = self.trigger.resolve(window) {
             trigger.focus(window, cx);
         } else {
             window.blur(cx);

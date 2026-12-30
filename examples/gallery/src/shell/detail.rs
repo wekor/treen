@@ -14,7 +14,7 @@ use crate::{pages::Variant, tr};
 const CONTENT_WIDTH: Pixels = px(764.);
 
 impl Gallery {
-    pub(super) fn detail(&self, page: Component, cx: &mut Context<Self>) -> Div {
+    pub(super) fn detail(&self, page: Component, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let variants = page.variants();
         let sections = [(0, &variants[0]), (0, page.usage())]
             .into_iter()
@@ -39,7 +39,7 @@ impl Gallery {
             .children(
                 sections
                     .enumerate()
-                    .map(|(section, (index, variant))| self.section(page, section, index, variant, cx)),
+                    .map(|(section, (index, variant))| self.section(page, section, index, variant, window, cx)),
             )
             .vertical_scrollbar(&self.detail);
         div().flex_1().min_w_0().h_full().child(viewport)
@@ -51,6 +51,7 @@ impl Gallery {
         section: usize,
         index: usize,
         variant: &Variant,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let space = cx.theme().space();
@@ -103,7 +104,7 @@ impl Gallery {
                 .py(space.s16)
                 .child(code(snippet, cx))
         } else {
-            let preview = self.examples.render(page, variant, index, false, cx);
+            let preview = self.examples.render(page, variant, index, false, window, cx);
             let height = match page {
                 Component::Slider if index == 2 => 204.,
                 Component::Accordion => 284.,

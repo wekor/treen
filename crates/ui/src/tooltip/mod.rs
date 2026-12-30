@@ -90,12 +90,11 @@ impl Render for Tooltip {
                 .child(build(window, cx)),
         };
         // Keep the bubble clear of the pointer.
-        div().child(
-            div()
-                .m(margin)
-                .child(bubble)
-                .with_animation("tooltip-in", Animation::new(fade), |d, t| d.opacity(t)),
-        )
+        div().child(div().m(margin).child(bubble.with_animation(
+            "tooltip-in",
+            Animation::new(fade),
+            crate::animation::fade,
+        )))
     }
 }
 
@@ -115,14 +114,16 @@ mod tests {
             div()
                 .flex()
                 .children(self.0.iter().cloned().enumerate().map(|(i, count)| {
-                    div().id(("target", i)).size(px(40.)).tooltip(move |w, cx| {
-                        let count = count.clone();
-                        Tooltip::element(move |_, _| {
-                            count.set(count.get() + 1);
-                            div().size(px(16.))
+                    crate::Pressable::new(("target", i))
+                        .size(px(40.))
+                        .tooltip(move |w, cx| {
+                            let count = count.clone();
+                            Tooltip::element(move |_, _| {
+                                count.set(count.get() + 1);
+                                div().size(px(16.))
+                            })
+                            .build(w, cx)
                         })
-                        .build(w, cx)
-                    })
                 }))
         }
     }
@@ -209,6 +210,110 @@ mod tests {
         press(cx, "escape");
         assert_eq!(renders.get(), blurred);
         assert_eq!(dismissals.get(), 2);
+    }
+
+    #[test]
+    fn pointer_hint_follows_occlusion_without_a_mouse_move() {
+        use crate::{ActiveTheme as _, Button, clamped, tests::themed_app, truncated};
+        use gpui::{Background, Entity, Modifiers, StyleRefinement, VisualTestContext};
+
+        struct Targets;
+        impl Render for Targets {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let text = "A long filename that extends beyond the edge of this label";
+                div()
+                    .flex()
+                    .flex_col()
+                    .w(px(160.))
+                    .child(
+                        Button::new("save")
+                            .label("Save")
+                            .tooltip("Save changes")
+                            .w_full()
+                            .h(px(40.)),
+                    )
+                    .child(truncated("single", text).h(px(40.)))
+                    .child(clamped("multiple", text).h(px(40.)))
+                    .child(
+                        Button::new("disabled")
+                            .disabled(true)
+                            .label("Send")
+                            .tooltip("Select a recipient")
+                            .w_full()
+                            .h(px(40.)),
+                    )
+            }
+        }
+
+        struct Page {
+            targets: Entity<Targets>,
+            cached: bool,
+            covered: bool,
+        }
+
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let page = div().relative().size_full();
+                let page = if self.cached {
+                    page.child(self.targets.clone().cached(StyleRefinement::default().size_full()))
+                } else {
+                    page.child(self.targets.clone())
+                };
+                if self.covered {
+                    page.child(div().absolute().inset_0().occlude())
+                } else {
+                    page
+                }
+            }
+        }
+
+        for cached in [false, true] {
+            let mut app = themed_app();
+            let (page, cx) = app.add_window_view(|_, cx| {
+                cx.set_reduce_motion(true);
+                Page {
+                    targets: cx.new(|_| Targets),
+                    cached,
+                    covered: false,
+                }
+            });
+            let visible = |cx: &mut VisualTestContext| {
+                cx.run_until_parked();
+                cx.update(|w, cx| {
+                    let bubble: Background = cx.theme().foreground.into();
+                    w.painted_quads().iter().any(|q| q.background == bubble)
+                })
+            };
+            let cover = |covered, cx: &mut VisualTestContext| {
+                page.update(cx, |page, cx| {
+                    page.covered = covered;
+                    cx.notify();
+                });
+            };
+            cx.update(|w, cx| w.draw(cx).clear(cx));
+            for y in [20., 60., 100., 140.] {
+                cx.simulate_mouse_move(point(px(75.), px(y)), None, Modifiers::default());
+                assert!(!visible(cx));
+                cx.executor().advance_clock(Duration::from_millis(700));
+                assert!(visible(cx), "cached={cached} y={y}");
+                cover(true, cx);
+                assert!(!visible(cx));
+                cover(false, cx);
+                assert!(visible(cx));
+                cx.simulate_mouse_move(point(px(320.), px(160.)), None, Modifiers::default());
+                assert!(!visible(cx));
+            }
+            // Cover the trigger before GPUI's delay expires, then exit while hidden.
+            cx.simulate_mouse_move(point(px(75.), px(20.)), None, Modifiers::default());
+            cx.run_until_parked();
+            cover(true, cx);
+            assert!(!visible(cx));
+            cx.executor().advance_clock(Duration::from_millis(700));
+            assert!(!visible(cx));
+            cx.simulate_mouse_move(point(px(320.), px(160.)), None, Modifiers::default());
+            cover(false, cx);
+            assert!(!visible(cx));
+        }
     }
 
     #[test]

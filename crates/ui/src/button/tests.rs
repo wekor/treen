@@ -8,6 +8,47 @@ use std::sync::Arc;
 use treen_theme::StatusColor;
 
 #[test]
+fn the_ring_follows_keyboard_focus_and_disappears_on_pointer_input() {
+    use crate::tests::dispatch_key;
+    use gpui::{App, point};
+
+    struct Actions;
+    impl Render for Actions {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .flex()
+                .child(Button::new("save").label("Save").tooltip("Save changes"))
+                .child(Button::new("skip").label("Disabled").disabled(true))
+                .child(Button::new("delete").destructive().label("Delete"))
+        }
+    }
+
+    let mut app = HeadlessAppContext::new(Arc::new(NoopTextSystem::new()));
+    let window = app
+        .open_window(size(px(480.), px(160.)), crate::init(|_, _| Actions))
+        .unwrap();
+    app.update_window(window.into(), |_, w, cx| {
+        let edges = [cx.theme().ring, cx.theme().destructive.opacity(0.4)];
+        let rings = |w: &mut Window, cx: &mut App| {
+            w.draw(cx).clear(cx);
+            let quads = w.painted_quads();
+            edges.map(|color| quads.iter().any(|q| q.border_color == color))
+        };
+        w.blur(cx);
+        assert_eq!(rings(w, cx), [false, false]);
+        dispatch_key("tab", w, cx);
+        assert_eq!(rings(w, cx), [true, false]);
+        dispatch_key("tab", w, cx);
+        assert_eq!(rings(w, cx), [false, true]);
+        w.simulate_mouse_move(point(px(400.), px(100.)), cx);
+        assert_eq!(rings(w, cx), [false, false]);
+        dispatch_key("shift-tab", w, cx);
+        assert_eq!(rings(w, cx), [true, false]);
+    })
+    .unwrap();
+}
+
+#[test]
 fn copy_confirmation_updates_the_accessible_button_name() {
     use crate::tests::{accessibility_nodes, press};
     struct Copy;
@@ -37,6 +78,15 @@ fn copy_confirmation_updates_the_accessible_button_name() {
             let hint = nodes.values().find(|n| n["aria"]["role"] == role).expect(role);
             assert_eq!(hint["aria"]["label"], crate::tr("common.copied"), "{role}");
         }
+    });
+    cx.run_until_parked();
+    cx.executor().advance_clock(std::time::Duration::from_secs(2));
+    cx.run_until_parked();
+    cx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        let nodes = accessibility_nodes(w);
+        let button = nodes.values().find(|n| n["aria"]["role"] == "Button").unwrap();
+        assert_eq!(button["aria"]["label"], crate::tr("common.copy"));
     });
 }
 

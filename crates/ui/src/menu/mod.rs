@@ -10,7 +10,7 @@ mod view;
 
 pub(crate) use context_menu::OpenContextMenu;
 pub use context_menu::{ContextMenuExt, context_menus, open_context_menu};
-pub(super) use context_menu::{context_menu_source, open_context_menu_for};
+pub(super) use context_menu::{MenuOrigin, context_menu_source, open_context_menu_for};
 pub use dropdown::{DropdownMenu, DropdownMenuPopover};
 pub use item::{PopupMenuEntry, PopupMenuItem, PopupMenuSub};
 
@@ -59,6 +59,15 @@ impl Panel {
     }
 }
 
+impl PopupMenuEntry {
+    fn menu_row(&self) -> MenuRow<'_> {
+        MenuRow {
+            label: self.content().accessible_name(),
+            submenu: matches!(self, Self::Sub(_)),
+        }
+    }
+}
+
 impl MenuPanel for Panel {
     fn row_count(&self) -> usize {
         self.entries.len()
@@ -68,12 +77,15 @@ impl MenuPanel for Panel {
         let Row::Entry(entry) = self.entries.get(index)? else {
             return None;
         };
-        let content = entry.content();
-        (!content.disabled).then(|| MenuRow {
-            label: content.accessible_name(),
-            submenu: matches!(entry, PopupMenuEntry::Sub(_)),
-        })
+        (!entry.content().disabled).then(|| entry.menu_row())
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Presentation {
+    Inline,
+    Dropdown,
+    Context,
 }
 
 /// Shared content and presentation for dropdown and context menus.
@@ -82,7 +94,7 @@ impl MenuPanel for Panel {
 /// when opened and share its focus target.
 pub struct PopupMenu {
     state: MenuState<Panel>,
-    context_menu: bool,
+    presentation: Presentation,
 }
 
 impl EventEmitter<DismissEvent> for PopupMenu {}
@@ -107,7 +119,7 @@ impl PopupMenu {
         };
         let root = Self {
             state: MenuState::new(panel, focus),
-            context_menu: false,
+            presentation: Presentation::Inline,
         };
         let mut menu = build(root, window, cx);
         let entries = &mut menu.panel_mut().entries;
@@ -166,7 +178,7 @@ impl PopupMenu {
 
     fn minimum_width(&self, depth: usize, window: &Window) -> Pixels {
         self.state.levels()[depth].panel.min_w.unwrap_or_else(|| {
-            if self.context_menu {
+            if self.presentation == Presentation::Context {
                 rems(9.).to_pixels(window.rem_size())
             } else if depth == 0 {
                 rems(8.).to_pixels(window.rem_size())

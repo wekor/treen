@@ -5,6 +5,11 @@ use treen_base::{Modal, Transition, focus_within};
 use super::{ModalStack, Writer, dismiss, forget};
 use crate::{ActiveTheme as _, AlertDialog, Dialog, Sheet, alert_dialog, dialog, sheet};
 
+// GPUI runs deferred prepaint and paint in priority order. Keep notifications
+// above the modal stack and its popups, even for hosts mounting layers manually.
+const MODAL_PRIORITY: usize = 10;
+const NOTIFICATION_PRIORITY: usize = usize::MAX;
+
 // Dialogs settle vertically while sheets slide in from their attached edge.
 const SETTLE: Pixels = px(4.);
 
@@ -57,7 +62,7 @@ pub fn modal_layers(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
         .chain(layers.dialogs.iter_mut())
         .map(|l| Shown {
             id: l.id,
-            focus: l.focus.clone(),
+            focus: l.scope.handle.clone(),
             writer: l.overlay.writer.clone(),
             closing: l.closing,
             unseen: std::mem::take(&mut l.unseen),
@@ -91,22 +96,27 @@ fn layer(index: usize, topmost: bool, l: Shown, shown: f32, window: &mut Window,
     } = l;
     let backdrop = div().size_full().bg(Hsla::black().opacity(0.1)).opacity(shown);
     let alert = matches!(writer, Writer::Alert(_));
-    let settle = crate::animation::fade_slide(-SETTLE);
+    let settle = |panel: Div| {
+        crate::animation::fade_slide(-SETTLE)(panel, shown)
+            .when(!closing, |panel| panel.occlude())
+            .into_any_element()
+    };
     let (panel, name, backdrop_closes, sheet) = match writer {
         Writer::Dialog(write) => {
-            let d = write(Dialog::new(), window, cx);
-            let (name, closes) = (d.name.clone(), d.overlay_closable);
-            (settle(dialog::draw(d, id, window, cx), shown), name, closes, false)
+            let mut d = write(Dialog::new(), window, cx);
+            let (name, closes) = (d.title.name.take(), d.overlay_closable);
+            (settle(dialog::draw(d, id, window, cx)), name, closes, false)
         }
         Writer::Alert(write) => {
             let a = write(AlertDialog::new(), window, cx);
             let name = a.title.clone();
-            (settle(alert_dialog::draw(a, id, window, cx), shown), name, false, false)
+            (settle(alert_dialog::draw(a, id, window, cx)), name, false, false)
         }
         Writer::Sheet(write) => {
-            let s = write(Sheet::new(), window, cx);
-            let (name, closes) = (s.name.clone(), s.overlay_closable);
-            (sheet::draw(s, id, shown, window, cx), name, closes, true)
+            let mut s = write(Sheet::new(), window, cx);
+            let (name, closes) = (s.title.name.take(), s.overlay_closable);
+            let panel = sheet::draw(s, id, shown, window, cx);
+            (panel, name, closes, true)
         }
     };
     let room = window.viewport_size();
@@ -125,7 +135,7 @@ fn layer(index: usize, topmost: bool, l: Shown, shown: f32, window: &mut Window,
         }
         .host(("modal", id), backdrop, move |window, cx| dismiss(id, window, cx))
         .when_some(name, |m, n| m.aria_label(n))
-        .child(panel.when(!sheet, |panel| panel.occlude()))
+        .child(panel)
     };
     let host = host
         .w(room.width)
@@ -135,6 +145,14 @@ fn layer(index: usize, topmost: bool, l: Shown, shown: f32, window: &mut Window,
         .justify_center()
         .when(sheet, |d| d.items_start());
     deferred(anchored().position(point(px(0.), px(0.))).child(host))
-        .with_priority(10 + index)
+        .with_priority(MODAL_PRIORITY + index)
         .into_any_element()
+}
+
+/// The window owns the stack's position, even while a sheet is moving.
+pub(crate) fn notification_layer(stack: Stateful<Div>) -> Div {
+    div()
+        .absolute()
+        .inset_0()
+        .child(deferred(stack).with_priority(NOTIFICATION_PRIORITY))
 }

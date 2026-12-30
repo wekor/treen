@@ -83,6 +83,7 @@ use crate::{Gallery, catalog::Component, tr};
 
 struct Preview<'a> {
     examples: &'a Examples,
+    window: &'a mut Window,
     id: &'static str,
     index: usize,
     compact: bool,
@@ -154,18 +155,20 @@ fn demo<V: Render + 'static>(state: &DemoState<V>, build: fn(&mut Window, &mut C
 
 pub(super) struct Examples {
     pub(super) buttons: button::Buttons,
-    pub(crate) icons: icon::Catalog,
-    pub(super) inputs: [Entity<InputState>; 6],
-    pub(super) numbers: [Entity<InputState>; 4],
-    pub(super) areas: [Entity<TextareaState>; 4],
+    // Only initialize editors when their preview is shown, then keep their drafts across navigation.
+    pub(crate) icons: OnceCell<icon::Catalog>,
+    pub(super) inputs: [OnceCell<Entity<InputState>>; 6],
+    pub(super) numbers: [OnceCell<Entity<InputState>>; 4],
+    pub(super) areas: [OnceCell<Entity<TextareaState>>; 4],
     // Usage previews must not share focus, values or scroll positions with the live variants.
-    usage_form: Entity<InputState>,
-    usage_input: Entity<InputState>,
-    usage_number: Entity<InputState>,
-    usage_area: Entity<TextareaState>,
-    usage_select: Entity<treen::SelectState>,
-    usage_command: Entity<treen::CommandState>,
-    pub(super) commands: [Entity<treen::CommandState>; 2],
+    usage_form: OnceCell<Entity<InputState>>,
+    usage_input: OnceCell<Entity<InputState>>,
+    usage_number: OnceCell<Entity<InputState>>,
+    usage_area: OnceCell<Entity<TextareaState>>,
+    usage_select: OnceCell<Entity<treen::SelectState>>,
+    usage_command: OnceCell<Entity<treen::CommandState>>,
+    pub(super) inline_command: OnceCell<Entity<treen::CommandState>>,
+    pub(super) dialog_command: DemoState<treen::CommandState>,
     usage_split: Pixels,
     usage_open: bool,
     usage_section: Option<SharedString>,
@@ -173,10 +176,10 @@ pub(super) struct Examples {
     usage_scroll: ScrollHandle,
     usage_list: treen::VirtualList,
     usage_tree: tree::Trees,
-    fields: [Entity<InputState>; 2],
-    dialog_field: Entity<InputState>,
+    fields: [OnceCell<Entity<InputState>>; 2],
+    dialog_field: DemoState<InputState>,
     pub(super) scroll: [ScrollHandle; 4],
-    pub(super) select: [Entity<treen::SelectState>; 5],
+    pub(super) select: [OnceCell<Entity<treen::SelectState>>; 5],
     pub(super) dates: dates::Dates,
     pub(super) trees: tree::Trees,
     reading_example: DemoState<resizable::example::Reader>,
@@ -201,6 +204,7 @@ pub(super) struct Examples {
     projects: OnceCell<Rc<[treen::SidebarItem]>>,
     pub(crate) active_project: usize,
     steps: [usize; 3],
+    toast_position: usize,
     pages: [usize; 2],
     pub(super) lists: virtual_list::Lists,
     tables: table::Tables,
@@ -219,23 +223,18 @@ fn note(text: SharedString, w: &mut Window, cx: &mut App) {
 }
 
 impl Examples {
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Gallery>) -> Self {
-        let mut field = || cx.new(|cx| InputState::new(window, cx).placeholder(tr("enter")));
-        let fields = [field(), field()];
-        let dialog_field = field();
-        treen::redraw_on_change(&fields[1], cx);
+    pub(super) fn new() -> Self {
         Self {
             buttons: Default::default(),
-            icons: icon::Catalog::new(window, cx),
-            usage_form: cx.new(|cx| InputState::new(window, cx)),
-            usage_input: cx.new(|cx| InputState::new(window, cx)),
-            usage_number: cx.new(|cx| InputState::new(window, cx)),
-            usage_area: cx.new(|cx| TextareaState::new(window, cx)),
-            usage_select: cx.new(|cx| {
-                treen::SelectState::with_value(vec![treen::SelectItem::new("photo", tr("photo"))], Some("photo"), cx)
-            }),
-            usage_command: command::usage(window, cx),
-            commands: command::states(window, cx),
+            icons: Default::default(),
+            usage_form: Default::default(),
+            usage_input: Default::default(),
+            usage_number: Default::default(),
+            usage_area: Default::default(),
+            usage_select: Default::default(),
+            usage_command: Default::default(),
+            inline_command: Default::default(),
+            dialog_command: Default::default(),
             usage_split: px(180.),
             usage_open: true,
             usage_section: Some("sync".into()),
@@ -243,13 +242,13 @@ impl Examples {
             usage_scroll: ScrollHandle::new(),
             usage_list: treen::VirtualList::uniform(),
             usage_tree: Default::default(),
-            fields,
-            dialog_field,
-            inputs: input::fields(window, cx),
-            numbers: number_input::fields(window, cx),
-            areas: textarea::fields(window, cx),
+            fields: Default::default(),
+            dialog_field: Default::default(),
+            inputs: Default::default(),
+            numbers: Default::default(),
+            areas: Default::default(),
             scroll: Default::default(),
-            select: select::fields(cx),
+            select: Default::default(),
             dates: dates::Dates::new(),
             trees: Default::default(),
             reading_example: Default::default(),
@@ -280,6 +279,7 @@ impl Examples {
             projects: OnceCell::new(),
             active_project: 0,
             steps: [1, 1, 1],
+            toast_position: 6,
             pages: [2, 5],
             lists: Default::default(),
             tables: Default::default(),
@@ -296,10 +296,12 @@ impl Examples {
         variant: &Variant,
         index: usize,
         compact: bool,
+        window: &mut Window,
         cx: &mut Context<Gallery>,
     ) -> AnyElement {
         let preview = Preview {
             examples: self,
+            window,
             id: component.title(),
             index,
             compact,

@@ -7,7 +7,13 @@ use crate::{Gallery, tr};
 
 pub(crate) const USAGE: Variant = variant(
     "usage",
-    |p, _| treen::NumberInput::new(&p.examples.usage_number).into_any_element(),
+    |p, cx| {
+        let field = p
+            .examples
+            .usage_number
+            .get_or_init(|| cx.new(|cx| InputState::new(p.window, cx)));
+        treen::NumberInput::new(field).into_any_element()
+    },
     |_| {
         r#"use treen::{InputState, NumberInput};
 
@@ -44,24 +50,21 @@ NumberInput::new(&field).disabled(true)"#
     }),
 ];
 
-fn render(preview: Preview, _: &mut Context<Gallery>) -> AnyElement {
+fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     let i = preview.index;
-    treen::NumberInput::new(&preview.examples.numbers[i])
-        .accessibility_label(tr(if i == 1 { "size" } else { "quantity" }))
-        .when(i == 1, |field| field.unit("MB"))
-        .disabled(i == 3)
-        .into_any_element()
-}
-
-pub(super) fn fields(window: &mut Window, cx: &mut Context<Gallery>) -> [Entity<InputState>; 4] {
-    std::array::from_fn(|i| {
+    let field = preview.examples.numbers[i].get_or_init(|| {
         cx.new(|cx| {
-            let state = InputState::new(window, cx);
+            let state = InputState::new(preview.window, cx);
             match i {
                 1 => state.default_value("1.5").step(0.1).min(0.),
                 2 => state.default_value("10").min(0.).max(10.),
                 _ => state.default_value("3"),
             }
         })
-    })
+    });
+    treen::NumberInput::new(field)
+        .accessibility_label(tr(if i == 1 { "size" } else { "quantity" }))
+        .when(i == 1, |field| field.unit("MB"))
+        .disabled(i == 3)
+        .into_any_element()
 }

@@ -4,7 +4,7 @@ use treen_base::LayoutDirection;
 use treen_theme::StatusColor;
 
 use super::{
-    PopupMenu, PopupMenuEntry, PopupMenuItem, Row,
+    PopupMenu, PopupMenuEntry, PopupMenuItem, Presentation, Row,
     item::{Command, Label},
 };
 use crate::{ActiveTheme as _, Icon, IconName, ScrollableElement as _, overlay::popup};
@@ -103,24 +103,13 @@ impl PopupMenu {
             // Simple rows share the panel's pointer handlers. Custom content
             // always needs a stable identity scope for its own controls.
             let row = if accessible {
-                row.id(("menu-item", ix))
-                    .role(Role::MenuItem)
-                    .when_some(item.accessible_name(), |d, label| d.aria_label(label.clone()))
+                let activate = cx.processor(move |this, (), window, cx| {
+                    let effect = this.state().activate(depth, ix, true);
+                    this.apply(effect, None, window, cx)
+                });
+                state
+                    .bind_row(row, depth, ix, entry.menu_row(), move |w, cx| activate((), w, cx))
                     .when_some(shortcut, |d, label| d.aria_keyshortcuts(label))
-                    .when(is_submenu, |d| d.aria_expanded(expanded))
-                    .when(depth == state.active_depth() && level.selected == Some(ix), |d| {
-                        d.aria_active_descendant()
-                    })
-                    .when(item.disabled, |d| {
-                        d.a11y_synthetic_children(|t| t.parent_node().set_disabled())
-                    })
-                    .when(!item.disabled, |d| {
-                        let activate = cx.processor(move |this, (), window, cx| {
-                            let effect = this.state().activate(depth, ix, true);
-                            this.apply(effect, None, window, cx)
-                        });
-                        d.on_a11y_action(AccessibleAction::Click, move |_, window, cx| activate((), window, cx))
-                    })
                     .into_any_element()
             } else if matches!(item.label, Label::Element(_)) {
                 row.id(("menu-item", ix)).into_any_element()
@@ -203,11 +192,10 @@ impl PopupMenu {
                 .occlude()
                 .when_some(name, |d, label| d.aria_label(label.clone()));
             let panel = self.panel(depth, surface, window, cx);
-            let animated = div().id(("submenu-level", depth)).child(panel.with_animation(
-                ("submenu-of", ix),
-                Animation::new(cx.theme().motion_tokens().duration_popup),
-                crate::animation::fade_slide(Pixels::ZERO),
-            ));
+            let animated =
+                div()
+                    .id(("submenu-level", depth))
+                    .child(popup::enter(panel, ("submenu-of", ix), Pixels::ZERO, cx));
             panels.push((parent.scroll.clone(), ix, animated.into_any_element()));
         }
 
@@ -246,18 +234,14 @@ impl Render for PopupMenu {
         let surface = treen_base::menu("popup-menu", self.state().focus(), cx.listener(Self::command))
             .on_action(cx.listener(Self::arrow))
             .on_key_down(cx.listener(Self::type_to_select));
-        self.panel(0, surface, window, cx)
-            .when(self.state().levels().len() > 1, |d| d.child(self.submenus(window, cx)))
+        let panel = self
+            .panel(0, surface, window, cx)
+            .when(self.state().levels().len() > 1, |d| d.child(self.submenus(window, cx)));
+        let travel = match self.presentation {
+            Presentation::Inline => return panel.into_any_element(),
+            Presentation::Dropdown => -cx.theme().space().s8,
+            Presentation::Context => Pixels::ZERO,
+        };
+        popup::enter(panel, "menu-in", travel, cx)
     }
-}
-
-pub(super) fn coming_in(menu: Entity<PopupMenu>, id: impl Into<ElementId>, travel: Pixels, cx: &App) -> AnyElement {
-    div()
-        .child(menu)
-        .with_animation(
-            id,
-            Animation::new(cx.theme().motion_tokens().duration_popup),
-            crate::animation::fade_slide(travel),
-        )
-        .into_any_element()
 }

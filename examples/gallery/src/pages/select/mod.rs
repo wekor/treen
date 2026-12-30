@@ -7,7 +7,14 @@ use crate::{Gallery, tr};
 
 pub(crate) const USAGE: Variant = variant(
     "usage",
-    |p, _| treen::Select::new(&p.examples.usage_select).into_any_element(),
+    |p, cx| {
+        let field = p.examples.usage_select.get_or_init(|| {
+            cx.new(|cx| {
+                treen::SelectState::with_value(vec![treen::SelectItem::new("photo", tr("photo"))], Some("photo"), cx)
+            })
+        });
+        treen::Select::new(field).into_any_element()
+    },
     |_| {
         r#"use treen::{Select, SelectItem, SelectState};
 
@@ -88,16 +95,9 @@ Select::new(&field)"#
     }),
 ];
 
-fn render(preview: Preview, _: &mut Context<Gallery>) -> AnyElement {
+fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     let i = preview.index.saturating_sub(1);
-    treen::Select::new(&preview.examples.select[i])
-        .accessibility_label(tr("files"))
-        .disabled(i == 1)
-        .into_any_element()
-}
-
-pub(super) fn fields(cx: &mut Context<Gallery>) -> [Entity<treen::SelectState>; 5] {
-    std::array::from_fn(|i| {
+    let field = preview.examples.select[i].get_or_init(|| {
         cx.new(|cx| {
             let items = ["photo", "video", "audio"]
                 .map(|key| treen::SelectItem::new(key, tr(key)))
@@ -109,5 +109,9 @@ pub(super) fn fields(cx: &mut Context<Gallery>) -> [Entity<treen::SelectState>; 
             };
             state.searchable(i == 2 || i == 4)
         })
-    })
+    });
+    treen::Select::new(field)
+        .accessibility_label(tr("files"))
+        .disabled(i == 1)
+        .into_any_element()
 }

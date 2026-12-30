@@ -70,7 +70,7 @@ impl Gallery {
             overview: ScrollHandle::new(),
             detail: ScrollHandle::new(),
             code_sections: HashSet::from([1]),
-            examples: Examples::new(window, cx),
+            examples: Examples::new(),
         }
     }
 

@@ -1,6 +1,7 @@
 //! Single-line, non-interactive status badges. A label can be paired with a decorative prefix.
 
 use gpui::*;
+use smallvec::SmallVec;
 use treen_theme::StatusColor;
 
 use crate::style::{BORDER_WIDTH, badge_height};
@@ -23,7 +24,7 @@ pub struct Badge {
     variant: Variant,
     outline: bool,
     has_prefix: bool,
-    children: Vec<AnyElement>,
+    children: SmallVec<[AnyElement; 1]>,
     label_count: usize,
     style: Option<Box<StyleRefinement>>,
 }
@@ -34,7 +35,7 @@ impl Badge {
             variant,
             outline: false,
             has_prefix: false,
-            children: Vec::new(),
+            children: SmallVec::new(),
             label_count: 0,
             style: None,
         }
@@ -102,7 +103,7 @@ impl Badge {
             id = (id, self.label_count.to_string()).into();
         }
         self.label_count += 1;
-        self.child(div().min_w_0().truncate().child(Text::new(id, label.into())))
+        self.child(crate::typography::single_line_label(Text::new(id, label.into())))
     }
 
     /// Remove the fill and retain the status or custom foreground.
@@ -233,6 +234,35 @@ mod tests {
                     count
                 );
             }
+        });
+    }
+
+    #[test]
+    fn a_narrow_parent_clips_the_label_to_one_line_and_keeps_its_full_value() {
+        struct Narrow;
+        impl Render for Narrow {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .flex()
+                    .flex_col()
+                    .w(px(60.))
+                    .underline()
+                    .child(Badge::secondary().line_height(px(14.)).label(LONG_LABEL))
+            }
+        }
+
+        let mut app = themed_app();
+        let (_, cx) = app.add_window_view(|_, _| Narrow);
+        cx.simulate_accessibility_activation();
+        cx.update(|w, cx| {
+            w.draw(cx).clear(cx);
+            let lines = w.painted_underlines();
+            assert_eq!(lines.len(), 1);
+            let clip = lines[0].content_mask.bounds;
+            let inset = cx.theme().space().s8 + crate::style::BORDER_WIDTH;
+            assert_eq!(clip.size, size(px(60.) - inset * 2., px(14.)).scale(w.scale_factor()));
+            let nodes = crate::tests::accessibility_nodes(w);
+            assert!(nodes.values().any(|node| node["aria"]["value"] == LONG_LABEL));
         });
     }
 

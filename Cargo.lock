@@ -5732,6 +5732,7 @@ dependencies = [
  "log",
  "rust-i18n",
  "serde_json",
+ "smallvec",
  "treen-assets",
  "treen-base",
  "treen-theme",

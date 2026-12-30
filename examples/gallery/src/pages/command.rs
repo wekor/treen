@@ -7,7 +7,10 @@ use crate::{Gallery, tr};
 
 pub(crate) const USAGE: Variant = variant(
     "usage",
-    |p, cx| framed(&p.examples.usage_command, cx),
+    |p, cx| {
+        let command = p.examples.usage_command.get_or_init(|| usage(p.window, cx));
+        framed(command, cx)
+    },
     |_| {
         r#"use treen::{Command, CommandGroup, CommandItem, CommandState};
 
@@ -25,7 +28,10 @@ Command::new(&command)"#
 pub(crate) const VARIANTS: &[Variant] = &[
     variant(
         "examples.groups",
-        |p, cx| framed(&p.examples.commands[0], cx),
+        |p, cx| {
+            let command = p.examples.inline_command.get_or_init(|| state(p.window, cx));
+            framed(command, cx)
+        },
         |_| {
             r#"use treen::gpui::Keystroke;
 use treen::{Command, CommandGroup, CommandItem, CommandState, IconName};
@@ -50,10 +56,10 @@ Command::new(&command).placeholder("输入命令或搜索…")"#
     variant(
         "examples.dialog",
         |p, _| {
-            let command = p.examples.commands[1].clone();
+            let dialog = p.examples.dialog_command.clone();
             p.trigger("open")
                 .on_click(move |_, window, cx| {
-                    treen::open_command(&command, window, cx);
+                    treen::open_command(dialog.get_or_init(|| state(window, cx)), window, cx);
                 })
                 .into_any_element()
         },
@@ -67,10 +73,11 @@ Button::new("open").label("打开").on_click(move |_, window, cx| {
     variant(
         "examples.wide",
         |p, _| {
-            let command = p.examples.commands[1].clone();
+            let dialog = p.examples.dialog_command.clone();
             p.trigger("open")
                 .on_click(move |_, window, cx| {
-                    Command::new(&command).w(px(520.)).open(window, cx);
+                    let command = dialog.get_or_init(|| state(window, cx));
+                    Command::new(command).w(px(520.)).open(window, cx);
                 })
                 .into_any_element()
         },
@@ -169,13 +176,13 @@ fn scrollable_groups(os: OperatingSystem) -> Vec<CommandGroup> {
     ]
 }
 
-pub(super) fn usage(window: &mut Window, cx: &mut Context<Gallery>) -> Entity<CommandState> {
+fn usage(window: &mut Window, cx: &mut Context<Gallery>) -> Entity<CommandState> {
     let group = CommandGroup::untitled()
         .item(item("new", IconName::Plus))
         .item(item("files", IconName::Folder));
     cx.new(|cx| CommandState::new(vec![group], window, cx))
 }
 
-pub(super) fn states(window: &mut Window, cx: &mut Context<Gallery>) -> [Entity<CommandState>; 2] {
-    std::array::from_fn(|_| cx.new(|cx| CommandState::new(groups(), window, cx)))
+fn state(window: &mut Window, cx: &mut App) -> Entity<CommandState> {
+    cx.new(|cx| CommandState::new(groups(), window, cx))
 }

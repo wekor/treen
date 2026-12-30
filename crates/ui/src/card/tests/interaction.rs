@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn static_cards_leave_primary_presses_to_their_parent() {
+fn static_cards_pass_background_presses_to_the_parent_and_keep_buttons_independent() {
     #[derive(Default)]
     struct Row(Vec<&'static str>);
     impl Render for Row {
@@ -34,12 +34,7 @@ fn static_cards_leave_primary_presses_to_their_parent() {
     }
     let blank = point(px(32.), cx.debug_bounds("share").unwrap().center().y);
     cx.simulate_click(blank, Modifiers::default());
-    cx.update(|_, cx| {
-        assert_eq!(
-            row.read(cx).0,
-            ["down", "save", "row", "down", "share", "row", "down", "row"]
-        )
-    });
+    cx.update(|_, cx| assert_eq!(row.read(cx).0, ["save", "share", "down", "row"]));
 }
 
 #[test]

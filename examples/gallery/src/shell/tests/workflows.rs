@@ -4,6 +4,23 @@ use std::time::Duration;
 use treen::gpui::{Modifiers, TestAppContext, VisualTestContext};
 
 #[test]
+fn form_usage_input_is_clickable_away_from_the_center() {
+    let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
+    app.update_window(handle, |_, w, cx| {
+        view.update(cx, |gallery, cx| {
+            gallery.open(Some(Component::Form), w, cx);
+            gallery.code_sections.clear();
+        });
+        redraw(w, cx);
+        let center = preview_item(&view, 2, w, cx);
+        w.blur(cx);
+        click(center + point(px(100.), px(14.)), w, cx);
+        assert!(w.focused(cx).is_some());
+    })
+    .unwrap();
+}
+
+#[test]
 fn copy_returns_the_runnable_source_for_each_page_example() {
     let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
     for (page, file) in [
@@ -107,8 +124,11 @@ fn link_usage_opens_the_displayed_destination_only_on_activation() {
         gallery.code_sections.clear();
         gallery
     });
-    let position = cx.update(|window, cx| preview_item(&view, 2, window, cx));
     assert!(cx.opened_url().is_none());
+    let disabled = cx.update(|window, cx| preview(&view, 2, window, cx));
+    cx.simulate_click(disabled, Modifiers::default());
+    assert!(cx.opened_url().is_none());
+    let position = cx.update(|window, cx| preview_item(&view, 2, window, cx));
     cx.simulate_click(position, Modifiers::default());
     assert_eq!(cx.opened_url().as_deref(), Some("https://docs.rs/gpui"));
 }

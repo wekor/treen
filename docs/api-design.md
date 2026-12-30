@@ -73,7 +73,7 @@ impl RenderOnce for Toolbar {
 
 ### 初始化时机
 
-`init` 返回构造器。GPUI 实际创建窗口时才执行它，业务视图在自己的构造函数里就可以读取 `cx.theme()`。
+`init` 返回构造器。GPUI 创建窗口时，Treen 先安装缺少的应用默认值，再将窗口的 `rem` 设为当前主题字号。业务构造器可以直接读取 `cx.theme()` 和 `window.rem_size()`。切换主题后，根视图会在下一次渲染时同步字号。需要随主题缩放的布局请保留相对尺寸，避免长期保存首次换算的像素值。
 
 | 范围 | 职责 |
 | --- | --- |
@@ -83,7 +83,11 @@ impl RenderOnce for Toolbar {
 | 业务视图 | 管理导航、页面布局、标题栏和应用状态 |
 | 内部根视图 | 依次渲染业务视图、模态层、通知和右键菜单 |
 
-[弹层](../crates/ui/src/overlay/layers.rs)和窗口注册分别按 `WindowId` 管理。页面切换时可以调用 `clear_overlays` 清空临时内容。关闭窗口后释放对应的注册和弹层。即便外部仍持有旧实体，使用 GPUI 的 `replace_root` 替换业务窗口的根视图后，旧视图也不会处理新页面的首次 Tab。
+### 窗口和弹层的生命周期
+
+通过 `init` 打开的窗口把对话框、侧滑面板和右键菜单绑定到 Treen 根视图。用 GPUI 的 `replace_root` 替换根视图后，旧根的弹层不再显示，待执行的关闭回调失效，旧根也不再处理首次 Tab。通知属于窗口，新根继续挂载 `notification_list` 即可显示尚未到期的通知。
+
+在同一个根视图内切页时，由宿主决定是否保留弹层。需要清空对话框、侧滑面板、右键菜单和通知时，调用 [`clear_overlays(window, cx)`](../crates/ui/src/overlay/layers.rs)。它不会调用旧页面的关闭回调或恢复焦点。自行挂载弹层、未使用 `init` 的宿主也应在切换业务上下文时显式清理。关闭窗口时自动释放该窗口的状态。
 
 ### 快捷键优先级
 
@@ -97,7 +101,7 @@ cx.open_window(options, treen::init(Home::new))
 
 此时按 Tab 会保持当前焦点，Shift+Tab 仍可反向移动。对话框等更深的上下文保留自己的按键规则。若要在整个应用中禁用 Tab，把作用域改为 `None`。
 
-[键盘处理](../crates/ui/src/surface/keyboard.rs)首次安装默认规则时，将已有的宿主规则按原顺序放在默认规则之后。后续窗口复用同一张按键表。宿主清空整张表后，下次打开 Treen 窗口时会按同样的顺序重新安装。窗口尚无焦点时，只有当前按键表将 Tab 或 Shift+Tab 解析为 Treen 的遍历动作，组件库才会移动焦点。
+[键盘处理](../crates/ui/src/surface/keyboard.rs)首次安装默认规则时，将已有的宿主规则按原顺序放在默认规则之后。只使用 Base 时调用 `treen_base::bind_keys(cx)`。使用 `treen::init` 的窗口会自动安装 Base 默认键位，混用两个入口也只注册一次。后续窗口复用同一张按键表。宿主清空整张表后，下次打开 Treen 窗口时会按同样的顺序重新安装。窗口尚无焦点时，只有当前按键表将 Tab 或 Shift+Tab 解析为 Treen 的遍历动作，组件库才会移动焦点。
 
 ## 菜单
 
@@ -460,7 +464,19 @@ Card::new()
 
 `Dialog`、`AlertDialog` 和命令弹窗共用 1 个逻辑像素的外描边，颜色取主题前景色的 10% 不透明度。描边叠在遮罩上，不占面板的内容宽度。内嵌的 `Command` 由调用方决定是否加边框，例如 `.border_1()`。
 
-通知默认靠窗口右下角，右侧和底部留 16 像素，最大宽度 384 像素。窗口宽度小于 40 rem 时，通知在底部水平居中。
+通知始终显示在窗口最上层，覆盖 `Sheet`、对话框和遮罩。面板的开合、宽度或底栏都不改变通知的位置。默认靠窗口右下角，边距 16 像素，最大宽度 384 像素。窗口宽度小于 40 rem 时，默认在底部水平居中。
+
+用 `set_notification_position` 设置此窗口后续通知的默认位置，传 `None` 恢复自适应。单条通知的 `.position(...)` 优先。可选 `TopLeft`、`TopCenter`、`TopRight`、`Center`、`BottomLeft`、`BottomCenter` 和 `BottomRight`。各位置独立堆叠，顶部向下展开，底部向上展开。
+
+```rust
+use treen::{Notification, NotificationPosition, push_notification, set_notification_position};
+
+set_notification_position(window, NotificationPosition::TopRight, cx);
+push_notification(window, Notification::success("更改已保存"), cx);
+push_notification(window, Notification::info("同步完成").position(NotificationPosition::Center), cx);
+```
+
+焦点进入通知列表时暂停自动关闭。按 Esc 关闭最新一条，仍有其他通知时焦点留在列表内。关闭最后一条时，焦点回到进入列表前的控件。原控件已移除时清空焦点。用户已移到别处时，关闭通知保留当前焦点。
 
 ### 跟随触发器的弹层
 
@@ -470,7 +486,7 @@ DropdownMenu、Select、Popover 和 DatePicker 使用本帧的触发器边界定
 
 ### 键盘与焦点
 
-给 `Button`、`Clickable` 和折叠侧栏项设置提示后，键盘聚焦时显示提示。按 Esc 先收起提示，焦点留在触发器上，再按 Esc 交给外层弹窗。自定义 `Pressable` 可以用 `tooltip_with_key` 在内容键改变时重建键盘提示。普通 GPUI `div` 上的悬停提示仍由 GPUI 控制。
+给 `Button`、`Pressable` 和折叠侧栏项设置提示后，键盘聚焦时显示提示。按 Esc 先收起提示，焦点留在触发器上，再按 Esc 交给外层弹窗。`Pressable` 可以用 `tooltip_with_key` 在内容键改变时重建键盘提示。普通 GPUI `div` 上的悬停提示仍由 GPUI 控制。
 
 普通菜单和非搜索 Select 打开后，连续输入文字按前缀定位，重复首字母循环匹配，间隔达到 500ms 后重新匹配。输入文字只移动高亮，不触发选择回调。按 Enter 或空格确认当前项、点击选项或使用辅助技术激活时，按原有规则执行命令或报告选择。禁用的命令和分隔线会跳过。开启搜索的 Select 继续由编辑框接收输入。
 

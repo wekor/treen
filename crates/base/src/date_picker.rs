@@ -13,7 +13,7 @@ const PANEL: &str = "TreenDatePanel";
 
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
 #[action(namespace = treen, no_json)]
-struct TraverseDates {
+pub(crate) struct TraverseDates {
     backwards: bool,
 }
 

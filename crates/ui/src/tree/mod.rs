@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::ActiveTheme as _;
-use crate::menu::{PopupMenu, ShowContextMenu, context_menu_source, open_context_menu_for};
+use crate::menu::{MenuOrigin, PopupMenu, ShowContextMenu, context_menu_source, open_context_menu_for};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use treen_base::{scroll_bounce, tree as base};
@@ -87,7 +87,7 @@ fn open_row_menu(
     state: &Entity<TreeState>,
     ix: usize,
     id: &SharedString,
-    at: Point<Pixels>,
+    origin: MenuOrigin,
     build: &MenuBuilder,
     window: &mut Window,
     cx: &mut App,
@@ -96,7 +96,7 @@ fn open_row_menu(
         return false;
     };
     let menu = PopupMenu::build(window, cx, |m, window, cx| build(ix, &entry, m, window, cx));
-    open_context_menu_for(at, menu, Some((state.entity_id(), id.clone())), window, cx)
+    open_context_menu_for(origin, menu, Some((state.entity_id(), id.clone())), window, cx)
 }
 
 impl RenderOnce for Tree {
@@ -121,7 +121,15 @@ impl RenderOnce for Tree {
             root = root.on_action(move |_: &ShowContextMenu, window, cx| {
                 let opened = anchor.borrow().as_ref().is_some_and(|(ix, id, bounds)| {
                     tree.read(cx).active_index() == Some(*ix)
-                        && open_row_menu(&tree, *ix, id, bounds.bottom_left(), menu.as_ref(), window, cx)
+                        && open_row_menu(
+                            &tree,
+                            *ix,
+                            id,
+                            MenuOrigin::Keyboard(bounds.bottom_left()),
+                            menu.as_ref(),
+                            window,
+                            cx,
+                        )
                 });
                 if !opened {
                     cx.propagate();
@@ -158,7 +166,15 @@ impl RenderOnce for Tree {
                     }
                     let (tree, menu) = (state.clone(), menu.clone());
                     row = row.on_mouse_down(MouseButton::Right, move |e, window, cx| {
-                        if open_row_menu(&tree, ix, &id, e.position, menu.as_ref(), window, cx) {
+                        if open_row_menu(
+                            &tree,
+                            ix,
+                            &id,
+                            MenuOrigin::Pointer(e.position),
+                            menu.as_ref(),
+                            window,
+                            cx,
+                        ) {
                             window.prevent_default();
                             cx.stop_propagation();
                         }

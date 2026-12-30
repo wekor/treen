@@ -88,7 +88,7 @@ fn horizontal_swipes_do_not_move_text_in_a_wrapping_editor() {
         view.update(cx, |gallery, cx| gallery.open(Some(Component::Textarea), w, cx));
         redraw(w, cx);
         let position = preview(&view, 0, w, cx);
-        let input = view.read(cx).examples.areas[0].clone();
+        let input = view.read(cx).examples.areas[0].get().unwrap().clone();
         input.update(cx, |s, cx| {
             s.replace_all(&"line\n".repeat(12), w, cx);
             s.set_selected_text_range(0..0, w, cx);

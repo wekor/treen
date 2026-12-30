@@ -36,12 +36,16 @@ fn render(preview: Preview, _: &mut Context<Gallery>) -> AnyElement {
     preview
         .trigger("open")
         .on_click(move |_, w, cx| {
-            let field = field.clone();
+            let field = (i == 1).then(|| {
+                field
+                    .get_or_init(|| cx.new(|cx| treen::InputState::new(w, cx).placeholder(tr("enter"))))
+                    .clone()
+            });
             treen::open_dialog(w, cx, move |d, _, _| {
                 d.title(tr(if i == 0 { "report" } else { "new" }))
                     .when(i == 0, |d| d.child(tr("report_detail")))
-                    .when(i == 1, |d| {
-                        d.child(treen::form_field(tr("title"), treen::Input::new(&field)))
+                    .when_some(field.as_ref(), |d, field| {
+                        d.child(treen::form_field(tr("title"), treen::Input::new(field)))
                             .footer(treen::form_buttons("project", tr("confirm"), false, |_, w, cx| {
                                 treen::close_dialog(w, cx);
                             }))

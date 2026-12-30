@@ -4,8 +4,9 @@ mod copy;
 mod variant;
 mod view;
 
-use crate::{Icon, Pressable, Sizable, Size};
+use crate::{Icon, Sizable, Size};
 use gpui::*;
+use treen_base::Pressable;
 pub use variant::{ButtonColors, ButtonVariant, ButtonVariants, LinkColor};
 
 /// A pressable action with optional text, icon and loading feedback.
@@ -34,7 +35,7 @@ impl Button {
     /// Create a button with a stable interaction ID.
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
-            base: Pressable::new(id),
+            base: Pressable::new(id).preserve_focus_on_press(),
             variant: ButtonVariant::Default,
             colors: variant::ColorSource::Variant,
             outline: false,

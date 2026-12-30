@@ -33,6 +33,8 @@ Base 从 [lib.rs](../crates/base/src/lib.rs) 注册按键并导出公共接口�
 以 Button 为例，修改按钮的外观和行为时按下表定位。
 
 | 修改内容 | 文件 |
+独立接入 Base 和通过 [UI 初始化窗口](../crates/ui/src/surface/keyboard.rs) 共用默认键位的安装逻辑。两层分别检查 GPUI 原始键表里的内部动作，避免把宿主屏蔽的按键当成尚未注册的默认键。UI 负责窗口遍历、上下文菜单和通知的默认键位。宿主规则保留原顺序，在相同上下文深度优先。
+
 | --- | --- |
 | 构造参数、标签、图标和事件接口 | [button/mod.rs](../crates/ui/src/button/mod.rs) |
 | 图标与文字的排列、加载状态和焦点环的绘制 | [button/view.rs](../crates/ui/src/button/view.rs) |

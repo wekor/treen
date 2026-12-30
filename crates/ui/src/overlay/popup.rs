@@ -3,7 +3,8 @@
 use crate::ActiveTheme as _;
 use crate::style::ringed_shadow;
 use gpui::{
-    Anchor, AnyElement, App, AvailableSpace, Bounds, Div, IntoElement, Pixels, Point, Stateful, Styled, Window,
+    Anchor, Animation, AnimationExt as _, AnyElement, App, AvailableSpace, Bounds, Div, ElementId, IntoElement, Pixels,
+    Point, Stateful, Styled, Window,
 };
 
 /// Keep the one-pixel ring outside the panel's layout and scroll bounds.
@@ -14,6 +15,18 @@ pub(crate) fn surface(panel: Stateful<Div>, cx: &App) -> Stateful<Div> {
         .rounded(theme.radius().r10)
         .bg(theme.popover)
         .text_color(theme.popover_foreground)
+}
+
+/// Animate the surface that owns the shadows, including its outer ring.
+pub(crate) fn enter(panel: Stateful<Div>, id: impl Into<ElementId>, travel: Pixels, cx: &App) -> AnyElement {
+    let motion = cx.theme().motion_tokens();
+    panel
+        .with_animation(
+            id,
+            Animation::new(motion.duration_popup).with_easing(motion.easing_out),
+            crate::animation::fade_slide(travel),
+        )
+        .into_any_element()
 }
 
 pub(crate) fn show(

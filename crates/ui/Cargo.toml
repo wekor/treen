@@ -20,6 +20,7 @@ treen-base.workspace = true
 treen-theme.workspace = true
 # Components use the app's active rust-i18n locale with their own translations.
 rust-i18n.workspace = true
+smallvec.workspace = true
 unicode-segmentation.workspace = true
 
 [dev-dependencies]

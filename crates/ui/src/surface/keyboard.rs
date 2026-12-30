@@ -37,22 +37,14 @@ pub(super) fn ensure_bindings(cx: &mut App) {
         return;
     }
 
-    // GPUI appends bindings and breaks context-depth ties in reverse insertion order.
-    // Install our defaults below the host's complete rule set, including NoAction and Unbind.
-    let host: Vec<_> = keymap.borrow().bindings().cloned().collect();
-    if !host.is_empty() {
-        cx.clear_key_bindings();
-    }
-    cx.bind_keys([
-        KeyBinding::new("tab", Traverse::Next, Some(CONTEXT)),
-        KeyBinding::new("shift-tab", Traverse::Previous, Some(CONTEXT)),
-    ]);
-    treen_base::bind_keys(cx);
-    crate::menu::bind_keys(cx);
-    crate::notification::bind_keys(cx);
-    if !host.is_empty() {
-        cx.bind_keys(host);
-    }
+    treen_base::bind_keys_with(cx, |cx| {
+        cx.bind_keys([
+            KeyBinding::new("tab", Traverse::Next, Some(CONTEXT)),
+            KeyBinding::new("shift-tab", Traverse::Previous, Some(CONTEXT)),
+        ]);
+        crate::menu::bind_keys(cx);
+        crate::notification::bind_keys(cx);
+    });
 }
 
 // With no focused element GPUI dispatches at the root, above our window context.

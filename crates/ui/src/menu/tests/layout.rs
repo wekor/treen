@@ -49,7 +49,7 @@ fn root_and_submenu_keep_their_own_scroll_handles_and_share_focus() {
             menu.apply(open, None, window, cx);
             assert_eq!(menu.minimum_width(0, window), px(128.));
             assert_eq!(menu.minimum_width(1, window), px(96.));
-            menu.context_menu = true;
+            menu.presentation = crate::menu::Presentation::Context;
             assert_eq!(menu.minimum_width(0, window), px(144.));
             assert_eq!(menu.minimum_width(1, window), px(144.));
             let levels = menu.state().levels();

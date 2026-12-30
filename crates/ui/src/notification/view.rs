@@ -1,40 +1,123 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use treen_base::{PopupAction, Transition};
+use treen_base::{Toast, Transition};
 
-use super::{CONTEXT, Notification, NotificationList};
+use super::{CONTEXT, Card, NotificationList, NotificationPosition, WindowLayers};
 use crate::style::{LabelMetrics, theme_shadow};
 use crate::{ActiveTheme as _, Button, ButtonVariants as _, Icon, IconName, Sizable as _, Size};
 
 const TRAVEL: f32 = 96.;
 const PEEK: usize = 3;
+// GPUI scopes the hitbox to each card during paint, but retains every distinct group name.
+const CARD_GROUP: &str = "treen-notification";
+
+impl NotificationPosition {
+    fn is_top(self) -> bool {
+        matches!(self, Self::TopLeft | Self::TopCenter | Self::TopRight)
+    }
+
+    fn layer(self, stack: Stateful<Div>, margin: Pixels, window: &Window) -> Div {
+        use NotificationPosition::*;
+
+        let layer = crate::overlay::notification_layer(stack).flex().flex_col().p(margin);
+        let layer = match self {
+            TopLeft | BottomLeft => layer.items_start(),
+            TopCenter | Center | BottomCenter => layer.items_center(),
+            TopRight | BottomRight => layer.items_end(),
+        };
+        match self {
+            TopLeft | TopCenter | TopRight => layer
+                .pt(margin + crate::title_bar::caption_height(window))
+                .justify_start(),
+            Center => layer.justify_center(),
+            BottomLeft | BottomCenter | BottomRight => layer.justify_end(),
+        }
+    }
+}
 
 impl NotificationList {
+    // Reserve space only for stacks sharing this edge. A middle column stays
+    // centered even when just one of its neighbors is occupied.
+    fn columns(&self, window: &Window, cx: &Context<Self>) -> f32 {
+        use NotificationPosition::*;
+
+        let Some(layers) = WindowLayers::get(window, cx) else {
+            return 1.;
+        };
+        let mut columns = 1.;
+        if self.position != Center {
+            for other in &layers.toasts {
+                if other.entity_id() == cx.entity_id() {
+                    continue;
+                }
+                let other = other.read(cx);
+                if other.list.is_empty()
+                    || other.position == Center
+                    || self.position.is_top() != other.position.is_top()
+                {
+                    continue;
+                }
+                if matches!(self.position, TopCenter | BottomCenter)
+                    || matches!(other.position, TopCenter | BottomCenter)
+                {
+                    return 3.;
+                }
+                columns = 2.;
+            }
+        }
+        columns
+    }
+
     fn card(
         &self,
-        id: usize,
-        note: &Notification,
-        leaving: bool,
+        item: &Toast<Card>,
+        visible: bool,
         label: LabelMetrics,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let t = cx.theme();
-        let icon = crate::alert::status_icon(note.kind);
-        let words_color = if note.title.is_some() {
-            t.muted_foreground
+        let id = item.id;
+        let leaving = item.is_exiting();
+        let motion = cx.theme().motion_tokens();
+        let time = if leaving {
+            motion.duration_panel
         } else {
-            t.popover_foreground
+            motion.duration_enter
+        };
+        // The queue owns a fixed removal deadline, including for a partial entry.
+        let shown = Transition::new(time).with_easing(motion.easing_standard).visibility(
+            ("toast-visibility", id),
+            !leaving,
+            |duration, _| duration,
+            window,
+            cx,
+        );
+        // Keep the measured slot and animation progress so expanding the stack
+        // reveals older cards in place without replaying their entrance.
+        let height = item.value.height.get();
+        if !visible && height > Pixels::ZERO && !window.is_a11y_active() {
+            return div().h(height).into_any_element();
+        }
+        let note = &item.value.note;
+        let t = cx.theme();
+        let icon = crate::icon::status_icon(note.kind);
+        let text = div().flex_1().min_w_0().min_h(label.height);
+        let text = match &note.title {
+            Some(title) => text
+                .flex()
+                .flex_col()
+                .child(div().font_weight(FontWeight::MEDIUM).child(title.clone()))
+                .child(div().text_color(t.muted_foreground).child(note.message.clone())),
+            None => text.child(note.message.clone()),
         };
         let shadow = crate::style::drop_shadow_color(t);
-        let group: SharedString = format!("toast-{id}").into();
         let live = if leaving {
             accesskit::Live::Off
         } else {
             accesskit::Live::Polite
         };
-        let card = crate::alert::message_root(("toast", id), note.title.as_ref(), &note.message, live, window)
-            .group(group.clone())
+        let card = treen_base::feedback::message(("toast", id), note.title.as_ref(), &note.message, live, window)
+            .group(CARD_GROUP)
             .relative()
             .w_full()
             .flex()
@@ -54,70 +137,44 @@ impl NotificationList {
                     this.dismiss(id, window, cx);
                 }
             }))
+            .child(Icon::new(icon).with_size(Size::Medium))
+            .child(text)
             .child(
-                div()
-                    .h(label.height)
-                    .flex()
-                    .items_center()
-                    .flex_none()
-                    .child(Icon::new(icon).with_size(Size::Medium)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .when_some(note.title.clone(), |d, title| {
-                        d.child(div().font_weight(FontWeight::MEDIUM).child(title))
-                    })
-                    .child(div().text_color(words_color).child(note.message.clone())),
-            )
-            .child(
-                div()
+                Button::new(("toast-close", id))
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::X)
                     .absolute()
                     .top(t.space().s4)
                     .right(t.space().s4)
-                    .when(!self.focused, |d| d.invisible().group_hover(group, |s| s.visible()))
-                    .child(
-                        Button::new(("toast-close", id))
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::X)
-                            .disabled(leaving)
-                            .accessibility_label(crate::tr("common.close"))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                cx.stop_propagation();
-                                this.dismiss(id, window, cx);
-                            })),
-                    ),
+                    .when(!self.focused, |d| {
+                        d.invisible().group_hover(CARD_GROUP, |s| s.visible())
+                    })
+                    .disabled(leaving)
+                    .accessibility_label(crate::tr("common.close"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.dismiss(id, window, cx);
+                    })),
             );
-        let motion = t.motion_tokens();
-        let time = if leaving {
-            motion.duration_panel
+        let card = theme_shadow(card.shadow_lg(), shadow);
+        let travel = if self.position.is_top() {
+            -TRAVEL
+        } else if self.position == NotificationPosition::Center {
+            0.
         } else {
-            motion.duration_enter
+            TRAVEL
         };
-        // The queue owns a fixed removal deadline, including for a partial entry.
-        let shown = Transition::new(time).with_easing(motion.easing_standard).visibility(
-            ("toast-visibility", id),
-            !leaving,
-            |duration, _| duration,
-            window,
-            cx,
-        );
-        // Fade the shadow faster than the card so it never shows through the content.
-        theme_shadow(card.shadow_lg(), shadow.opacity(shown.0.powi(3)))
-            .opacity(shown.0)
-            .top(shown.interpolate(px(TRAVEL), px(0.)))
-            .into_any_element()
+        crate::animation::fade_slide(px(travel))(card, shown.0).into_any_element()
     }
 }
 
 impl Render for NotificationList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // GPUI refreshes the window on focus changes, including on the first frame of the stack.
-        let focused = self.focus.contains_focused(window, cx);
+        if self.list.is_empty() {
+            return div().absolute();
+        }
+        let focused = self.focus.observe(window, cx);
         if focused != self.focused {
             self.focused = focused;
             self.interaction_changed(cx);
@@ -125,23 +182,22 @@ impl Render for NotificationList {
         if self.list.is_empty() {
             return div().absolute();
         }
-        let expanded = self.hovered || self.focused;
+        let expanded = self.list.is_paused();
         let metrics = cx.theme().metrics();
         let gap = metrics.notification_gap;
         let margin = cx.theme().space().s16;
         let room = window.viewport_size().width;
-        let width = metrics.notification_width.min((room - margin * 2.).max(Pixels::ZERO));
-        let right = if crate::overlay::narrow_window(window) {
-            (room - width) * 0.5
-        } else {
-            margin
-        };
+        let columns = self.columns(window, cx);
+        let available = (room - margin * 2. - gap * (columns - 1.)) / columns;
+        let width = metrics.notification_width.min(available.max(Pixels::ZERO));
+        // Let GPUI center even a multi-line message correctly on its first frame.
+        let natural_height = self.position == NotificationPosition::Center && self.list.items().len() == 1;
         let mut height = px(0.);
         let motion = cx.theme().motion_tokens();
         let position = Transition::new(motion.duration_enter).with_easing(motion.easing_standard);
         let mut cards = Vec::with_capacity(self.list.items().len());
         let label = LabelMetrics::new(window, cx.theme());
-        // Position from the newest up, then paint in reverse so it sits above the older cards.
+        // Start at the anchored edge and paint in reverse so the newest card is on top.
         for (rank, item) in self.list.items().rev().enumerate() {
             let id = item.id;
             let visible = expanded || rank < PEEK;
@@ -154,16 +210,19 @@ impl Render for NotificationList {
             if visible {
                 height = height.max(offset + item.value.height.get() + if expanded { gap } else { px(0.) });
             }
-            let bottom = position.sample(("toast-bottom", id), offset, window, cx);
+            let offset = position.sample(("toast-offset", id), offset, window, cx);
             let side = position.sample(("toast-side", id), inset, window, cx);
             let card = div()
                 .id(("toast-item", id))
-                .absolute()
-                .bottom(bottom)
-                .left(side)
-                .right(side)
+                .when(!natural_height, |d| {
+                    d.absolute().left(side).right(side).when_else(
+                        self.position.is_top(),
+                        |d| d.top(offset),
+                        |d| d.bottom(offset),
+                    )
+                })
                 .when(!visible, |d| d.invisible())
-                .child(self.card(id, &item.value.note, item.is_exiting(), label, window, cx));
+                .child(self.card(item, visible, label, window, cx));
             cards.push(card);
         }
         if expanded {
@@ -195,30 +254,22 @@ impl Render for NotificationList {
                 }
             })
             .id("toasts")
-            .role(Role::Region)
-            .aria_label(crate::tr("common.notifications"))
-            .absolute()
-            .bottom(margin)
-            .right(right)
             .w(width)
-            .h(height)
-            .track_focus(&self.focus)
-            .key_context(CONTEXT)
-            .on_action(cx.listener(|this, action: &PopupAction, window, cx| {
-                let id = this
-                    .list
-                    .items()
-                    .rev()
-                    .find(|item| !item.is_exiting())
-                    .map(|item| item.id);
-                if let Some(id) = id
-                    && matches!(action, PopupAction::Dismiss)
-                {
-                    this.dismiss(id, window, cx);
-                } else {
-                    cx.propagate();
-                }
-            }))
+            .flex_none()
+            .when(!natural_height, |d| d.h(height))
+            .key_context(CONTEXT);
+        let dismiss = cx.processor(|this, (), window, cx| {
+            let Some(id) = this.list.latest_active().map(|item| item.id) else {
+                return false;
+            };
+            this.dismiss(id, window, cx);
+            true
+        });
+        let stack = self
+            .focus
+            .bind(stack, crate::tr("common.notifications"), move |window, cx| {
+                dismiss((), window, cx)
+            })
             .children(cards.into_iter().rev())
             .child(
                 canvas(
@@ -241,6 +292,17 @@ impl Render for NotificationList {
                 .absolute()
                 .inset_0(),
             );
-        div().absolute().inset_0().child(stack)
+        // Keep the default stack responsive on resize. Explicit positions and
+        // neighboring bottom stacks retain their own horizontal anchors.
+        let anchor = if self.position == NotificationPosition::BottomRight
+            && columns == 1.
+            && crate::overlay::narrow_window(window)
+            && self.list.items().all(|item| item.value.note.position.is_none())
+        {
+            NotificationPosition::BottomCenter
+        } else {
+            self.position
+        };
+        anchor.layer(stack, margin, window)
     }
 }

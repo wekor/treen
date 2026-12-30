@@ -24,6 +24,27 @@ impl Render for Field {
 }
 
 #[test]
+fn only_the_current_exit_can_return_focus_and_only_while_unfocused() {
+    let mut app = TestAppContext::single();
+    app.add_empty_window().update(|window, cx| {
+        let mut focus = super::ModalFocus::default();
+        let page = cx.focus_handle();
+        let mut first = focus.open(cx.focus_handle(), Some(page.clone()), None);
+        assert!(focus.close(1, &mut first, None, None, window));
+        let mut replacement = focus.open(cx.focus_handle(), None, None);
+        assert!(focus.close(2, &mut replacement, None, None, window));
+        assert!(focus.take_return(1, false).is_none());
+        assert_eq!(focus.take_return(2, false).unwrap().upgrade(), Some(page.clone()));
+        assert!(focus.take_return(2, false).is_none());
+
+        let mut last = focus.open(cx.focus_handle(), Some(page), None);
+        assert!(focus.close(3, &mut last, None, None, window));
+        assert!(focus.take_return(3, true).is_none());
+        assert!(focus.take_return(3, false).is_none());
+    });
+}
+
+#[test]
 fn closed_combo_requests_open_until_the_host_accepts_it() {
     let mut app = TestAppContext::single();
     app.update(crate::bind_keys);

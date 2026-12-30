@@ -1,18 +1,20 @@
 //! Dialog and sheet stacking, dismissal, focus restoration and exit animations.
-//! The window owns the lifetime of the stack. Only dialogs stay visible during an exit animation.
+//! A Treen root owns its stack. Only dialogs stay visible during an exit animation.
 
 mod layers;
 pub(crate) mod popup;
 mod view;
 
-pub(crate) use layers::WindowLayers;
 pub use layers::clear_overlays;
+pub(crate) use layers::{RootLayers, WindowLayers};
 pub use view::modal_layers;
+pub(super) use view::notification_layer;
 
 use std::any::Any;
 use std::rc::Rc;
 
 use gpui::*;
+use treen_base::{ModalFocus, ModalScope};
 
 use crate::{AlertDialog, Button, ButtonVariants as _, Dialog, IconName, Sheet, Sizable as _, close_sheet, tr};
 
@@ -96,8 +98,7 @@ struct Layer {
     id: usize,
     owner: Option<EntityId>,
     overlay: Overlay,
-    focus: FocusHandle,
-    back: Option<WeakFocusHandle>,
+    scope: ModalScope,
     /// A closing layer is painted but cannot receive input or be dismissed twice.
     closing: bool,
     /// Only the first frame may move focus to the initial control.
@@ -111,17 +112,16 @@ struct ModalStack {
     dialogs: Vec<Layer>,
     /// Discard deferred close callbacks when navigation drops this stack.
     lifetime: Rc<()>,
-    /// A closing layer relinquishes keyboard input now. Its successor inherits the return target.
-    restore_focus: Option<(usize, WeakFocusHandle)>,
+    focus: ModalFocus,
 }
 
 impl ModalStack {
     fn get<'a>(window: &Window, cx: &'a App) -> Option<&'a Self> {
-        Some(&WindowLayers::get(window, cx)?.modals)
+        Some(&RootLayers::get(window, cx)?.modals)
     }
 
     fn get_mut<'a>(window: &Window, cx: &'a mut App) -> Option<&'a mut Self> {
-        Some(&mut WindowLayers::get_mut(window, cx)?.modals)
+        Some(&mut RootLayers::get_mut(window, cx)?.modals)
     }
 
     fn top(&self) -> Option<&Layer> {
@@ -130,7 +130,9 @@ impl ModalStack {
 }
 
 pub(crate) fn focus_scope(window: &Window, cx: &App) -> Option<FocusHandle> {
-    ModalStack::get(window, cx)?.top().map(|layer| layer.focus.clone())
+    ModalStack::get(window, cx)?
+        .top()
+        .map(|layer| layer.scope.handle.clone())
 }
 
 pub(super) fn active_dialog(window: &Window, cx: &App) -> Option<usize> {
@@ -222,21 +224,20 @@ pub(super) fn open(
         close_sheet(window, cx);
     }
     let focus = cx.focus_handle();
-    let back = window.focused(cx).map(|f| f.downgrade());
-    let layers = &mut WindowLayers::for_window(window, cx).modals;
-    // Inserting a sheet below a dialog changes only where that dialog returns focus.
-    let (back, topmost) = if sheet && let Some(above) = layers.dialogs.iter_mut().find(|l| !l.closing) {
-        (above.back.replace(focus.downgrade()), false)
+    let focused = window.focused(cx);
+    let layers = &mut RootLayers::for_window(window, cx).modals;
+    let above = if sheet {
+        layers.dialogs.iter_mut().find(|l| !l.closing).map(|l| &mut l.scope)
     } else {
-        let pending = layers.restore_focus.take();
-        (back.or_else(|| pending.map(|(_, focus)| focus)), true)
+        None
     };
+    let topmost = above.is_none();
+    let scope = layers.focus.open_in(focus.clone(), focused, above, window);
     let layer = Layer {
         id,
         owner,
         overlay,
-        focus: focus.clone(),
-        back,
+        scope,
         closing: false,
         unseen: true,
     };
@@ -267,26 +268,13 @@ pub(super) fn close(id: usize, window: &mut Window, cx: &mut App) {
         return;
     };
     layer.closing = true;
-    let on_close = layer
-        .overlay
-        .on_close
-        .take()
-        .map(|f| (Rc::downgrade(&layers.lifetime), f));
+    let on_close = layer.overlay.on_close.take().map(|f| (layers.lifetime.clone(), f));
     let sheet = matches!(layer.overlay.writer, Writer::Sheet(_));
     let unseen = layer.unseen;
-    let blur = if let Some(above) = open.next() {
-        // A covered form can finish saving while the user is working in another dialog.
-        above.back = layer.back.take();
-        false
-    } else if focused
-        .as_ref()
-        .is_none_or(|f| f == &layer.focus || layer.focus.contains(f, window))
-    {
-        layers.restore_focus = layer.back.take().map(|back| (id, back));
-        true
-    } else {
-        false
-    };
+    let above = open.next().map(|l| &mut l.scope);
+    let blur = layers
+        .focus
+        .close(id, &mut layer.scope, above, focused.as_ref(), window);
     if sheet {
         // Drop the builder immediately. A close handler can now release the form
         // without a later frame trying to read it. Keep focus restoration deferred
@@ -301,7 +289,7 @@ pub(super) fn close(id: usize, window: &mut Window, cx: &mut App) {
     }
     if let Some((lifetime, on_close)) = on_close {
         window.defer(cx, move |window, cx| {
-            if lifetime.upgrade().is_some() {
+            if ModalStack::get(window, cx).is_some_and(|stack| Rc::ptr_eq(&stack.lifetime, &lifetime)) {
                 on_close(window, cx);
             }
         });
@@ -320,13 +308,12 @@ fn forget(id: usize, window: &mut Window, cx: &mut App) {
 }
 
 fn restore_focus(id: usize, window: &mut Window, cx: &mut App) {
+    let focused = window.focused(cx).is_some();
     let Some(layers) = ModalStack::get_mut(window, cx) else {
         return;
     };
-    if let Some((_, target)) = layers.restore_focus.take_if(|(owner, _)| *owner == id)
-        && let Some(back) = target.upgrade().or_else(|| layers.top().map(|l| l.focus.clone()))
-        && window.focused(cx).is_none()
-    {
+    let fallback = layers.top().map(|layer| layer.scope.handle.clone());
+    if let Some(back) = layers.focus.return_target(id, focused, window, fallback) {
         back.focus(window, cx);
     }
 }
@@ -344,8 +331,29 @@ pub(crate) fn close_mark(id: usize, inset: Pixels) -> Button {
         .on_click(move |_, window, cx| dismiss(id, window, cx))
 }
 
-/// Extract an accessible name from a plain text title.
-pub(crate) fn plain_text(title: &dyn Any) -> Option<SharedString> {
+/// An explicit accessible label survives heading changes. Inferred names do not.
+#[derive(Default)]
+pub(super) struct ModalTitle {
+    pub(super) element: Option<AnyElement>,
+    name: Option<SharedString>,
+    explicit: bool,
+}
+
+impl ModalTitle {
+    pub(super) fn set(&mut self, title: impl IntoElement + 'static) {
+        if !self.explicit {
+            self.name = plain_text(&title);
+        }
+        self.element = Some(title.into_any_element());
+    }
+
+    pub(super) fn set_label(&mut self, label: SharedString) {
+        self.name = Some(label);
+        self.explicit = true;
+    }
+}
+
+fn plain_text(title: &dyn Any) -> Option<SharedString> {
     title
         .downcast_ref::<SharedString>()
         .cloned()

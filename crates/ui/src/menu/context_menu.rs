@@ -3,8 +3,8 @@ use std::{cell::Cell, rc::Rc};
 
 use gpui::*;
 
-use super::{MenuBuilder, PopupMenu, ShowContextMenu, view::coming_in};
-use crate::overlay::WindowLayers;
+use super::{MenuBuilder, PopupMenu, Presentation, ShowContextMenu};
+use crate::overlay::RootLayers;
 
 /// A single context menu per window, anchored at the pointer or keyboard target.
 pub(crate) struct OpenContextMenu {
@@ -15,20 +15,27 @@ pub(crate) struct OpenContextMenu {
     _dismissed: Subscription,
 }
 
+/// Keyboard invocation starts on an enabled item. Pointer invocation waits for a hit.
+#[derive(Clone, Copy)]
+pub(crate) enum MenuOrigin {
+    Pointer(Point<Pixels>),
+    Keyboard(Point<Pixels>),
+}
+
 /// Identify the row that owns this window's menu, if it belongs to this tree.
 pub(crate) fn context_menu_source(owner: EntityId, window: &Window, cx: &App) -> Option<SharedString> {
-    let (source, id) = WindowLayers::get(window, cx)?.menu.as_ref()?.source.as_ref()?;
+    let (source, id) = RootLayers::get(window, cx)?.menu.as_ref()?.source.as_ref()?;
     (*source == owner).then(|| id.clone())
 }
 
 /// Show a context menu at a position in window coordinates.
 /// Passing the active menu again moves it. Build a fresh menu after dismissal.
 pub fn open_context_menu(at: Point<Pixels>, menu: Entity<PopupMenu>, window: &mut Window, cx: &mut App) {
-    open_context_menu_for(at, menu, None, window, cx);
+    open_context_menu_for(MenuOrigin::Pointer(at), menu, None, window, cx);
 }
 
 pub(crate) fn open_context_menu_for(
-    at: Point<Pixels>,
+    origin: MenuOrigin,
     menu: Entity<PopupMenu>,
     source: Option<(EntityId, SharedString)>,
     window: &mut Window,
@@ -37,7 +44,8 @@ pub(crate) fn open_context_menu_for(
     if menu.read(cx).is_empty() || menu.read(cx).state().is_dismissed() {
         return false;
     }
-    if let Some(open) = WindowLayers::get_mut(window, cx).and_then(|layers| layers.menu.as_mut()) {
+    let (MenuOrigin::Pointer(at) | MenuOrigin::Keyboard(at)) = origin;
+    if let Some(open) = RootLayers::get_mut(window, cx).and_then(|layers| layers.menu.as_mut()) {
         if open.menu == menu {
             open.at = at;
             open.source = source;
@@ -50,11 +58,14 @@ pub(crate) fn open_context_menu_for(
     }
     let restore = window.focused(cx);
     menu.update(cx, |m, cx| {
-        m.context_menu = true;
+        m.presentation = Presentation::Context;
+        if matches!(origin, MenuOrigin::Keyboard(_)) {
+            m.step(treen_base::Step::First, cx);
+        }
         m.state_mut().focus_from(restore.as_ref(), window, cx);
     });
     let dismissed = window.subscribe(&menu, cx, |source, _: &DismissEvent, window, cx| {
-        let Some(layers) = WindowLayers::get_mut(window, cx) else {
+        let Some(layers) = RootLayers::get_mut(window, cx) else {
             return;
         };
         if layers.menu.as_ref().is_some_and(|open| open.menu == source) {
@@ -62,7 +73,7 @@ pub(crate) fn open_context_menu_for(
             window.refresh();
         }
     });
-    WindowLayers::for_window(window, cx).menu = Some(OpenContextMenu {
+    RootLayers::for_window(window, cx).menu = Some(OpenContextMenu {
         at,
         source,
         menu,
@@ -74,15 +85,15 @@ pub(crate) fn open_context_menu_for(
 
 /// Render the active context menu above the window content.
 pub fn context_menus(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
-    let open = WindowLayers::get(window, cx)?.menu.as_ref()?;
+    let open = RootLayers::get_mut(window, cx)?.menu.as_ref()?;
     let (at, menu) = (open.at, open.menu.clone());
     let room = window.viewport_size();
-    let content = coming_in(menu.clone(), "context-in", Pixels::ZERO, cx);
+    let dismiss = menu.clone();
     let panel = div()
         .child(treen_base::dismiss_on_outside_press(None, move |window, cx| {
-            menu.update(cx, |m, cx| m.dismiss(window, cx));
+            dismiss.update(cx, |m, cx| m.dismiss(window, cx));
         }))
-        .child(content);
+        .child(menu);
     Some(
         deferred(
             anchored().position(point(px(0.), px(0.))).child(
@@ -115,7 +126,7 @@ pub trait ContextMenuExt: InteractiveElement + Sized {
 fn right_click_menu<T: InteractiveElement>(target: T, build: Rc<MenuBuilder>) -> T {
     target.on_mouse_down(MouseButton::Right, move |e, window, cx| {
         let menu = PopupMenu::build(window, cx, build.as_ref());
-        if open_context_menu_for(e.position, menu, None, window, cx) {
+        if open_context_menu_for(MenuOrigin::Pointer(e.position), menu, None, window, cx) {
             cx.stop_propagation();
         }
     })
@@ -131,8 +142,7 @@ fn anchored_menu<T: InteractiveElement + ParentElement>(target: T, build: Rc<Men
         }))
         .on_action(move |_: &ShowContextMenu, window, cx| {
             let menu = PopupMenu::build(window, cx, build.as_ref());
-            menu.update(cx, |m, cx| m.step(treen_base::Step::First, cx));
-            if !open_context_menu_for(anchor.get(), menu, None, window, cx) {
+            if !open_context_menu_for(MenuOrigin::Keyboard(anchor.get()), menu, None, window, cx) {
                 cx.propagate();
             }
         })

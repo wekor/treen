@@ -161,7 +161,9 @@ pub use menu::{
     ContextMenuExt as ContextMenu, DropdownMenu, PopupMenuItem as ContextMenuItem, PopupMenuItem as DropdownMenuItem,
     PopupMenuSub as ContextMenuSub, PopupMenuSub as DropdownMenuSub,
 };
-pub use notification::{Notification, notification_list, push_notification};
+pub use notification::{
+    Notification, NotificationPosition, notification_list, push_notification, set_notification_position,
+};
 pub use number_input::NumberInput;
 pub use overlay::{Overlay, OverlayId, clear_overlays, modal_layers};
 pub use pagination::Pagination;

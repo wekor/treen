@@ -88,8 +88,7 @@ fn apply_entrance<E: Styled>(element: E, group: Option<&Entrance>) -> E {
     }
     group.fading.set(true);
     let remaining = quadratic(1. - elapsed.div_duration_f32(timing.duration));
-    element
-        .opacity(1. - remaining)
+    super::fade(element, 1. - remaining)
         .relative()
         .top(timing.distance * remaining)
 }

@@ -21,6 +21,54 @@ fn rendered_window() -> (HeadlessAppContext, AnyWindowHandle) {
     window_with_width(960.)
 }
 
+#[test]
+fn modal_name_follows_the_last_title_unless_explicit() {
+    struct Layers;
+    impl Render for Layers {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div().children(crate::modal_layers(window, cx))
+        }
+    }
+
+    for (overlay, expected) in [
+        (
+            Overlay::dialog(|d, _, _| d.title("First").title("Final")),
+            Some("Final"),
+        ),
+        (Overlay::sheet(|s, _, _| s.title("First").title("Final")), Some("Final")),
+        (Overlay::dialog(|d, _, _| d.title("First").title(div())), None),
+        (Overlay::sheet(|s, _, _| s.title("First").title(div())), None),
+        (
+            Overlay::dialog(|d, _, _| d.accessibility_label("Name").title("Title")),
+            Some("Name"),
+        ),
+        (
+            Overlay::sheet(|s, _, _| s.title("Title").accessibility_label("Name")),
+            Some("Name"),
+        ),
+    ] {
+        let mut app = crate::tests::themed_app();
+        let (_, cx) = app.add_window_view(|_, _| Layers);
+        cx.update(|w, cx| {
+            cx.set_reduce_motion(true);
+            overlay.open(w, cx);
+            redraw(w, cx);
+        });
+        cx.run_until_parked();
+        cx.simulate_accessibility_activation();
+        cx.update(|w, cx| {
+            redraw(w, cx);
+            let tree = crate::tests::accessibility_nodes(w);
+            let dialog = tree
+                .values()
+                .map(|node| &node["aria"])
+                .find(|aria| aria["role"] == "Dialog")
+                .unwrap();
+            assert_eq!(dialog["label"].as_str(), expected);
+        });
+    }
+}
+
 fn window_with_width(width: f32) -> (HeadlessAppContext, AnyWindowHandle) {
     let mut app = HeadlessAppContext::new(Arc::new(NoopTextSystem::new()));
     let window = app
@@ -247,22 +295,167 @@ fn sheets_enter_from_their_own_edge_and_fit_the_window() {
                     assert_eq!(panel.size, size(px(384.), room.height - top));
                     assert_eq!(panel.top(), top);
                     assert_eq!(panel.left(), if left { px(0.) } else { room.width - panel.size.width });
-                    assert_eq!(offset, point(if left { px(-40.) } else { px(40.) }, px(0.)));
+                    assert_eq!(
+                        offset,
+                        point(if left { -panel.size.width } else { panel.size.width }, px(0.))
+                    );
                 }
                 SheetSide::Top | SheetSide::Bottom => {
                     assert_eq!(panel.size.width, room.width);
                     assert_eq!(panel.size.height, px(149.));
                     if side == SheetSide::Top {
                         assert_eq!(panel.top(), top);
-                        assert_eq!(offset, point(px(0.), px(-40.)));
+                        assert_eq!(offset, point(px(0.), -panel.size.height));
                     } else {
                         assert_eq!(panel.bottom(), room.height);
-                        assert_eq!(offset, point(px(0.), px(40.)));
+                        assert_eq!(offset, point(px(0.), panel.size.height));
                     }
                 }
             }
         })
         .unwrap();
+    }
+}
+
+#[test]
+fn a_sliding_sheet_is_opaque_and_clickable_at_its_painted_position() {
+    use crate::ActiveTheme as _;
+    use gpui::{Modifiers, Styled as _, relative};
+
+    struct Layers;
+    impl Render for Layers {
+        fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().children(crate::modal_layers(w, cx))
+        }
+    }
+
+    let mut app = crate::tests::themed_app();
+    let (_, cx) = app.add_window_view(|_, _| Layers);
+    cx.simulate_resize(size(px(800.), px(480.)));
+    cx.simulate_accessibility_activation();
+    let clicks = Rc::new(Cell::new(0));
+    let action = clicks.clone();
+    let duration = cx.update(|w, cx| {
+        cx.set_reduce_motion(false);
+        crate::open_sheet(w, cx, move |sheet, _, _| {
+            let action = action.clone();
+            sheet.w(relative(0.5)).title("Form").child(
+                crate::Button::new("edit")
+                    .label("Edit")
+                    .w(px(88.))
+                    .debug_selector(|| "edit".into())
+                    .on_click(move |_, _, _| action.set(action.get() + 1)),
+            )
+        });
+        redraw(w, cx);
+        cx.theme().motion_tokens().duration_panel
+    });
+    cx.executor().advance_clock(duration / 2);
+    cx.update(|w, cx| {
+        redraw(w, cx);
+        let quads = w.painted_quads();
+        let panel = quads
+            .iter()
+            .find(|q| {
+                q.background.as_solid() == Some(cx.theme().popover)
+                    && q.bounds.size.width.as_f32() == 400. * w.scale_factor()
+            })
+            .expect("opaque half-width sheet");
+        assert_eq!(panel.bounds.origin.x.as_f32() / w.scale_factor(), 600.);
+        let nodes = crate::tests::accessibility_nodes(w);
+        assert!(nodes.values().any(|node| node["aria"]["label"] == "Edit"));
+    });
+    let edit = cx.debug_bounds("edit").unwrap();
+    assert!(edit.left() >= px(600.) && edit.right() <= px(800.), "{edit:?}");
+    cx.simulate_click(edit.center(), Modifiers::default());
+    assert_eq!(clicks.get(), 1, "{edit:?}");
+}
+
+fn notification_bounds(window: &mut Window, cx: &mut App) -> gpui::Bounds<gpui::Pixels> {
+    use crate::ActiveTheme as _;
+
+    redraw(window, cx);
+    window
+        .painted_quads()
+        .iter()
+        .filter(|q| q.background.as_solid() == Some(cx.theme().popover))
+        .map(|q| q.bounds.map(|v| px(v.as_f32() / window.scale_factor())))
+        .find(|b| b.size.width == cx.theme().metrics().notification_width)
+        .expect("notification background")
+}
+
+#[test]
+fn opening_replacing_or_closing_a_sheet_never_moves_a_visible_notification() {
+    use crate::{Notification, SheetSide, push_notification};
+    use gpui::{ParentElement as _, Styled as _, div, relative};
+
+    let (mut app, handle) = window_with_width(800.);
+    app.update_window(handle, |_, w, cx| {
+        cx.set_reduce_motion(true);
+        push_notification(w, Notification::success("Saved"), cx);
+        redraw(w, cx);
+        let original = notification_bounds(w, cx);
+        crate::open_sheet(w, cx, |sheet, _, _| sheet.w(relative(0.4)));
+        assert_eq!(notification_bounds(w, cx), original);
+        crate::open_sheet(w, cx, |sheet, _, _| {
+            sheet.side(SheetSide::Bottom).child(div().h(px(140.)))
+        });
+        assert_eq!(notification_bounds(w, cx), original);
+        crate::open_sheet(w, cx, |sheet, _, _| sheet.side(SheetSide::Left).w(px(240.)));
+        assert_eq!(notification_bounds(w, cx), original);
+        crate::close_sheet(w, cx);
+        assert_eq!(notification_bounds(w, cx), original);
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_sheet_footer_never_displaces_the_notification() {
+    use crate::{Notification, open_sheet, push_notification};
+    use gpui::{Styled as _, prelude::FluentBuilder as _};
+
+    let (mut app, handle) = rendered_window();
+    app.update_window(handle, |_, w, cx| {
+        cx.set_reduce_motion(true);
+        push_notification(w, Notification::info("Saved"), cx);
+        redraw(w, cx);
+        let original = notification_bounds(w, cx);
+        let footer = Rc::new(Cell::new(true));
+        let show = footer.clone();
+        open_sheet(w, cx, move |s, _, _| {
+            s.w_full().when(show.get(), |s| s.footer(div().h(px(64.))))
+        });
+        assert_eq!(notification_bounds(w, cx), original);
+        footer.set(false);
+        assert_eq!(notification_bounds(w, cx), original);
+    })
+    .unwrap();
+}
+
+#[test]
+fn an_entering_sheet_does_not_move_the_notification() {
+    use crate::{Notification, SheetSide, open_sheet, push_notification};
+    use gpui::Styled as _;
+
+    for side in [SheetSide::Bottom, SheetSide::Top] {
+        let (mut app, handle) = rendered_window();
+        let first = app
+            .update_window(handle, |_, w, cx| {
+                cx.set_reduce_motion(true);
+                push_notification(w, Notification::info("Saved"), cx);
+                redraw(w, cx);
+                let original = notification_bounds(w, cx);
+                cx.set_reduce_motion(false);
+                open_sheet(w, cx, move |s, _, _| s.side(side).h_full().footer(div().h(px(64.))));
+                assert_eq!(notification_bounds(w, cx), original, "{side:?}");
+                original
+            })
+            .unwrap();
+        for elapsed in [83, 800] {
+            app.advance_clock(Duration::from_millis(elapsed));
+            app.update_window(handle, |_, w, cx| assert_eq!(notification_bounds(w, cx), first))
+                .unwrap();
+        }
     }
 }
 
@@ -795,7 +988,7 @@ fn sheet_gap_and_close_button_follow_the_heading_inset() {
                 .title(mark("heading").h(rems(3.)))
                 .when(self.body, |s| s.child(mark("body")))
                 .footer(mark("footer"));
-            let panel = crate::sheet::draw(sheet, 1, 1., w, cx).on_children_prepainted(|sections, w, _| {
+            let panel = crate::sheet::panel(sheet, 1, 1., w, cx).on_children_prepainted(|sections, w, _| {
                 let heading = sections[0];
                 let close = sections.last().unwrap();
                 // The button stays on the first line of a two-line title.
@@ -875,7 +1068,7 @@ fn short_untitled_sheets_keep_the_close_button_inside_the_panel() {
     impl Render for ShortSheet {
         fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let sheet = crate::Sheet::new().side(self.0).p_0().child(div().h(px(24.)));
-            let panel = crate::sheet::draw(sheet, 1, 1., w, cx).on_children_prepainted(|sections, _, _| {
+            let panel = crate::sheet::panel(sheet, 1, 1., w, cx).on_children_prepainted(|sections, _, _| {
                 let body = sections[0];
                 let close = sections.last().unwrap();
                 assert!(close.bottom() <= body.bottom(), "close={close:?}, body={body:?}");
@@ -1089,7 +1282,8 @@ fn a_sheet_opened_under_a_dialog_waits_its_turn_for_focus() {
                 .sheet
                 .as_ref()
                 .unwrap()
-                .focus
+                .scope
+                .handle
                 .is_focused(window)
         );
         crate::close_sheet(window, cx);
@@ -1340,6 +1534,52 @@ fn cancellation_checks_live_state_and_only_a_committed_close_notifies() {
             }
         });
         assert!(closed.get());
+    }
+}
+
+#[test]
+fn clearing_notifications_repaints_without_a_host_update() {
+    let (mut app, window) = rendered_window();
+    let quads = |app: &mut HeadlessAppContext| {
+        app.run_until_parked();
+        app.update_window(window, |_, w, _| w.painted_quads().len()).unwrap()
+    };
+    let empty = quads(&mut app);
+    app.update_window(window, |_, w, cx| {
+        cx.set_reduce_motion(true);
+        crate::push_notification(w, crate::Notification::info("Saved"), cx);
+    })
+    .unwrap();
+    assert!(quads(&mut app) > empty);
+    app.update_window(window, |_, w, cx| crate::clear_overlays(w, cx))
+        .unwrap();
+    assert_eq!(quads(&mut app), empty);
+}
+
+#[test]
+fn shutdown_releases_notifications_and_manually_mounted_dialogs() {
+    let (mut app, first) = rendered_window();
+    let second = app
+        .open_window(size(px(640.), px(480.)), |_, cx| cx.new(|_| Host))
+        .unwrap();
+    let handles = [first, second.into()].map(|window| {
+        app.update_window(window, |_, w, cx| {
+            let form = cx.new(|_| "Edit");
+            let weak = form.downgrade();
+            Overlay::dialog(move |d, _, cx| d.title(*form.read(cx)))
+                .on_close(|_, _| panic!("discarding a window should not run the close action"))
+                .open(w, cx);
+            crate::push_notification(w, crate::Notification::info("Saved"), cx);
+            let list = super::WindowLayers::get(w, cx).unwrap().toasts.first().unwrap();
+            (weak, list.downgrade())
+        })
+        .unwrap()
+    });
+    app.run_until_parked();
+    app.update(App::shutdown);
+    for (form, notifications) in handles {
+        assert!(form.upgrade().is_none());
+        assert!(notifications.upgrade().is_none());
     }
 }
 

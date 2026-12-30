@@ -21,14 +21,17 @@ struct Windows {
 
 impl Global for Windows {}
 
+// During construction GPUI has not installed the first root yet. After replacement
+// an external handle can keep the previous root alive, so also check its identity.
+pub(crate) fn registered_root(window: &Window, cx: &App) -> Option<EntityId> {
+    let id = window.window_handle().window_id();
+    let entry = cx.try_global::<Windows>()?.entries.get(&id)?;
+    (entry.is_current)(window, entry.owner).then_some(entry.owner)
+}
+
 impl Windows {
-    // A host may retain a root entity after replacing the contents of its window.
     fn owns(window: &Window, cx: &App) -> bool {
-        let id = window.window_handle().window_id();
-        cx.global::<Self>()
-            .entries
-            .get(&id)
-            .is_some_and(|entry| (entry.is_current)(window, entry.owner))
+        registered_root(window, cx).is_some()
     }
 
     fn ensure(cx: &mut App) {
@@ -63,6 +66,7 @@ pub(super) fn attach<V: Render + 'static>(window: &mut Window, cx: &mut Context<
     // unregister a newer one.
     let release = cx.on_release(move |_, cx| {
         cx.global_mut::<Windows>().entries.remove(&id);
+        crate::overlay::WindowLayers::release_root(id, owner, cx);
     });
     cx.global_mut::<Windows>().entries.insert(
         id,
@@ -71,8 +75,7 @@ pub(super) fn attach<V: Render + 'static>(window: &mut Window, cx: &mut Context<
             is_current: |window, owner| {
                 window
                     .root::<V>()
-                    .flatten()
-                    .is_some_and(|root| root.entity_id() == owner)
+                    .is_none_or(|root| root.is_some_and(|root| root.entity_id() == owner))
             },
             _activation: activation,
             _release: release,

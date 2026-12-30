@@ -1,9 +1,72 @@
 //! A bounded queue of independent notifications. The host schedules the nearest deadline.
 
+use crate::overlay::FocusReturn;
+use gpui::{
+    App, Div, FocusHandle, InteractiveElement, Role, SharedString, Stateful, StatefulInteractiveElement, Window,
+};
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
 };
+
+/// A notification stack is a tab stop, not a modal focus trap.
+pub struct ToastFocus {
+    /// Attach this handle to the stack, enclosing its close buttons.
+    pub handle: FocusHandle,
+    previous: Option<FocusReturn>,
+}
+
+impl ToastFocus {
+    /// Create a focus scope for one window's notifications.
+    pub fn new(cx: &App) -> Self {
+        Self {
+            handle: cx.focus_handle().tab_stop(true),
+            previous: None,
+        }
+    }
+
+    /// Bind the notification region. Let the next owner handle Escape if no card can exit.
+    pub fn bind(
+        &self,
+        root: Stateful<Div>,
+        label: impl Into<SharedString>,
+        dismiss: impl Fn(&mut Window, &mut App) -> bool + 'static,
+    ) -> Stateful<Div> {
+        root.role(Role::Region)
+            .aria_label(label.into())
+            .track_focus(&self.handle)
+            .on_action(move |action: &crate::PopupAction, window, cx| {
+                if !matches!(action, crate::PopupAction::Dismiss) || !dismiss(window, cx) {
+                    cx.propagate();
+                }
+            })
+    }
+
+    /// Track the last external control until focus enters the stack.
+    /// GPUI redraws on focus changes, including moves between controls outside it.
+    pub fn observe(&mut self, window: &Window, cx: &App) -> bool {
+        let current = window.focused(cx);
+        if current.as_ref().is_some_and(|f| self.handle.contains(f, window)) {
+            return true;
+        }
+        self.previous = current.as_ref().map(FocusReturn::only_rendered);
+        false
+    }
+
+    /// Keep keyboard focus in a nonempty stack. Never reclaim it from another control.
+    pub fn after_dismiss(&mut self, remaining: bool, window: &mut Window, cx: &mut App) {
+        if !self.handle.contains_focused(window, cx) {
+            return;
+        }
+        if remaining {
+            self.handle.focus(window, cx);
+        } else if let Some(target) = self.previous.take().and_then(|f| f.resolve(window)) {
+            target.focus(window, cx);
+        } else {
+            window.blur(cx);
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 enum Lifetime {
@@ -59,6 +122,11 @@ impl<T> ToastQueue<T> {
         self.items.is_empty()
     }
 
+    /// Newest notification that still accepts input.
+    pub fn latest_active(&self) -> Option<&Toast<T>> {
+        self.items.iter().rev().find(|item| !item.is_exiting())
+    }
+
     /// Insert a message with a fresh timeout, evicting the oldest entry immediately at capacity.
     pub fn push(&mut self, value: T, now: Instant) {
         if self.limit == 0 {
@@ -78,6 +146,18 @@ impl<T> ToastQueue<T> {
             lifetime,
         });
         self.next_id = self.next_id.wrapping_add(1);
+    }
+
+    /// Expire elapsed cards before freezing their remaining time. Either pointer
+    /// hover or keyboard focus keeps the stack expanded until both have left.
+    pub fn update_interaction(&mut self, hovered: bool, focused: bool, now: Instant, exit: Duration) {
+        self.advance(now, exit);
+        self.set_paused(!self.is_empty() && (hovered || focused), now);
+    }
+
+    /// Whether the stack is holding its active deadlines.
+    pub fn is_paused(&self) -> bool {
+        self.paused
     }
 
     /// Freeze the time remaining on each card, or resume from exactly that budget.
@@ -138,6 +218,60 @@ mod tests {
 
     const STAY: Duration = Duration::from_secs(5);
     const EXIT: Duration = Duration::from_millis(200);
+
+    #[test]
+    fn dismiss_skips_unmounted_targets_and_does_not_steal_focus() {
+        use gpui::{Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, TestAppContext, div};
+
+        struct Host {
+            field: Option<FocusHandle>,
+            stack: FocusHandle,
+        }
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .children(self.field.as_ref().map(|f| div().track_focus(f)))
+                    .child(div().track_focus(&self.stack))
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        let mut focus = app.update(|cx| ToastFocus::new(cx));
+        let (host, cx) = app.add_window_view(|_, cx| Host {
+            field: Some(cx.focus_handle()),
+            stack: focus.handle.clone(),
+        });
+        cx.update(|w, cx| {
+            let field = host.read(cx).field.clone().unwrap();
+            field.focus(w, cx);
+            w.draw(cx).clear(cx);
+            assert!(!focus.observe(w, cx));
+            focus.handle.focus(w, cx);
+            assert!(focus.observe(w, cx));
+            field.focus(w, cx);
+            focus.after_dismiss(false, w, cx);
+            assert!(field.is_focused(w));
+
+            assert!(!focus.observe(w, cx));
+            focus.handle.focus(w, cx);
+            host.update(cx, |host, cx| {
+                host.field = None;
+                cx.notify();
+            });
+            w.draw(cx).clear(cx);
+            assert!(!field.is_rendered(w));
+            assert!(focus.observe(w, cx));
+            focus.after_dismiss(false, w, cx);
+            assert!(w.focused(cx).is_none());
+
+            // A programmatic focus change can point at an unmounted control.
+            field.focus(w, cx);
+            assert!(!focus.observe(w, cx));
+            focus.handle.focus(w, cx);
+            focus.after_dismiss(false, w, cx);
+            assert!(w.focused(cx).is_none());
+        });
+    }
 
     #[test]
     fn each_message_keeps_its_remaining_time_including_a_message_received_while_paused() {
