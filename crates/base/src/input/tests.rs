@@ -2,19 +2,86 @@ use super::{
     InputEvent, InputState, Number, Spin, TextareaState,
     buffer::{Buffer, Selection},
 };
-use gpui::{AppContext, EntityInputHandler, TestAppContext, VisualTestContext};
+use gpui::{
+    AppContext, Context, Entity, EntityInputHandler, InteractiveElement, IntoElement, ParentElement, Render, Role,
+    ScrollHandle, StatefulInteractiveElement, Styled, TestAppContext, VisualTestContext, Window, div, point, px,
+};
 use std::{cell::RefCell, rc::Rc, time::Duration};
+
+struct Field {
+    input: Entity<InputState>,
+    scroll: ScrollHandle,
+    hidden: bool,
+    renders: usize,
+}
+
+impl Render for Field {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.renders += 1;
+        let colors = super::EditorStyle {
+            placeholder: gpui::black(),
+            selection: gpui::black(),
+            caret: gpui::black(),
+        };
+        let viewport = div()
+            .id("viewport")
+            .track_scroll(&self.scroll)
+            .overflow_y_scroll()
+            .w(px(160.))
+            .h(px(40.))
+            .child(super::editor(&self.input, Role::TextInput, None, false, colors, window, cx).h(px(32.)))
+            .child(div().h(px(100.)));
+        if self.hidden { viewport.invisible() } else { viewport }
+    }
+}
+
+fn focused_field(app: &mut TestAppContext) -> (Entity<Field>, Entity<InputState>, &mut VisualTestContext) {
+    let (view, cx) = app.add_window_view(|w, cx| Field {
+        input: cx.new(|cx| InputState::new(w, cx)),
+        scroll: ScrollHandle::new(),
+        hidden: false,
+        renders: 0,
+    });
+    cx.update(|w, _| w.activate_window());
+    cx.run_until_parked();
+    let field = cx.update(|w, cx| {
+        let field = view.read(cx).input.clone();
+        field.update(cx, |s, cx| s.focus(w, cx));
+        field
+    });
+    cx.run_until_parked();
+    (view, field, cx)
+}
+
+fn scroll_field(view: &Entity<Field>, cx: &mut VisualTestContext, y: f32) {
+    view.update(cx, |v, cx| {
+        v.scroll.set_offset(point(px(0.), px(-y)));
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
+
+fn tick(cx: &mut VisualTestContext) {
+    cx.executor().advance_clock(Duration::from_millis(530));
+    cx.run_until_parked();
+}
+
+fn assert_idle(view: &Entity<Field>, cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    let renders = cx.update(|_, cx| view.read(cx).renders);
+    tick(cx);
+    tick(cx);
+    cx.update(|w, cx| {
+        let view = view.read(cx);
+        assert!(view.input.read(cx).focus.is_focused(w));
+        assert_eq!(view.renders, renders);
+    });
+}
 
 #[test]
 fn caret_blinks_on_the_executor_clock_and_stays_visible_after_activity() {
     let mut app = TestAppContext::single();
-    let cx = app.add_empty_window();
-    let field = cx.update(|w, cx| {
-        let field = cx.new(|cx| InputState::new(w, cx));
-        field.update(cx, |s, cx| s.on_focus(w, cx));
-        field
-    });
-    cx.run_until_parked();
+    let (_, field, cx) = focused_field(&mut app);
     let visible_after = |cx: &mut VisualTestContext, ms| {
         cx.executor().advance_clock(Duration::from_millis(ms));
         cx.run_until_parked();
@@ -27,6 +94,144 @@ fn caret_blinks_on_the_executor_clock_and_stays_visible_after_activity() {
     assert!(visible_after(cx, 0));
     assert!(visible_after(cx, 430));
     assert!(!visible_after(cx, 530));
+}
+
+#[test]
+fn clipped_editors_defer_text_layout_until_visible_or_focused() {
+    let mut app = TestAppContext::single();
+    let (view, field, cx) = focused_field(&mut app);
+    cx.update(|w, cx| w.blur(cx));
+    scroll_field(&view, cx, 60.);
+    cx.update(|w, cx| field.update(cx, |s, cx| s.set_value("123", w, cx)));
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| field.read(cx).layout.is_none()));
+
+    // Even one visible pixel needs a current layout for paint and hit testing.
+    scroll_field(&view, cx, 31.);
+    assert!(cx.update(|_, cx| field.read(cx).layout.is_some()));
+    scroll_field(&view, cx, 60.);
+    cx.update(|w, cx| {
+        field.update(cx, |s, cx| {
+            s.set_value("456", w, cx);
+            s.focus(w, cx);
+        });
+    });
+    cx.run_until_parked();
+    let caret = cx
+        .update(|w, cx| field.update(cx, |s, cx| s.bounds_for_range(3..3, Default::default(), w, cx)))
+        .unwrap();
+    assert!(!caret.is_empty());
+    assert!(caret.bottom() < px(0.));
+}
+
+#[test]
+fn clipped_caret_stops_redrawing_without_losing_keyboard_input() {
+    let mut app = TestAppContext::single();
+    let (view, field, cx) = focused_field(&mut app);
+    tick(cx);
+    assert!(!cx.update(|_, cx| field.read(cx).caret));
+    scroll_field(&view, cx, 60.);
+    assert_idle(&view, cx);
+    scroll_field(&view, cx, 0.);
+    assert!(cx.update(|_, cx| field.read(cx).caret));
+    tick(cx);
+    assert!(!cx.update(|_, cx| field.read(cx).caret));
+    scroll_field(&view, cx, 60.);
+    cx.simulate_input("a");
+    assert_eq!(cx.update(|_, cx| field.read(cx).value()), "a");
+}
+
+#[test]
+fn vertical_navigation_follows_the_caret_after_scrolling_it_out_of_view() {
+    use gpui::{Modifiers, ScrollDelta, ScrollEvent, TouchPhase};
+
+    struct Area(Entity<TextareaState>);
+    impl Render for Area {
+        fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let colors = super::EditorStyle {
+                placeholder: gpui::black(),
+                selection: gpui::black(),
+                caret: gpui::black(),
+            };
+            super::editor(&self.0, Role::MultilineTextInput, None, false, colors, w, cx)
+                .w(px(170.))
+                .h(px(70.))
+        }
+    }
+
+    let mut app = TestAppContext::single();
+    app.update(crate::bind_keys);
+    let (view, cx) = app.add_window_view(|w, cx| {
+        Area(cx.new(|cx| {
+            TextareaState::new(w, cx)
+                .rows(3)
+                .default_value("ABCDE\n1\nABCDE\n".repeat(10))
+        }))
+    });
+    cx.update(|w, _| w.activate_window());
+    let field = cx.update(|w, cx| {
+        let field = view.read(cx).0.clone();
+        field.update(cx, |s, cx| {
+            s.focus(w, cx);
+            s.set_selected_text_range(3..3, w, cx);
+        });
+        field
+    });
+    cx.run_until_parked();
+    let selection = |cx: &mut VisualTestContext| cx.update(|_, cx| field.read(cx).buffer.current.selection);
+    let first_y = |cx: &mut VisualTestContext| cx.update(|_, cx| field.read(cx).layout.as_ref().unwrap().position(0).y);
+    cx.simulate_keystrokes("up");
+    assert_eq!(selection(cx), Selection::at(0));
+    cx.update(|w, cx| field.update(cx, |s, cx| s.set_selected_text_range(3..3, w, cx)));
+    cx.run_until_parked();
+    let top = first_y(cx);
+    let position = point(px(20.), px(20.));
+    cx.simulate_mouse_move(position, None, Modifiers::default());
+    cx.simulate_event(ScrollEvent {
+        position,
+        delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
+        touch_phase: TouchPhase::Started,
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    assert!(first_y(cx) < top);
+    assert_eq!(selection(cx), Selection::at(3));
+    cx.simulate_keystrokes("up");
+    assert_eq!(selection(cx), Selection::at(0));
+    // The original column survives a short intermediate line.
+    cx.simulate_keystrokes("down down");
+    assert_eq!(selection(cx), Selection::at(11));
+}
+
+#[test]
+fn hiding_an_ancestor_stops_the_caret_without_a_final_paint() {
+    let mut app = TestAppContext::single();
+    let (view, _, cx) = focused_field(&mut app);
+    view.update(cx, |v, cx| {
+        v.hidden = true;
+        cx.notify();
+    });
+    assert_idle(&view, cx);
+}
+
+#[test]
+fn selection_and_composition_pause_blinking_until_the_edit_is_committed() {
+    let mut app = TestAppContext::single();
+    let (view, field, cx) = focused_field(&mut app);
+    cx.simulate_input("a");
+    cx.update(|w, cx| field.update(cx, |s, cx| s.set_selected_text_range(0..1, w, cx)));
+    assert_idle(&view, cx);
+    cx.update(|w, cx| {
+        field.update(cx, |s, cx| {
+            s.replace_and_mark_text_in_range(None, "ni", Some(2..2), w, cx)
+        });
+    });
+    assert_idle(&view, cx);
+    assert!(cx.update(|_, cx| field.read(cx).caret));
+    cx.update(|w, cx| field.update(cx, |s, cx| s.unmark_text(w, cx)));
+    cx.run_until_parked();
+    tick(cx);
+    assert!(!cx.update(|_, cx| field.read(cx).caret));
 }
 
 #[test]
@@ -359,4 +564,56 @@ fn conversion_clamped_on_blur_is_one_edit_before_the_blur_event() {
         });
     });
     assert_eq!(*events.borrow(), [InputEvent::Change, InputEvent::Blur]);
+}
+
+#[test]
+fn local_edits_in_large_documents_keep_grouping_and_restore_reversed_selections() {
+    let now = std::time::Instant::now();
+    let mut buffer = Buffer::default();
+    let prefix = "a".repeat(2 * 1024 * 1024);
+    let text = format!("{prefix}🙂\nlast");
+    let start = prefix.len();
+    let selection = Selection {
+        anchor: start + "🙂".len(),
+        head: start,
+    };
+    buffer.reset(text.clone().into(), true);
+    buffer.select(selection);
+    assert!(buffer.edit(buffer.target(), "新", now, |_| true));
+    for ch in ["文", "e\u{301}", "🎨"] {
+        assert!(buffer.edit(buffer.target(), ch, now, |_| true));
+    }
+    let final_text = buffer.current.text.clone();
+    let final_selection = buffer.current.selection;
+    assert_eq!(&final_text[start..], "新文e\u{301}🎨\nlast");
+    assert!(buffer.undo(false));
+    assert_eq!(&buffer.current.text[start..], "新\nlast");
+    assert!(buffer.undo(false));
+    assert_eq!(buffer.current.text.as_str(), text);
+    assert_eq!(buffer.current.selection, selection);
+    assert!(!buffer.undo(false));
+    assert!(buffer.undo(true));
+    assert!(buffer.undo(true));
+    assert_eq!(buffer.current.text, final_text);
+    assert_eq!(buffer.current.selection, final_selection);
+    buffer.mark(start..final_selection.head, "shi", 3..3);
+    buffer.mark(buffer.target(), "是", 3..3);
+    assert!(buffer.unmark(|_| true));
+    assert_eq!(&buffer.current.text[start..], "是\nlast");
+    assert!(buffer.undo(false));
+    assert_eq!(buffer.current.text, final_text);
+}
+
+#[test]
+fn composition_can_change_its_target_before_committing() {
+    let mut buffer = Buffer::default();
+    buffer.reset("start text".into(), false);
+    buffer.mark(6..10, "first", 5..5);
+    buffer.mark(0..5, "next", 4..4);
+    assert!(buffer.unmark(|_| true));
+    assert_eq!(buffer.committed(), "next first");
+    assert!(buffer.undo(false));
+    assert_eq!(buffer.committed(), "start text");
+    assert!(buffer.undo(true));
+    assert_eq!(buffer.committed(), "next first");
 }

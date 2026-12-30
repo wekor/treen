@@ -1,7 +1,7 @@
 //! Trigger and list box behavior, including focus, dismissal and keyboard navigation.
 
 use super::{SelectState, SelectableItem};
-use crate::{PopupAction, Step, combo_box, dismiss_on_outside_press, input::Navigation};
+use crate::{PopupAction, Step, combo_box, dismiss_on_outside_press, input::InputState};
 use gpui::*;
 
 impl<T: SelectableItem> SelectState<T> {
@@ -84,28 +84,20 @@ pub fn listbox<T: SelectableItem>(state: &Entity<SelectState<T>>, cx: &App) -> S
     let dismiss = state.clone();
     let menu = div()
         .id(("select-menu", state.entity_id()))
-        .role(Role::ListBox)
         .occlude()
-        .track_focus(&current.menu_focus)
         .child(dismiss_on_outside_press(None, move |window, cx| {
             dismiss.update(cx, |s, cx| s.close_menu(window, cx))
         }));
     let target = state.clone();
-    if let Some(input) = current.search_input().cloned() {
-        menu.capture_action(move |key: &Navigation, window, cx| {
-            if input.read(cx).is_composing() {
-                return;
-            }
-            let action = match key {
-                Navigation::Up => PopupAction::Move(Step::Previous),
-                Navigation::Down => PopupAction::Move(Step::Next),
-                Navigation::Enter { .. } => PopupAction::Confirm,
-                Navigation::Escape => PopupAction::Dismiss,
-            };
+    if let Some(input) = current.search_input() {
+        InputState::combo_box_root(input, menu, cx, move |action, window, cx| {
             target.update(cx, |s, cx| s.command(action, window, cx));
             cx.stop_propagation();
         })
+        .aria_expanded(current.open)
     } else {
-        menu.on_key_down(move |event, window, cx| target.update(cx, |s, cx| s.type_to_select(event, window, cx)))
+        menu.role(Role::ListBox)
+            .track_focus(&current.menu_focus)
+            .on_key_down(move |event, window, cx| target.update(cx, |s, cx| s.type_to_select(event, window, cx)))
     }
 }

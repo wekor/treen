@@ -4,8 +4,9 @@ use crate::ActiveTheme as _;
 use crate::style::ringed_shadow;
 use gpui::{
     Anchor, Animation, AnimationExt as _, AnyElement, App, AvailableSpace, Bounds, Div, ElementId, IntoElement, Pixels,
-    Point, Stateful, Styled, Window,
+    Point, Stateful, Styled, Window, ease_out_quint,
 };
+use std::time::Duration;
 
 /// Keep the one-pixel ring outside the panel's layout and scroll bounds.
 pub(crate) fn surface(panel: Stateful<Div>, cx: &App) -> Stateful<Div> {
@@ -27,6 +28,24 @@ pub(crate) fn enter(panel: Stateful<Div>, id: impl Into<ElementId>, travel: Pixe
             crate::animation::fade_slide(travel),
         )
         .into_any_element()
+}
+
+/// Both picker panels enter from above the field. Each keeps its own theme duration.
+pub(crate) fn show_picker(
+    bounds: Bounds<Pixels>,
+    panel: Stateful<Div>,
+    id: impl Into<ElementId>,
+    duration: Duration,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let space = cx.theme().space();
+    let panel = panel.with_animation(
+        id,
+        Animation::new(duration).with_easing(ease_out_quint()),
+        crate::animation::fade_slide(-space.s8),
+    );
+    show(bounds, Anchor::TopLeft, space.s4, panel, window, cx);
 }
 
 pub(crate) fn show(

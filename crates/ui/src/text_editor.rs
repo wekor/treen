@@ -2,8 +2,9 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use treen_base::input::{self, EditorStyle, TextState};
+use treen_base::input::{self, ClipboardAction, EditorStyle, TextState};
 
+use crate::menu::{MenuOrigin, PopupMenu, PopupMenuItem, ShowContextMenu, open_context_menu_for};
 use crate::{ActiveTheme as _, Size, tr};
 
 pub(super) fn editor<const MULTI: bool>(
@@ -23,7 +24,18 @@ pub(super) fn editor<const MULTI: bool>(
         caret: cx.theme().foreground,
     };
     let label = label.or_else(crate::field::control_name);
-    crate::field::describe(input::editor(state, role, label, options, colors, window, cx))
+    let field = input::editor(state, role, label, options, colors, window, cx);
+    crate::field::describe(field).when(!options.disabled, |field| {
+        let state = state.clone();
+        field.on_action(move |_: &ShowContextMenu, window, cx| {
+            let editor = state.read(cx);
+            if !editor.is_composing()
+                && let Some(at) = editor.context_menu_position()
+            {
+                field_menu(&state, MenuOrigin::Keyboard(at), window, cx);
+            }
+        })
+    })
 }
 
 /// Padding and adornments focus the editor. Disabled editors have a stronger fill.
@@ -45,13 +57,7 @@ pub(super) fn frame<const MULTI: bool>(
             let state = state.clone();
             d.on_mouse_down(MouseButton::Right, move |e, window, cx| {
                 menu.update(cx, |s, cx| s.focus(window, cx));
-                field_menu(
-                    menu.read(cx).can_copy(),
-                    menu.read(cx).is_editable(),
-                    e.position,
-                    window,
-                    cx,
-                );
+                field_menu(&menu, MenuOrigin::Pointer(e.position), window, cx);
                 cx.stop_propagation();
             })
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
@@ -65,24 +71,24 @@ pub(super) fn frame<const MULTI: bool>(
         })
 }
 
-/// Restore focus before dispatch so the command operates on the original selection.
-fn field_menu(copyable: bool, editable: bool, at: Point<Pixels>, window: &mut Window, cx: &mut App) {
-    use crate::menu::{PopupMenu, PopupMenuItem, open_context_menu};
-    use treen_base::input::ClipboardAction::{self, *};
-    let Some(field) = window.focused(cx) else { return };
-    let item = |label: &'static str, off: bool, action: ClipboardAction| {
-        let field = field.clone();
-        PopupMenuItem::new(label).disabled(off).on_click(move |_, window, cx| {
-            field.focus(window, cx);
-            window.dispatch_action(Box::new(action), cx);
-        })
-    };
-    let menu = PopupMenu::build(window, cx, move |menu, _, _| {
-        menu.item(item(tr("common.cut"), !copyable || !editable, Cut))
-            .item(item(tr("common.copy"), !copyable, Copy))
-            .item(item(tr("common.paste"), !editable, Paste))
+fn field_menu<const MULTI: bool>(
+    state: &Entity<TextState<MULTI>>,
+    origin: MenuOrigin,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let menu = PopupMenu::build(window, cx, |menu, _, cx| {
+        let field = state.read(cx);
+        let item = |key, action| {
+            PopupMenuItem::new(tr(key))
+                .disabled(!field.can_perform(action))
+                .action(action)
+        };
+        menu.item(item("common.cut", ClipboardAction::Cut))
+            .item(item("common.copy", ClipboardAction::Copy))
+            .item(item("common.paste", ClipboardAction::Paste))
             .separator()
-            .item(item(tr("common.select_all"), false, SelectAll))
+            .item(item("common.select_all", ClipboardAction::SelectAll))
     });
-    open_context_menu(at, menu, window, cx);
+    open_context_menu_for(origin, menu, None, window, cx);
 }

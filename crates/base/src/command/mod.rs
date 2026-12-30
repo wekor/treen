@@ -6,7 +6,7 @@ mod rows;
 mod tests;
 
 use crate::input::{InputEvent, InputState};
-use crate::{Step, VirtualList};
+use crate::{ListRevision, Step, VirtualList};
 use gpui::*;
 pub use rows::{CommandRow, OnRun, list, list_with_index, root};
 
@@ -115,7 +115,7 @@ pub struct CommandState<T: CommandEntry> {
     _input: Subscription,
     list: VirtualList,
     /// Reject events from rows drawn before a query or data change.
-    revision: u64,
+    revision: ListRevision,
 }
 
 impl<T: CommandEntry> CommandState<T> {
@@ -138,7 +138,7 @@ impl<T: CommandEntry> CommandState<T> {
             input,
             _input,
             list: VirtualList::measured(window.line_height()),
-            revision: 0,
+            revision: ListRevision::default(),
         };
         state.install(groups);
         state.rebuild(cx);
@@ -216,7 +216,7 @@ impl<T: CommandEntry> CommandState<T> {
     fn rebuild(&mut self, cx: &App) {
         let query = self.input.read(cx).value().to_lowercase();
         let terms: Vec<&str> = query.split_whitespace().collect();
-        self.revision = self.revision.wrapping_add(1);
+        self.revision.advance();
         self.lines.clear();
         let labels = (!terms.is_empty()).then(|| {
             self.search_text
@@ -282,7 +282,7 @@ impl<T: CommandEntry> CommandState<T> {
         self.pick(self.highlighted_line?, self.revision)
     }
 
-    fn pick(&self, line: usize, revision: u64) -> Option<T> {
+    fn pick(&self, line: usize, revision: ListRevision) -> Option<T> {
         if self.revision != revision {
             return None;
         }

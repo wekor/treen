@@ -56,7 +56,7 @@ pub use overlay::{
     anchored_popup, anchored_submenu, combo_box, dismiss_on_outside_press, focus_within,
 };
 pub use resize::{OnPanelResize, OnResize, PanelGroup, PanelSize, Splitter, resize_handle};
-pub use scroll::{ScrollTarget, ScrollThumb, Scrollbar, VirtualList, scroll_bounce};
+pub use scroll::{ListRevision, ScrollTarget, ScrollThumb, Scrollbar, VirtualList, scroll_bounce};
 pub use slider::{OnSlide, SliderInput, SliderScale};
 pub use toast::{Toast, ToastFocus, ToastQueue};
 pub use tree::{TreeEntry, TreeEvent, TreeItem, TreeState};

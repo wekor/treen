@@ -1,5 +1,6 @@
 use super::{SelectItem, SelectState};
 use gpui::{AppContext, SharedString, TestAppContext};
+use std::{cell::Cell, rc::Rc};
 
 #[test]
 fn window_change_subscription_preserves_confirmation_toggle_order_and_silent_updates() {
@@ -75,10 +76,9 @@ fn search_uses_original_indices_and_reopens_on_the_confirmed_option() {
         let items = vec![SelectItem::new("a", "Alpha"), SelectItem::new("b", "Beta")];
         let state = cx.new(|cx| SelectState::new(items, None, cx).searchable(true));
         state.update(cx, |s, cx| {
-            s.ensure_search("Search".into(), window, cx);
             s.open_menu(window, cx);
             let initial = s.revision;
-            let input = s.search_input.as_ref().unwrap().0.clone();
+            let input = s.search_input().unwrap().clone();
             input.update(cx, |i, cx| i.set_value("no match", window, cx));
             s.filter(cx);
             s.confirm_highlighted(window, cx);
@@ -109,9 +109,8 @@ fn keyboard_navigation_uses_filtered_rows_and_preserves_hidden_selections() {
         ];
         let state = cx.new(|cx| SelectState::with_values(items, &["b"], cx).searchable(true));
         state.update(cx, |s, cx| {
-            s.ensure_search("Search".into(), window, cx);
             s.open_menu(window, cx);
-            let input = s.search_input.as_ref().unwrap().0.clone();
+            let input = s.search_input().unwrap().clone();
             input.update(cx, |input, cx| input.set_value("team", window, cx));
             s.filter(cx);
             assert_eq!(s.filtered_indices, [0, 2]);
@@ -265,7 +264,6 @@ fn missing_options_in_the_menu_can_be_deselected_after_a_partial_refresh() {
 
 #[test]
 fn search_normalizes_once_per_item_and_rebuilds_after_replacement() {
-    use std::{cell::Cell, rc::Rc};
     #[derive(Clone)]
     struct Row(u32, &'static str, Rc<Cell<usize>>);
     impl super::SelectableItem for Row {
@@ -284,8 +282,8 @@ fn search_normalizes_once_per_item_and_rebuilds_after_replacement() {
         let rows = (0..1000).map(|id| Row(id, "Équipe", count.clone())).collect();
         let state = cx.new(|cx| SelectState::new(rows, None, cx).searchable(true));
         state.update(cx, |s, cx| {
-            s.ensure_search("Search".into(), window, cx);
-            let input = s.search_input.as_ref().unwrap().0.clone();
+            s.open_menu(window, cx);
+            let input = s.search_input().unwrap().clone();
             s.filter(cx);
             assert_eq!(count.get(), 0);
             for query in ["é", " ÉQ ", "équi"] {
@@ -301,6 +299,34 @@ fn search_normalizes_once_per_item_and_rebuilds_after_replacement() {
             );
             assert_eq!(s.filtered_indices, [1]);
             assert_eq!(count.get(), 1002);
+        });
+    });
+}
+
+#[test]
+fn clearing_search_and_resizing_never_reuses_a_partial_row_mapping() {
+    let mut app = TestAppContext::single();
+    app.add_empty_window().update(|window, cx| {
+        let rows = vec![OptionRow(1, "Hidden"), OptionRow(2, "Team A"), OptionRow(3, "Team B")];
+        let state = cx.new(|cx| SelectState::new(rows.clone(), Some(1), cx).searchable(true));
+        state.update(cx, |s, cx| {
+            s.open_menu(window, cx);
+            let input = s.search_input().unwrap().clone();
+            input.update(cx, |i, cx| i.set_value("team", window, cx));
+            s.filter(cx);
+            assert_eq!(s.filtered_indices(), [1, 2]);
+
+            // The new menu has as many rows as the old search result.
+            input.update(cx, |i, cx| i.set_value("", window, cx));
+            s.set_items(rows[1..].to_vec(), window, cx);
+            assert_eq!(s.filtered_indices(), [0, 1]);
+            assert_eq!(s.highlighted_index(), Some(0));
+            s.set_items(rows, window, cx);
+            assert_eq!(s.filtered_indices(), [0, 1, 2]);
+            assert_eq!(s.highlighted_index(), Some(1));
+            s.set_items(vec![], window, cx);
+            assert!(s.filtered_indices().is_empty());
+            assert_eq!(s.highlighted_index(), None);
         });
     });
 }
@@ -326,28 +352,76 @@ fn indexed_and_slice_selection_preserve_menu_order_and_single_mode() {
     });
 }
 
-#[test]
-fn stable_refresh_only_reads_keys_for_the_selection_and_highlight() {
-    use std::{cell::Cell, rc::Rc};
+#[derive(Clone)]
+struct CountedRow<V>(V, Rc<Cell<usize>>);
 
-    #[derive(Clone)]
-    struct Row(usize, Rc<Cell<usize>>);
+impl<V: Clone + PartialEq + 'static> super::SelectableItem for CountedRow<V> {
+    type Value = V;
 
-    impl super::SelectableItem for Row {
-        type Value = usize;
-        fn value(&self) -> &usize {
-            self.1.set(self.1.get() + 1);
-            &self.0
-        }
-        fn label(&self) -> SharedString {
-            "Option".into()
-        }
+    fn value(&self) -> &V {
+        self.1.set(self.1.get() + 1);
+        &self.0
     }
 
+    fn label(&self) -> SharedString {
+        "Option".into()
+    }
+}
+
+#[test]
+fn closed_refresh_defers_the_initial_highlight_until_open() {
     let mut app = TestAppContext::single();
     app.add_empty_window().update(|window, cx| {
         let reads = Rc::new(Cell::new(0));
-        let rows = || (0..10_000).map(|i| Row(i, reads.clone())).collect();
+        let rows = || (0..1000).map(|i| CountedRow(i, reads.clone())).collect::<Vec<_>>();
+        let state = cx.new(|cx| SelectState::new(rows(), Some(0), cx));
+        state.update(cx, |s, cx| {
+            let mut reversed = rows();
+            reversed.reverse();
+            s.set_items(reversed, window, cx);
+            assert_eq!(s.selected_index(), Some(999));
+            reads.set(0);
+            s.set_items(rows(), window, cx);
+            // Only the selection at the start of the new menu needs resolving.
+            assert!(reads.get() < s.items.len(), "{} key reads", reads.get());
+            assert_eq!(s.highlighted_index(), None);
+            assert_eq!(s.selected_index(), Some(0));
+
+            let mut shifted = rows();
+            shifted.rotate_right(1);
+            s.set_items(shifted, window, cx);
+            s.open_menu(window, cx);
+            assert_eq!(s.highlighted_index(), Some(1));
+            s.move_highlight(crate::Step::Next, cx);
+            s.confirm_highlighted(window, cx);
+            assert_eq!(s.selected_value(), Some(&1));
+            assert!(!s.is_open());
+        });
+    });
+}
+
+#[test]
+fn an_open_empty_menu_highlights_the_first_arriving_option() {
+    let mut app = TestAppContext::single();
+    app.add_empty_window().update(|window, cx| {
+        let state = cx.new(|cx| SelectState::new(Vec::new(), None, cx));
+        state.update(cx, |s, cx| {
+            s.open_menu(window, cx);
+            assert_eq!(s.highlighted_index(), None);
+            s.set_items(vec!["a", "b"], window, cx);
+            assert_eq!(s.highlighted_index(), Some(0));
+            s.confirm_highlighted(window, cx);
+            assert_eq!(s.selected_value(), Some(&"a"));
+        });
+    });
+}
+
+#[test]
+fn stable_refresh_only_reads_keys_for_the_selection_and_highlight() {
+    let mut app = TestAppContext::single();
+    app.add_empty_window().update(|window, cx| {
+        let reads = Rc::new(Cell::new(0));
+        let rows = || (0..10_000).map(|i| CountedRow(i, reads.clone())).collect();
         let state = cx.new(|cx| {
             SelectState::new(rows(), None, cx)
                 .multiple(true)
@@ -364,6 +438,106 @@ fn stable_refresh_only_reads_keys_for_the_selection_and_highlight() {
             s.pick(9_000, revision, window, cx);
             assert_eq!(s.selected_items().count(), 1_000);
         });
+    });
+}
+
+#[test]
+fn a_partial_reorder_only_searches_for_moved_selections() {
+    #[derive(Clone, PartialEq)]
+    struct Key(usize);
+
+    let mut app = TestAppContext::single();
+    app.add_empty_window().update(|window, cx| {
+        let reads = Rc::new(Cell::new(0));
+        let mut rows: Vec<_> = (0..1000).map(|i| CountedRow(Key(i), reads.clone())).collect();
+        let state = cx.new(|cx| {
+            SelectState::new(rows.clone(), None, cx)
+                .multiple(true)
+                .selected_indices(0..100)
+        });
+        rows.swap(0, 999);
+        state.update(cx, |s, cx| {
+            s.set_items(rows, window, cx);
+            assert!(reads.get() < 2 * s.items.len(), "{} key reads", reads.get());
+            assert!(s.selected_indices.iter().copied().eq((1..100).chain([999])));
+        });
+    });
+}
+
+#[test]
+fn bulk_text_refresh_avoids_scanning_the_menu_for_every_selection() {
+    let mut app = TestAppContext::single();
+    app.add_empty_window().update(|window, cx| {
+        let reads = Rc::new(Cell::new(0));
+        let mut rows: Vec<_> = (0..2000)
+            .map(|i| CountedRow(SharedString::from(format!("id-{i}")), reads.clone()))
+            .collect();
+        let state = cx.new(|cx| {
+            SelectState::new(rows.clone(), None, cx)
+                .multiple(true)
+                .selected_indices((0..2000).step_by(2))
+        });
+        rows.reverse();
+        state.update(cx, |s, cx| {
+            s.set_items(rows, window, cx);
+            assert!(s.selected_indices.iter().copied().eq((1..2000).step_by(2)));
+            assert!(s.filtered_indices().iter().copied().eq(0..2000));
+            let full_scan = s.items.len() * s.selected_indices.len();
+            assert!(reads.get() < full_scan / 4, "{} key reads", reads.get());
+        });
+    });
+}
+
+#[test]
+fn bulk_refresh_preserves_menu_order_missing_values_and_filtered_highlight() {
+    use super::MissingSelection::{Clear, KeepInMenu, Retain};
+
+    const ROWS: usize = 600;
+    const MISSING: [usize; 3] = [3, 12, 60];
+
+    let mut app = TestAppContext::single();
+    app.add_empty_window().update(|window, cx| {
+        let row = |id: usize| SelectItem::new(format!("id-{id}"), if id.is_multiple_of(2) { "Even" } else { "Odd" });
+        for policy in [Clear, KeepInMenu, Retain] {
+            let state = cx.new(|cx| {
+                SelectState::new((0..ROWS).map(row).collect(), None, cx)
+                    .searchable(true)
+                    .multiple(true)
+                    .selected_indices((0..ROWS).step_by(3))
+                    .missing_selection(policy)
+            });
+            state.update(cx, |s, cx| {
+                s.open_menu(window, cx);
+                let input = s.search_input().unwrap().clone();
+                input.update(cx, |i, cx| i.set_value("even", window, cx));
+                s.filter(cx);
+                let old = s.revision;
+                let reordered = (0..ROWS).rev().filter(|i| !MISSING.contains(i));
+                s.set_items(reordered.clone().map(row).collect(), window, cx);
+                let mut expected: Vec<_> = reordered
+                    .filter(|id| id.is_multiple_of(3))
+                    .map(|id| row(id).value)
+                    .collect();
+                if policy != Clear {
+                    expected.extend(MISSING.map(|id| row(id).value));
+                }
+                assert_eq!(s.selected_values(), expected);
+                let first = ROWS - MISSING.len() - 1;
+                assert_eq!(s.highlighted_index(), Some(first));
+                let missing_even = if policy == KeepInMenu { 0 } else { 2 };
+                assert_eq!(s.filtered_indices.len(), ROWS / 2 - missing_even);
+                s.pick(first, old, window, cx);
+                assert_eq!(s.selected_values(), expected);
+
+                s.set_items((0..ROWS).map(row).collect(), window, cx);
+                let expected = (0..ROWS)
+                    .step_by(3)
+                    .filter(|id| policy != Clear || !MISSING.contains(id));
+                assert!(s.selected_indices.iter().copied().eq(expected));
+                assert!(s.retained.is_empty());
+                assert_eq!(s.highlighted_index(), Some(0));
+            });
+        }
     });
 }
 
@@ -429,7 +603,6 @@ fn refresh_preserves_filtered_highlight_by_value_and_rejects_old_clicks() {
         let rows = vec![OptionRow(1, "Team A"), OptionRow(2, "Hidden"), OptionRow(3, "Team B")];
         let state = cx.new(|cx| SelectState::new(rows, None, cx).searchable(true));
         state.update(cx, |s, cx| {
-            s.ensure_search("Search".into(), window, cx);
             s.open_menu(window, cx);
             s.search_input
                 .as_ref()
@@ -461,6 +634,32 @@ fn refresh_preserves_filtered_highlight_by_value_and_rejects_old_clicks() {
             assert_eq!(s.filtered_indices, [2]);
             assert_eq!(s.highlighted_index(), Some(2));
             assert_eq!(s.selected_value(), Some(&3));
+        });
+    });
+}
+
+#[test]
+fn a_searchable_field_creates_one_editor_on_first_open_and_reuses_it() {
+    use gpui::Focusable as _;
+
+    let mut app = TestAppContext::single();
+    app.add_empty_window().update(|window, cx| {
+        let state = cx.new(|cx| SelectState::new(vec!["Alpha", "Beta"], None, cx).searchable(true));
+        SelectState::prepare(&state, false, || panic!("unused search hint"), window, cx);
+        assert!(state.read(cx).search_input().is_none());
+        state.update(cx, |s, cx| {
+            s.open_menu(window, cx);
+            let input = s.search_input().unwrap().clone();
+            assert!(input.focus_handle(cx).is_focused(window));
+            input.update(cx, |i, cx| i.set_value("beta", window, cx));
+            s.filter(cx);
+            assert_eq!(s.filtered_indices(), [1]);
+            s.close_menu(window, cx);
+            s.open_menu(window, cx);
+            assert_eq!(s.search_input(), Some(&input));
+            assert!(input.read(cx).value().is_empty());
+            assert!(input.focus_handle(cx).is_focused(window));
+            assert_eq!(s.filtered_indices(), [0, 1]);
         });
     });
 }

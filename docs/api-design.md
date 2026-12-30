@@ -508,7 +508,7 @@ DropdownMenu、Select、Popover 和 DatePicker 使用本帧的触发器边界定
 
 单选模式下，`selected_indices`、`set_selected_values` 和从多选切回 `multiple(false)` 都只保留菜单顺序中的第一项匹配值。保留的缺失项排在菜单项之后。批量预选多个索引时应先调用 `.multiple(true)`。
 
-在原有状态上调用 `set_items` 会保留搜索内容，按值恢复高亮，尽量保留滚动位置。高亮项消失时选取邻近行。刷新和主动回填不会触发用户选择事件。`.missing_selection(...)` 控制已选值缺失时的行为。
+在原有状态上调用 `set_items` 会保留搜索内容和已有的高亮，尽量保留滚动位置。高亮项按值匹配，消失时选取邻近行。菜单关闭且尚无高亮时，刷新不会自动高亮第一项。打开菜单时，按菜单顺序高亮第一个已选项。菜单中没有已选项时，高亮首行。刷新和主动回填不会触发用户选择事件。`.missing_selection(...)` 控制已选值缺失时的行为。
 
 | 策略 | 刷新结果缺少已选项时 |
 | --- | --- |
@@ -546,6 +546,10 @@ let command = cx.new(|cx| CommandState::new(groups, window, cx));
 `DatePicker` 和 `Calendar` 都支持 `.max_span_days(31)`，起止日计入天数，同一天计为一天。开始日期之后的第 31 个自然日已超限。选择早于起点的日期会重新开始选择。`.disabled_date(|day| ...)` 返回 `true` 时禁用当天，区间中间也不能包含禁用日。日历点击、键盘确认和快捷范围共用这些限制。页面在 `.on_select(...)` 中保存确认的日期并刷新视图。见[报表日期示例](../examples/gallery/src/pages/date_picker/example.rs)。
 
 ### 侧边栏导航
+### 虚拟列表定位
+
+每个视口持有一个 [`VirtualList`](../crates/base/src/scroll/virtual_list.rs)。行高相同时使用 `VirtualList::uniform()`，行高可变时传入预估行高，例如 `VirtualList::measured(px(44.))`。调用 `scroll_to_item`、`reveal` 或 `scroll_to_bottom` 后，列表在下一次预绘制时根据实际行数处理最后一个请求，索引从 0 开始。无效索引会被忽略。单独构造或测量后丢弃的列表不会消耗请求，也不会改变原视口的位置。
+
 
 侧边栏默认沿用 [shadcn/ui 的菜单配色](https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/new-york-v4/ui/sidebar.tsx#L447-L455)。悬停、按下和选中时，背景使用 `sidebar-accent`，文字与图标使用 `sidebar-accent-foreground`。
 

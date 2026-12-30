@@ -10,4 +10,4 @@ mod virtual_list;
 pub use bounce::scroll_bounce;
 pub use scrollbar::{ScrollThumb, Scrollbar};
 pub use target::ScrollTarget;
-pub use virtual_list::VirtualList;
+pub use virtual_list::{ListRevision, VirtualList};

@@ -123,6 +123,48 @@ fn measured_rows_update_the_thumb_when_content_changes_height() {
 }
 
 #[test]
+fn an_unmounted_render_cannot_consume_the_estimates_for_appended_rows() {
+    let mut app = TestAppContext::single();
+    let list = VirtualList::measured(px(50.));
+    let (rows, cx) = Rows::new(list.clone(), 10).mount(&mut app);
+    cx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        // A parent can replace a prepared element before GPUI lays it out.
+        drop(list.render("discarded", 20, |_, _, _| gpui::div()));
+        rows.update(cx, |s, cx| {
+            s.count = 20;
+            cx.notify();
+        });
+        w.draw(cx).clear(cx);
+        assert_eq!(list.scroll().max_offset().y, px(860.));
+    });
+}
+
+#[test]
+fn following_new_rows_keeps_measured_heights_and_estimates_only_unseen_rows() {
+    let mut app = TestAppContext::single();
+    let list = VirtualList::measured(px(50.));
+    let (rows, cx) = Rows::new(list.clone(), 10).mount(&mut app);
+    cx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        let scroll = list.scroll();
+        for (count, last_height, total) in [(11, 90., 590.), (12, 30., 620.), (100, 80., 5050.)] {
+            rows.update(cx, |s, cx| {
+                s.heights.resize(count, 50.);
+                s.heights[count - 1] = last_height;
+                s.count = count;
+                s.list.scroll_to_bottom();
+                cx.notify();
+            });
+            w.draw(cx).clear(cx);
+            assert_eq!(scroll.max_offset().y, px(total - 140.));
+            assert_eq!(scroll.offset().y, -scroll.max_offset().y);
+            assert_eq!(rows.read(cx).placed.last(), Some(&(count - 1, px(140. - last_height))));
+        }
+    });
+}
+
+#[test]
 fn appending_rows_keeps_offscreen_measurements_and_the_reading_position() {
     let mut app = TestAppContext::single();
     let list = VirtualList::measured(px(50.));

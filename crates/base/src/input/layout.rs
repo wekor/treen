@@ -2,6 +2,8 @@
 //! Soft wraps are visual rows, while only hard newlines consume a byte in the document.
 
 use super::*;
+use std::cell::Cell;
+use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(PartialEq)]
@@ -14,15 +16,26 @@ struct Shape {
     width: Option<Pixels>,
 }
 
+#[derive(Default)]
 struct Line {
-    text: WrappedLine,
     byte: usize,
-    row: usize,
+    len: usize,
+    rows: Cell<Option<usize>>,
+    text: Option<WrappedLine>,
+}
+
+impl Shape {
+    fn wrap(&self, text: SharedString, system: &WindowTextSystem) -> Option<WrappedLine> {
+        let run = self.style.to_run(text.len());
+        let size = self.style.font_size.to_pixels(self.rem);
+        system.shape_text(text, size, &[run], self.width, None).ok()?.pop()
+    }
 }
 
 pub(super) struct Layout {
     shape: Shape,
     lines: Vec<Line>,
+    system: Rc<WindowTextSystem>,
     // Displayed bullet number -> source byte. Empty for ordinary text.
     mask: Vec<usize>,
     height: Pixels,
@@ -30,11 +43,26 @@ pub(super) struct Layout {
     origin: Point<Pixels>,
     offset: Point<Pixels>,
     swipe: OngoingScroll,
-    extent: Point<Pixels>,
+    // The vertical offset is relative to the first visible hard line.
+    visible: Range<usize>,
+    width: Pixels,
 }
 
 const BULLET: &str = "•";
 const LINES_PER_BLOCK: usize = 128;
+
+impl<const MULTI: bool> TextState<MULTI> {
+    /// Window position below the active end of the selection, clamped to the editor viewport.
+    pub fn context_menu_position(&self) -> Option<Point<Pixels>> {
+        let layout = self.layout.as_ref()?;
+        let at = layout.caret_rect(self.buffer.current.selection.head).bottom_left();
+        let bounds = layout.bounds;
+        Some(point(
+            at.x.clamp(bounds.left(), bounds.right()),
+            at.y.clamp(bounds.top(), bounds.bottom()),
+        ))
+    }
+}
 
 impl Layout {
     fn can_reuse_lines(&self, next: &Shape) -> bool {
@@ -82,51 +110,127 @@ impl Layout {
 
     fn shape(shape: Shape, previous: Option<Self>, window: &Window) -> Option<Self> {
         let offset = previous.as_ref().map_or(Point::default(), |l| l.offset);
+        let system = window.text_system().clone();
+        let height = shape.style.line_height_in_pixels(shape.rem);
         let mut mask = Vec::new();
+        let mut visible = 0..0;
         let mut lines = Vec::new();
-        let mut changed = 0..0;
-        let text = if shape.mask {
+        if let Some(old) = previous.filter(|old| old.can_reuse_lines(&shape)) {
+            let (changed, text) = old.changed_lines(&shape.source);
+            let first = changed.start;
+            let mut byte = old.lines[first].byte;
+            visible = old.visible;
+            lines = old.lines;
+            if first < visible.end && (changed.len() > 1 || text.contains('\n')) {
+                // Evict the old viewport before lines move. A plain character
+                // edit can retain the glyphs of every neighboring line.
+                for line in &mut lines[visible.clone()] {
+                    line.text = None;
+                }
+                visible = visible.start..visible.start;
+            }
+            lines.splice(
+                changed,
+                text.split('\n').map(|s| Line {
+                    len: s.len(),
+                    ..Line::default()
+                }),
+            );
+            visible.start = visible.start.min(lines.len() - 1);
+            visible.end = visible.end.min(lines.len());
+            for line in &mut lines[first..] {
+                line.byte = byte;
+                byte += line.len + 1;
+            }
+        } else if shape.mask {
             mask.extend(shape.source.grapheme_indices(true).map(|(i, _)| i));
             let display = BULLET.repeat(mask.len());
             mask.push(shape.source.len());
-            display.into()
-        } else if let Some(old) = previous.filter(|old| old.can_reuse_lines(&shape)) {
-            let (range, text) = old.changed_lines(&shape.source);
-            changed = range;
-            lines = old.lines;
-            SharedString::new(text)
+            let text = shape.wrap(display.into(), &system)?;
+            lines.push(Line {
+                len: text.len(),
+                text: Some(text),
+                ..Line::default()
+            });
         } else {
-            shape.source.clone()
-        };
-        let height = shape.style.line_height_in_pixels(shape.rem);
-        let size = shape.style.font_size.to_pixels(shape.rem);
-        let run = shape.style.to_run(text.len());
-        let shaped = window
-            .text_system()
-            .shape_text(text, size, &[run], shape.width, None)
-            .ok()?;
-        // A single edit can shift both UTF-8 offsets and soft-wrap rows in the suffix.
-        let first = changed.start;
-        let (mut byte, mut row) = lines.get(first).map_or((0, 0), |line| (line.byte, line.row));
-        lines.splice(changed, shaped.into_iter().map(|text| Line { text, byte: 0, row: 0 }));
-        for line in &mut lines[first..] {
-            line.byte = byte;
-            line.row = row;
-            byte += line.text.len() + 1;
-            row += 1 + line.text.wrap_boundaries.len();
+            let mut byte = 0;
+            lines.extend(shape.source.split('\n').map(|s| {
+                let line = Line {
+                    byte,
+                    len: s.len(),
+                    ..Line::default()
+                };
+                byte += line.len + 1;
+                line
+            }));
         }
-        let width = lines.first()?.text.width();
-        Some(Self {
+        let mut layout = Self {
             shape,
             lines,
+            system,
             mask,
             height,
             bounds: Bounds::default(),
             origin: Point::default(),
             offset,
             swipe: OngoingScroll::default(),
-            extent: point(width, height * row),
-        })
+            visible,
+            width: px(0.),
+        };
+        if layout.shape.width.is_none() {
+            layout.load(0);
+            layout.width = layout.lines[0].text.as_ref()?.width();
+        }
+        Some(layout)
+    }
+
+    fn wrap(&self, line: &Line) -> Option<WrappedLine> {
+        let source = if line.len == self.shape.source.len() {
+            self.shape.source.clone()
+        } else {
+            SharedString::new(&self.shape.source[line.byte..line.byte + line.len])
+        };
+        self.shape.wrap(source, &self.system)
+    }
+
+    fn with_text<T: Default>(&self, line: &Line, f: impl FnOnce(&WrappedLine) -> T) -> T {
+        if let Some(text) = &line.text {
+            return f(text);
+        }
+        self.wrap(line).as_ref().map_or_else(T::default, f)
+    }
+
+    fn line_height(&self, index: usize) -> Pixels {
+        let line = &self.lines[index];
+        let rows = line.rows.get().unwrap_or_else(|| {
+            let rows = self.with_text(line, |text| 1 + text.wrap_boundaries.len()).max(1);
+            line.rows.set(Some(rows));
+            rows
+        });
+        self.height * rows
+    }
+
+    // Position queries (including native IME ranges) use exact GPUI wraps. No
+    // estimated heights, even when the query crosses the edge of the viewport.
+    fn top(&self, index: usize) -> Pixels {
+        let first = self.visible.start;
+        if index < first {
+            -(index..first).map(|i| self.line_height(i)).sum::<Pixels>()
+        } else {
+            (first..index).map(|i| self.line_height(i)).sum()
+        }
+    }
+
+    fn line_at_y(&self, mut i: usize, mut y: Pixels) -> (usize, Pixels) {
+        while y < px(0.) && i > 0 {
+            i -= 1;
+            y += self.line_height(i);
+        }
+        while i + 1 < self.lines.len() && y >= self.line_height(i) {
+            y -= self.line_height(i);
+            i += 1;
+        }
+        (i, y)
     }
 
     fn display_offset(&self, byte: usize) -> usize {
@@ -145,36 +249,60 @@ impl Layout {
 
     fn endpoint(&self, byte: usize, selection_end: bool) -> Point<Pixels> {
         let byte = self.display_offset(byte);
-        let line = &self.lines[self.lines.partition_point(|l| l.byte <= byte).saturating_sub(1)];
-        let index = (byte - line.byte).min(line.text.len());
-        let mut offset = line.text.position_for_index(index, self.height).unwrap_or_default();
+        let index = self.line_index(byte);
+        self.origin + point(px(0.), self.top(index)) + self.local_position(index, byte, selection_end)
+    }
+
+    fn line_index(&self, byte: usize) -> usize {
+        self.lines.partition_point(|l| l.byte <= byte).saturating_sub(1)
+    }
+
+    fn local_position(&self, index: usize, byte: usize, selection_end: bool) -> Point<Pixels> {
+        let line = &self.lines[index];
+        self.with_text(line, |text| {
+            self.position_in_line(text, byte - line.byte, selection_end)
+        })
+    }
+
+    fn wrap_index(&self, text: &WrappedLine, y: Pixels) -> Option<usize> {
+        let boundary = text.wrap_boundaries.get((y / self.height).round() as usize)?;
+        Some(text.runs()[boundary.run_ix].glyphs[boundary.glyph_ix].index)
+    }
+
+    fn position_in_line(&self, text: &WrappedLine, index: usize, selection_end: bool) -> Point<Pixels> {
+        let index = index.min(text.len());
+        let offset = text.position_for_index(index, self.height).unwrap_or_default();
         // GPUI assigns a shared wrap offset to the preceding row. This suits an exclusive selection
         // end, but a hit on the first glyph of the new row must put the caret on that row.
-        if !selection_end
-            && let Some(boundary) = line.text.wrap_boundaries.get((offset.y / self.height).round() as usize)
-            && line.text.runs()[boundary.run_ix].glyphs[boundary.glyph_ix].index == index
-        {
-            offset = point(px(0.), offset.y + self.height);
+        if !selection_end && self.wrap_index(text, offset.y) == Some(index) {
+            point(px(0.), offset.y + self.height)
+        } else {
+            offset
         }
-        self.origin + point(px(0.), self.height * line.row) + offset
     }
 
     pub(super) fn index(&self, at: Point<Pixels>) -> usize {
+        let relative = at - self.origin;
+        let (index, y) = self.line_at_y(self.visible.start, relative.y);
+        self.index_in_line(index, point(relative.x, y))
+    }
+
+    fn index_in_line(&self, index: usize, pos: Point<Pixels>) -> usize {
         if self.shape.placeholder {
             return 0;
         }
-        let relative = at - self.origin;
-        let row = (relative.y / self.height) as usize;
-        let line = &self.lines[self.lines.partition_point(|l| l.row <= row).saturating_sub(1)];
-        let pos = relative - point(px(0.), self.height * line.row);
-        let local = if pos.y >= line.text.size(self.height).height {
-            line.text.len()
-        } else {
-            line.text
-                .closest_index_for_position(pos, self.height)
-                .unwrap_or_else(|i| i)
-        };
-        let i = line.byte + local;
+        let line = &self.lines[index];
+        let local = self.with_text(line, |text| {
+            if pos.y >= text.size(self.height).height {
+                text.len()
+            } else {
+                text.closest_index_for_position(pos, self.height).unwrap_or_else(|i| i)
+            }
+        });
+        self.source_offset(line.byte + local)
+    }
+
+    fn source_offset(&self, i: usize) -> usize {
         if self.shape.mask {
             self.mask
                 .get(i / BULLET.len())
@@ -185,13 +313,19 @@ impl Layout {
         }
     }
 
-    pub(super) fn vertical(&self, head: usize, x: Option<Pixels>, forward: bool) -> usize {
-        let p = self.position(head);
-        let y = p.y + self.height * if forward { 1.5 } else { -0.5 };
-        if y < self.origin.y {
-            return 0;
+    // Anchor movement to the caret's own wrapped row. Scrolling can leave the
+    // caret far outside the viewport and must not change its preferred column.
+    pub(super) fn vertical(&self, head: usize, preferred_x: Option<Pixels>, forward: bool) -> (usize, Pixels) {
+        let byte = self.display_offset(head);
+        let line = self.line_index(byte);
+        let caret = self.local_position(line, byte, false);
+        let x = preferred_x.unwrap_or(caret.x);
+        let y = caret.y + self.height * if forward { 1.5 } else { -0.5 };
+        let (target, y) = self.line_at_y(line, y);
+        if y < px(0.) {
+            return (0, x);
         }
-        self.index(point(x.unwrap_or(p.x), y))
+        (self.index_in_line(target, point(x, y)), x)
     }
 
     pub(super) fn rects(&self, range: Range<usize>) -> impl Iterator<Item = Bounds<Pixels>> + '_ {
@@ -201,27 +335,116 @@ impl Layout {
         } else {
             self.endpoint(range.end, true)
         };
+        self.row_rects(start, end)
+    }
+
+    // A select-all operation only paints the portion that intersects the viewport.
+    // Native range queries above still return the full selection.
+    fn paint_rects(&self, range: Range<usize>, draw: impl FnMut(Bounds<Pixels>)) {
+        let first = self.line_index(self.display_offset(range.start));
+        let last = self.line_index(self.display_offset(range.end));
+        if self.visible.is_empty() || last < self.visible.start || first >= self.visible.end {
+            return;
+        }
+        let start = if first < self.visible.start {
+            self.origin
+        } else {
+            self.position(range.start)
+        };
+        let end = if last >= self.visible.end {
+            point(
+                self.bounds.right(),
+                self.origin.y + self.top(self.visible.end) - self.height,
+            )
+        } else {
+            self.endpoint(range.end, true)
+        };
+        // One hard line can span thousands of wrapped rows. Keep both
+        // partially visible edges and preserve the original endpoint widths.
+        let first_row = ((self.bounds.top() - start.y) / self.height).floor() as usize;
+        let end_row = ((self.bounds.bottom() - start.y) / self.height).ceil() as usize;
+        self.row_rects(start, end).take(end_row).skip(first_row).for_each(draw);
+    }
+
+    fn row_rects(&self, start: Point<Pixels>, end: Point<Pixels>) -> impl Iterator<Item = Bounds<Pixels>> + '_ {
         let rows = ((end.y - start.y) / self.height).round() as usize;
         (0..=rows).map(move |row| {
             let left = if row == 0 { start.x } else { self.origin.x };
             let right = if row == rows { end.x } else { self.bounds.right() };
-            Bounds::new(
-                point(left, start.y + self.height * row),
-                size((right - left).max(px(1.)), self.height),
-            )
+            self.row_rect(point(left, start.y + self.height * row), right)
         })
     }
 
-    pub(super) fn first_rect(&self, range: Range<usize>) -> Bounds<Pixels> {
-        self.rects(range).next().unwrap_or(self.bounds)
+    fn row_rect(&self, start: Point<Pixels>, right: Pixels) -> Bounds<Pixels> {
+        Bounds::new(start, size((right - start.x).max(px(1.)), self.height))
     }
 
-    fn clamp(&self, offset: Point<Pixels>) -> Point<Pixels> {
-        let overflow = self.extent - point(self.bounds.size.width - px(1.), self.bounds.size.height);
-        point(
-            offset.x.clamp(px(0.), overflow.x.max(px(0.))),
-            offset.y.clamp(px(0.), overflow.y.max(px(0.))),
-        )
+    pub(super) fn caret_rect(&self, byte: usize) -> Bounds<Pixels> {
+        let start = self.position(byte);
+        self.row_rect(start, start.x)
+    }
+
+    // The IME needs only the selected text on the first visual row. Pass
+    // its source byte limit to the native range converter before measuring.
+    pub(super) fn first_rect(&self, start: usize, end_byte: impl FnOnce(usize) -> usize) -> Bounds<Pixels> {
+        let byte = self.display_offset(start);
+        let index = self.line_index(byte);
+        let line = &self.lines[index];
+        let (local, right) = self.with_text(line, |text| {
+            let local = self.position_in_line(text, byte - line.byte, false);
+            let row_end = line.byte + self.wrap_index(text, local.y).unwrap_or(text.len());
+            let limit = self.source_offset(row_end);
+            let end = self.display_offset(end_byte(limit).min(limit));
+            let right = if end <= byte {
+                local.x
+            } else if end == row_end && text.wrap_boundaries.is_empty() {
+                text.unwrapped_layout.width
+            } else {
+                self.position_in_line(text, end - line.byte, true).x
+            };
+            (local, right)
+        });
+        let start = self.origin + point(px(0.), self.top(index)) + local;
+        self.row_rect(start, self.origin.x + right)
+    }
+
+    fn load(&mut self, index: usize) -> Pixels {
+        if self.lines[index].text.is_none() {
+            self.lines[index].text = self.wrap(&self.lines[index]);
+        }
+        self.line_height(index)
+    }
+
+    fn fit(&mut self, anchor: usize) {
+        let old = self.visible.clone();
+        let (mut first, mut offset) = self.line_at_y(anchor, self.offset.y);
+        offset = offset.max(px(0.));
+        let mut end = first;
+        let mut covered = -offset;
+        while end < self.lines.len() && covered < self.bounds.size.height {
+            covered += self.load(end);
+            end += 1;
+        }
+        // At the end, fill unused space from the preceding lines.
+        if covered < self.bounds.size.height {
+            offset -= self.bounds.size.height - covered;
+            while first > 0 && offset < px(0.) {
+                first -= 1;
+                offset += self.load(first);
+            }
+        }
+        self.visible = first..end;
+        for i in old {
+            if !self.visible.contains(&i) && !self.shape.mask {
+                self.lines[i].text = None;
+            }
+        }
+        self.offset.y = offset.max(px(0.));
+        if self.shape.width.is_some() && first == 0 {
+            self.width = self.lines[0].text.as_ref().map_or(px(0.), |text| text.width());
+        }
+        let overflow = self.width - self.bounds.size.width + px(1.);
+        self.offset.x = self.offset.x.clamp(px(0.), overflow.max(px(0.)));
     }
 
     pub(super) fn scroll(&mut self, event: &ScrollEvent) -> bool {
@@ -229,11 +452,12 @@ impl Layout {
         if event.delta.precise() {
             self.swipe.filter(&mut delta, event.touch_phase);
         }
-        let offset = self.clamp(self.offset - delta);
-        self.origin += self.offset - offset;
-        let changed = self.offset != offset;
-        self.offset = offset;
-        changed
+        let first = self.visible.start;
+        let offset = self.offset;
+        self.offset -= delta;
+        self.fit(first);
+        self.origin += offset - self.offset;
+        first != self.visible.start || self.offset != offset
     }
 
     fn place(&mut self, bounds: Bounds<Pixels>, center: bool, reveal: Option<usize>) {
@@ -242,31 +466,40 @@ impl Layout {
         if self.shape.width.is_none() {
             self.origin.y += ((bounds.size.height - self.height) / 2.).floor();
             if center {
-                self.origin.x += ((bounds.size.width - self.extent.x) / 2.).max(px(0.)).floor();
+                self.origin.x += ((bounds.size.width - self.width) / 2.).max(px(0.)).floor();
             }
         }
+        let mut anchor = self.visible.start;
         if let Some(head) = reveal {
-            let caret = self.position(head) - self.origin;
+            let byte = self.display_offset(head);
+            let target = self.line_index(byte);
+            self.load(target);
+            let caret = self.local_position(target, byte, false);
             self.offset.x = self.offset.x.min(caret.x).max(caret.x + px(1.) - bounds.size.width);
-            self.offset.y = self
-                .offset
-                .y
-                .min(caret.y)
-                .max(caret.y + self.height - bounds.size.height);
+            // A distant jump needs only the destination and its neighbors.
+            // Every hard line contributes at least one visual row.
+            if target < anchor {
+                anchor = target;
+                self.offset.y = caret.y;
+            } else if self.height * (target - anchor) >= self.offset.y + bounds.size.height {
+                anchor = target;
+                self.offset.y = caret.y + self.height - bounds.size.height;
+            } else {
+                let y = self.top(target) + caret.y;
+                self.offset.y = self.offset.y.min(y).max(y + self.height - bounds.size.height);
+            }
         }
-        self.offset = self.clamp(self.offset);
+        self.fit(anchor);
         self.origin -= self.offset;
     }
 
     fn paint(&self, window: &mut Window, cx: &mut App) {
-        let first = (self.offset.y / self.height) as usize;
-        let skip = self.lines.partition_point(|l| l.row <= first).saturating_sub(1);
-        for line in &self.lines[skip..] {
-            let at = self.origin + point(px(0.), self.height * line.row);
-            if at.y >= self.bounds.bottom() {
-                break;
+        let mut at = self.origin;
+        for i in self.visible.clone() {
+            if let Some(text) = &self.lines[i].text {
+                let _ = text.paint(at, self.height, TextAlign::Left, None, window, cx);
             }
-            let _ = line.text.paint(at, self.height, TextAlign::Left, None, window, cx);
+            at.y += self.line_height(i);
         }
     }
 }
@@ -308,22 +541,44 @@ impl<const MULTI: bool> TextState<MULTI> {
         self.reveal = false;
         let range = doc.selection.range();
         if active && !range.is_empty() {
-            for rect in layout.rects(range.clone()) {
-                window.paint_quad(fill(rect, colors.selection));
-            }
+            layout.paint_rects(range.clone(), |rect| window.paint_quad(fill(rect, colors.selection)));
         }
         layout.paint(window, cx);
         if active && let Some(mark) = self.buffer.marked() {
-            for rect in layout.rects(mark) {
+            layout.paint_rects(mark, |rect| {
                 let at = point(rect.left(), rect.bottom() - px(2.));
                 window.paint_quad(fill(Bounds::new(at, size(rect.size.width, px(1.))), colors.caret));
-            }
+            });
         }
-        if active && window.is_window_active() && self.caret && range.is_empty() {
-            let mut caret = layout.first_rect(range);
-            caret.origin.y += px(1.);
-            caret.size.height -= px(2.);
-            window.paint_quad(fill(caret, colors.caret));
+        if active
+            && window.is_window_active()
+            && range.is_empty()
+            && layout
+                .visible
+                .contains(&layout.line_index(layout.display_offset(range.start)))
+        {
+            let caret = layout.caret_rect(range.start);
+            self.paint_caret(caret, colors.caret, window, cx);
+        }
+    }
+
+    fn paint_caret(&mut self, mut caret: Bounds<Pixels>, color: Hsla, window: &mut Window, cx: &mut Context<Self>) {
+        caret.origin.y += px(1.);
+        caret.size.height -= px(2.);
+        if caret.intersect(&window.content_mask().bounds).is_empty() {
+            return;
+        }
+        // Keep the task through both blink phases. GPUI drops it when the caret leaves the clip
+        // or an ancestor stops painting the editor.
+        if !self.is_composing() {
+            window.with_global_id("caret".into(), |id, window| {
+                window.with_element_state(id, |task: Option<Task<()>>, _| {
+                    ((), task.unwrap_or_else(|| self.start_blink(cx)))
+                });
+            });
+        }
+        if self.caret {
+            window.paint_quad(fill(caret, color));
         }
     }
 }
@@ -393,10 +648,18 @@ mod tests {
             ] {
                 let actual = Layout::shape(multiline(text, w), previous.take(), w).unwrap();
                 let expected = Layout::shape(multiline(text, w), None, w).unwrap();
-                assert_eq!(actual.extent, expected.extent, "{text:?}");
+                assert_eq!(
+                    actual.top(actual.lines.len()),
+                    expected.top(expected.lines.len()),
+                    "{text:?}"
+                );
                 assert_eq!(actual.lines.len(), expected.lines.len());
                 for (a, b) in actual.lines.iter().zip(&expected.lines) {
-                    assert_eq!((a.byte, a.row, &a.text.text), (b.byte, b.row, &b.text.text));
+                    assert_eq!((a.byte, a.len), (b.byte, b.len));
+                    assert_eq!(
+                        actual.with_text(a, |line| line.text.clone()),
+                        expected.with_text(b, |line| line.text.clone())
+                    );
                 }
                 for byte in text.char_indices().map(|(i, _)| i).chain([text.len()]) {
                     let position = expected.position(byte);
@@ -404,6 +667,154 @@ mod tests {
                     assert_eq!(actual.index(position), expected.index(position));
                 }
                 previous = Some(actual);
+            }
+        });
+    }
+
+    #[test]
+    fn jumping_and_selecting_all_only_shape_the_viewport() {
+        use gpui::{Bounds, point, size};
+        let mut app = TestAppContext::single();
+        app.add_empty_window().update(|w, _| {
+            let text = (0..5000).map(|i| format!("行 {i}")).collect::<Vec<_>>().join("\n");
+            let mut layout = Layout::shape(multiline(&text, w), None, w).unwrap();
+            let bounds = Bounds::new(point(px(10.), px(4.)), size(px(75.), layout.height * 4.));
+            for index in [0, 4999, 2400, 3, 4999] {
+                let byte = layout.lines[index].byte;
+                layout.place(bounds, false, Some(byte));
+                assert!(layout.visible.contains(&index));
+                assert_eq!(layout.index(layout.position(byte)), byte);
+                let mut painted = Vec::new();
+                layout.paint_rects(0..text.len(), |rect| painted.push(rect));
+                assert_eq!(painted.len(), 4);
+                assert_eq!(
+                    layout.lines.iter().filter(|line| line.text.is_some()).count(),
+                    layout.visible.len()
+                );
+            }
+            let (start, _) = layout.vertical("行".len(), None, false);
+            assert_eq!(start, 0);
+            assert!(layout.lines[100..2000].iter().all(|line| line.rows.get().is_none()));
+            let last = layout.lines.last().unwrap().byte;
+            let (above, _) = layout.vertical(last, None, false);
+            assert_eq!(above, layout.lines[4998].byte);
+            let mut collapsed = Layout::shape(multiline("a\nb", w), Some(layout), w).unwrap();
+            collapsed.place(bounds, false, Some(3));
+            assert_eq!(collapsed.visible, 0..2);
+            assert_eq!(collapsed.position(0), bounds.origin);
+        });
+    }
+
+    #[test]
+    fn selecting_a_wrapped_paragraph_only_paints_intersecting_rows() {
+        use gpui::{Bounds, ScrollDelta, ScrollEvent, TouchPhase, point, size};
+        let mut app = TestAppContext::single();
+        app.add_empty_window().update(|w, _| {
+            let text = "word ".repeat(2000);
+            let mut layout = Layout::shape(multiline(&text, w), None, w).unwrap();
+            let height = layout.height;
+            let bounds = Bounds::new(point(px(10.), px(4.)), size(px(75.), height * 4.));
+            layout.place(bounds, false, Some(0));
+            let rows = layout.rects(0..text.len()).count();
+            assert!(rows > 5);
+            for (delta, visible) in [(0., 4), (-0.5, 5), (-(rows as f32), 4)] {
+                layout.scroll(&ScrollEvent {
+                    delta: ScrollDelta::Pixels(point(px(0.), height * delta)),
+                    touch_phase: TouchPhase::Started,
+                    ..Default::default()
+                });
+                for range in [0..text.len(), 2..text.len() - 2, 0..3, text.len() - 3..text.len()] {
+                    let expected: Vec<_> = layout
+                        .rects(range.clone())
+                        .filter(|rect| rect.bottom() > bounds.top() && rect.top() < bounds.bottom())
+                        .collect();
+                    let mut painted = Vec::new();
+                    layout.paint_rects(range.clone(), |rect| painted.push(rect));
+                    if range == (0..text.len()) {
+                        assert_eq!(painted.len(), visible);
+                    }
+                    assert_eq!(painted, expected);
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn first_native_rect_does_not_measure_the_rest_of_the_selection() {
+        use gpui::{Bounds, point, size};
+        let mut app = TestAppContext::single();
+        app.add_empty_window().update(|w, _| {
+            let text = "abc\n".repeat(5000);
+            let mut layout = Layout::shape(multiline(&text, w), None, w).unwrap();
+            let bounds = Bounds::new(point(px(10.), px(4.)), size(px(75.), layout.height * 4.));
+            layout.place(bounds, false, Some(0));
+            let first = layout.first_rect(1, |limit| {
+                assert_eq!(limit, 3);
+                text.len()
+            });
+            assert_eq!(first.origin, layout.position(1));
+            assert_eq!(first.right(), layout.position(3).x);
+            assert!(first.right() < bounds.right());
+            assert!(
+                layout.lines[layout.visible.end..]
+                    .iter()
+                    .all(|line| line.rows.get().is_none())
+            );
+            assert_eq!(layout.rects(1..text.len()).next().unwrap().right(), bounds.right());
+        });
+    }
+
+    #[test]
+    fn scrolling_wrapped_lines_matches_full_gpui_layout_in_both_directions() {
+        use gpui::{Bounds, ScrollDelta, ScrollEvent, TouchPhase, point, size};
+        let mut app = TestAppContext::single();
+        app.add_empty_window().update(|w, _| {
+            let text =
+                "one\n\n中文🙂e\u{301} word word word word word word\nsecond\n第三行\nlong long long long long\nend\n";
+            let shape = multiline(text, w);
+            let full = w
+                .text_system()
+                .shape_text(
+                    shape.source.clone(),
+                    shape.style.font_size.to_pixels(shape.rem),
+                    &[shape.style.to_run(text.len())],
+                    shape.width,
+                    None,
+                )
+                .unwrap();
+            let mut layout = Layout::shape(shape, None, w).unwrap();
+            let height = layout.height;
+            let bounds = Bounds::new(point(px(10.), px(4.)), size(px(75.), height * 3.5));
+            layout.place(bounds, false, Some(0));
+            let total = full.iter().map(|line| line.size(height).height).sum::<gpui::Pixels>();
+            let mut offset = px(0.);
+            for delta in [1., -0.5, -2., -1., -6., 1., -40., -1., 2., 50.] {
+                let before = offset;
+                offset = (offset - height * delta).clamp(px(0.), total - bounds.size.height);
+                let changed = layout.scroll(&ScrollEvent {
+                    delta: ScrollDelta::Pixels(point(px(0.), height * delta)),
+                    touch_phase: TouchPhase::Started,
+                    ..Default::default()
+                });
+                assert_eq!(changed, before != offset);
+                let mut y = bounds.top() - offset;
+                let mut byte = 0;
+                for line in &full {
+                    let pos = point(bounds.left(), y);
+                    assert_eq!(layout.position(byte), pos, "offset {offset:?}, line {byte}");
+                    assert_eq!(layout.index(pos), byte);
+                    y += line.size(height).height;
+                    byte += line.len() + 1;
+                }
+                assert_eq!(layout.rects(0..text.len()).count(), (total / height).round() as usize);
+                for (byte, ch) in text.char_indices() {
+                    let y = layout.position(byte).y + height / 2.;
+                    let row_end = layout.index(point(gpui::Pixels::MAX, y));
+                    for end in [byte, byte + ch.len_utf8(), text.len()] {
+                        let expected = layout.rects(byte..end.min(row_end)).next().unwrap();
+                        assert_eq!(layout.first_rect(byte, |_| end), expected, "range {byte}..{end}");
+                    }
+                }
             }
         });
     }

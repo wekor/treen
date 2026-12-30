@@ -67,7 +67,6 @@ pub struct TextState<const MULTI: bool> {
     dragging: bool,
     caret: bool,
     last_activity: Instant,
-    blink: Option<Task<()>>,
 }
 
 impl<const MULTI: bool> EventEmitter<InputEvent> for TextState<MULTI> {}
@@ -107,7 +106,6 @@ impl<const MULTI: bool> TextState<MULTI> {
             dragging: false,
             caret: true,
             last_activity: cx.background_executor().now(),
-            blink: None,
         }
     }
 
@@ -183,18 +181,20 @@ impl<const MULTI: bool> TextState<MULTI> {
     }
 
     fn on_focus(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        const PERIOD: Duration = Duration::from_millis(530);
         self.activity(cx);
-        self.blink = Some(cx.spawn(async move |this, cx| {
+        cx.emit(InputEvent::Focus);
+    }
+
+    fn start_blink(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        const PERIOD: Duration = Duration::from_millis(530);
+        self.caret = true;
+        cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(PERIOD).await;
                 if this
                     .update(cx, |s, cx| {
                         let now = cx.background_executor().now();
-                        if now.saturating_duration_since(s.last_activity) >= PERIOD
-                            && !s.is_composing()
-                            && s.buffer.current.selection.range().is_empty()
-                        {
+                        if now.saturating_duration_since(s.last_activity) >= PERIOD {
                             s.caret = !s.caret;
                             cx.notify();
                         }
@@ -204,12 +204,10 @@ impl<const MULTI: bool> TextState<MULTI> {
                     break;
                 }
             }
-        }));
-        cx.emit(InputEvent::Focus);
+        })
     }
 
     fn on_blur(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.blink = None;
         self.dragging = false;
         // A conversion can finish on blur. Apply any bound in the same transaction so subscribers
         // never observe an intermediate out-of-range value or a duplicate change.

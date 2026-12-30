@@ -3,8 +3,7 @@
 use std::rc::Rc;
 
 use super::{CommandEntry, CommandLine, CommandState};
-use crate::Step;
-use crate::input::{InputState, Navigation};
+use crate::{PopupAction, input::InputState};
 use gpui::*;
 
 /// What the view does with a command the user ran. It is called outside any state update.
@@ -33,25 +32,18 @@ pub fn root<T: CommandEntry>(state: &Entity<CommandState<T>>, run: OnRun<T>, cx:
     let input = state.read(cx).input.clone();
     let target = state.clone();
     let root = div().id(("command", state.entity_id()));
-    InputState::combo_box_root(&input, root, cx)
-        .aria_expanded(!state.read(cx).lines.is_empty())
-        .capture_action(move |key: &Navigation, window, cx| {
-            if input.read(cx).is_composing() {
-                return;
+    InputState::combo_box_root(&input, root, cx, move |action, window, cx| {
+        match action {
+            PopupAction::Move(step) => target.update(cx, |s, cx| s.move_highlight(step, cx)),
+            PopupAction::Confirm => {
+                let Some(item) = target.read(cx).confirm() else { return };
+                run(&item, window, cx);
             }
-            match key {
-                Navigation::Up => target.update(cx, |s, cx| s.move_highlight(Step::Previous, cx)),
-                Navigation::Down => target.update(cx, |s, cx| s.move_highlight(Step::Next, cx)),
-                Navigation::Enter { .. } => {
-                    let Some(item) = target.read(cx).confirm() else {
-                        return;
-                    };
-                    run(&item, window, cx);
-                }
-                Navigation::Escape => return,
-            }
-            cx.stop_propagation();
-        })
+            _ => return,
+        }
+        cx.stop_propagation();
+    })
+    .aria_expanded(!state.read(cx).lines.is_empty())
 }
 
 /// Bind the visible lines to the persistent list. Events from a previous
@@ -74,11 +66,9 @@ pub fn list_with_index<T: CommandEntry>(
 ) -> Stateful<Div> {
     let s = state.read(cx);
     let state = state.clone();
-    // GPUI carries a pending mouse-down across frames by element ID. Scope the
-    // rows to this revision so a fresh click handler cannot inherit an old press.
     let revision = s.revision;
     s.list
-        .render(("command-lines", revision), s.lines.len(), move |line, _, cx| {
+        .render("command-lines", s.lines.len(), move |line, _, cx| {
             let s = state.read(cx);
             let index = match s.lines.get(line) {
                 Some(&CommandLine::Item(index)) => index,
@@ -92,7 +82,7 @@ pub fn list_with_index<T: CommandEntry>(
             let label = item.label();
             let highlighted = s.highlighted_line == Some(line);
             let mut root = div()
-                .id(("command-item", index))
+                .id(revision.item_id(index))
                 .role(Role::ListBoxOption)
                 .aria_label(label.clone())
                 .aria_selected(highlighted);

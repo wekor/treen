@@ -156,10 +156,20 @@ pub(super) fn attach<const MULTI: bool>(root: Stateful<Div>, state: &Entity<Text
 }
 
 impl<const MULTI: bool> TextState<MULTI> {
-    fn target(&self, unit: Unit, forward: bool) -> usize {
+    /// Whether the focused editor can perform this command, independent of the menu or shortcut.
+    pub fn can_perform(&self, action: ClipboardAction) -> bool {
+        match action {
+            ClipboardAction::Copy => self.can_copy(),
+            ClipboardAction::Cut => self.is_editable() && self.can_copy(),
+            ClipboardAction::Paste => self.is_editable() && !self.is_composing(),
+            ClipboardAction::SelectAll => !self.disabled && !self.is_composing(),
+        }
+    }
+
+    fn target(&self, unit: Unit, forward: bool) -> (usize, Option<Pixels>) {
         let doc = &self.buffer.current;
         let head = doc.selection.head;
-        match unit {
+        let target = match unit {
             Unit::Grapheme | Unit::Word => {
                 if forward {
                     doc.next(unit == Unit::Word)
@@ -167,7 +177,14 @@ impl<const MULTI: bool> TextState<MULTI> {
                     doc.previous(unit == Unit::Word)
                 }
             }
-            Unit::Document => {
+            Unit::Row if MULTI => {
+                let Some(layout) = self.layout.as_ref() else {
+                    return (head, None);
+                };
+                let (dest, x) = layout.vertical(head, self.preferred_x, forward);
+                return (doc.text.floor_char_boundary(dest), Some(x));
+            }
+            Unit::Document | Unit::Row => {
                 if forward {
                     doc.text.len()
                 } else {
@@ -178,29 +195,16 @@ impl<const MULTI: bool> TextState<MULTI> {
                 let line = doc.line_at(head);
                 if forward { line.head } else { line.anchor }
             }
-            Unit::Row => {
-                if !MULTI {
-                    return self.target(Unit::Document, forward);
-                }
-                let Some(layout) = self.layout.as_ref() else {
-                    return head;
-                };
-                let dest = layout.vertical(head, self.preferred_x, forward);
-                doc.text.floor_char_boundary(dest)
-            }
-        }
+        };
+        (target, None)
     }
 
     fn command(&mut self, edit: Edit, window: &mut Window, cx: &mut Context<Self>) {
-        if self.disabled {
-            return;
-        }
-        if self.read_only
-            && !matches!(
-                edit,
-                Edit::Move { .. } | Edit::Cancel | Edit::Clipboard(ClipboardAction::Copy | ClipboardAction::SelectAll)
-            )
-        {
+        if let Edit::Clipboard(action) = edit {
+            if !self.can_perform(action) {
+                return;
+            }
+        } else if self.disabled || (self.read_only && !matches!(edit, Edit::Move { .. } | Edit::Cancel)) {
             return;
         }
         if self.is_composing() {
@@ -229,14 +233,8 @@ impl<const MULTI: bool> TextState<MULTI> {
                 self.spin(if forward { Spin::Decrease } else { Spin::Increase }, window, cx);
             }
             Edit::Move { unit, forward, extend } => {
-                let x = (unit == Unit::Row)
-                    .then(|| {
-                        self.preferred_x
-                            .or_else(|| self.layout.as_ref().map(|l| l.position(doc.selection.head).x))
-                    })
-                    .flatten();
-                let head = if unit == Unit::Grapheme && !extend && !range.is_empty() {
-                    if forward { range.end } else { range.start }
+                let (head, x) = if unit == Unit::Grapheme && !extend && !range.is_empty() {
+                    (if forward { range.end } else { range.start }, None)
                 } else {
                     self.target(unit, forward)
                 };
@@ -246,7 +244,7 @@ impl<const MULTI: bool> TextState<MULTI> {
             }
             Edit::Delete { unit, forward } => {
                 let range = if range.is_empty() {
-                    let target = self.target(unit, forward);
+                    let (target, _) = self.target(unit, forward);
                     range.start.min(target)..range.end.max(target)
                 } else {
                     range
@@ -256,11 +254,9 @@ impl<const MULTI: bool> TextState<MULTI> {
                 }
             }
             Edit::Clipboard(action @ (ClipboardAction::Copy | ClipboardAction::Cut)) => {
-                if self.can_copy() {
-                    cx.write_to_clipboard(ClipboardItem::new_string(doc.text[range.clone()].to_owned()));
-                    if action == ClipboardAction::Cut {
-                        self.replace(range, "", window, cx);
-                    }
+                cx.write_to_clipboard(ClipboardItem::new_string(doc.text[range.clone()].to_owned()));
+                if action == ClipboardAction::Cut {
+                    self.replace(range, "", window, cx);
                 }
             }
             Edit::Clipboard(ClipboardAction::Paste) => {
