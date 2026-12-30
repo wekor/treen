@@ -7,6 +7,20 @@ fn day(year: i32, month: u32, day: u32) -> NaiveDate {
 }
 
 #[test]
+fn presets_keep_the_selection_mode_and_validate_the_whole_range() {
+    let first = day(2024, 2, 1);
+    let last = day(2024, 2, 3);
+    let single = DateSelection::Day(first);
+    let range = DateSelection::Range(first, first);
+    let limits = DateLimits::default().disabled_date(|date| date == day(2024, 2, 2));
+    assert!(limits.allows_preset(single, last.into()));
+    assert!(limits.allows_preset(range, range));
+    assert!(!limits.allows_preset(single, range));
+    assert!(!limits.allows_preset(range, single));
+    assert!(!limits.allows_preset(range, (first, last).into()));
+}
+
+#[test]
 fn disabling_the_whole_grid_preserves_date_rules_when_reenabled() {
     let first = day(2024, 2, 5);
     let second = day(2024, 2, 6);

@@ -141,6 +141,11 @@ impl DateLimits {
         self.within_bounds(first, last) && self.first_disabled(first, last).is_none()
     }
 
+    /// A preset must preserve the picker's selection mode and obey the grid's limits.
+    pub fn allows_preset(&self, current: DateSelection, preset: DateSelection) -> bool {
+        std::mem::discriminant(&current) == std::mem::discriminant(&preset) && self.allows(preset)
+    }
+
     fn within_bounds(&self, first: NaiveDate, last: NaiveDate) -> bool {
         !self.disabled
             && last <= self.latest

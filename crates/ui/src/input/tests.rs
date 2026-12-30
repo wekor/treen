@@ -188,6 +188,83 @@ fn textarea_submit_shortcut_is_opt_in_and_leaves_composition_to_the_input_method
 }
 
 #[test]
+fn keyboard_edit_menus_belong_to_the_focused_editor_and_preserve_its_selection() {
+    use crate::menu::{ContextMenuExt as _, PopupMenuItem, context_menus};
+    struct Editors(Fields);
+    impl Render for Editors {
+        fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .flex()
+                .flex_col()
+                .w(px(260.))
+                .child(Input::new(&self.0.name).read_only(true))
+                .child(Input::new(&self.0.password))
+                .child(NumberInput::new(&self.0.count))
+                .child(Textarea::new(&self.0.notes))
+                .context_menu(|menu, _, _| menu.item(PopupMenuItem::new("Parent")))
+                .children(context_menus(w, cx))
+        }
+    }
+    let mut app = themed_app();
+    let (view, cx) = app.add_window_view(|w, cx| Editors(Fields::new(w, cx)));
+    cx.simulate_accessibility_activation();
+    let fields = cx.update(|_, cx| {
+        let f = &view.read(cx).0;
+        [
+            f.name.focus_handle(cx),
+            f.password.focus_handle(cx),
+            f.count.focus_handle(cx),
+            f.notes.focus_handle(cx),
+        ]
+    });
+    for (i, focus) in fields.into_iter().enumerate() {
+        cx.update(|w, cx| {
+            focus.focus(w, cx);
+            w.draw(cx).clear(cx);
+        });
+        cx.dispatch_action(ClipboardAction::SelectAll);
+        press(cx, "shift-f10");
+        cx.update(|w, _| {
+            let nodes = accessibility_nodes(w);
+            let items = nodes.values().map(|n| &n["aria"]).filter(|n| n["role"] == "MenuItem");
+            let enabled = |name| {
+                items.clone().find(|n| n["label"] == name).unwrap()["on_action"]
+                    .as_array()
+                    .is_some_and(|actions| actions.iter().any(|a| a == "Click"))
+            };
+            assert_eq!(items.clone().count(), 4);
+            assert_eq!(enabled(crate::tr("common.cut")), i == 2);
+            assert_eq!(enabled(crate::tr("common.copy")), matches!(i, 0 | 2));
+            assert_eq!(enabled(crate::tr("common.paste")), i != 0);
+        });
+        press(cx, if i == 0 { "enter" } else { "escape" });
+        cx.update(|w, cx| {
+            assert!(context_menus(w, cx).is_none());
+            assert!(focus.is_focused(w));
+        });
+        if i == 0 {
+            assert_eq!(cx.read_from_clipboard().unwrap().text().as_deref(), Some("example"));
+        }
+    }
+    // The IME owns the active editor. Neither its menu nor the parent's may take focus.
+    let notes = cx.update(|w, cx| {
+        let notes = view.read(cx).0.notes.clone();
+        notes.update(cx, |s, cx| s.replace_and_mark_text_in_range(None, "候选", None, w, cx));
+        notes
+    });
+    press(cx, "shift-f10");
+    cx.update(|w, cx| {
+        assert!(context_menus(w, cx).is_none());
+        assert!(notes.focus_handle(cx).is_focused(w));
+        assert!(notes.read(cx).is_composing());
+        use ClipboardAction::*;
+        for action in [Copy, Cut, Paste, SelectAll] {
+            assert!(!notes.read(cx).can_perform(action));
+        }
+    });
+}
+
+#[test]
 fn clipboard_actions_obey_password_protection_even_after_revealing() {
     let mut app = themed_app();
     let (view, cx) = app.add_window_view(Fields::new);
@@ -245,6 +322,35 @@ fn accessibility_names_roles_and_numeric_commands_do_not_expose_protected_values
             }
             password.update(cx, |s, cx| s.toggle_masked(w, cx));
         }
+    });
+}
+
+#[test]
+fn ime_bounds_stop_at_the_first_row_without_shortening_the_selection() {
+    let mut app = themed_app();
+    let (view, cx) = app.add_window_view(Fields::new);
+    cx.update(|w, cx| {
+        let field = view.read(cx).notes.clone();
+        let text = "🙂周报\n图表\n\n下一行";
+        field.update(cx, |s, cx| {
+            s.set_value(text, w, cx);
+            s.set_selected_text_range(0..0, w, cx);
+        });
+        w.draw(cx).clear(cx);
+        field.update(cx, |s, cx| {
+            let end = text.encode_utf16().count();
+            let rows = s.selection_bounds_for_range(2..end, Default::default(), w, cx);
+            let mut bounds = |range| s.bounds_for_range(range, Default::default(), w, cx).unwrap();
+            let first = bounds(2..4);
+            assert_eq!(bounds(2..5), first);
+            assert_eq!(bounds(2..7), first);
+            assert_eq!(bounds(2..end), first);
+            assert_eq!(bounds(4..5), bounds(4..4));
+            assert_eq!(bounds(8..end), bounds(8..8));
+            assert_eq!(rows.len(), 4);
+            assert_eq!(first.origin, rows[0].origin);
+            assert!(first.right() < rows[0].right());
+        });
     });
 }
 

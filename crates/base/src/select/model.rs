@@ -6,7 +6,7 @@ use std::{
 };
 
 use super::{MissingSelection, SelectEvent, SelectItem, SelectState, SelectableItem};
-use crate::VirtualList;
+use crate::{ListRevision, VirtualList};
 use gpui::*;
 
 impl<T: SelectableItem> SelectState<T> {
@@ -29,7 +29,7 @@ impl<T: SelectableItem> SelectState<T> {
             focus: cx.focus_handle(),
             menu_focus: cx.focus_handle(),
             list: VirtualList::uniform(),
-            revision: 0,
+            revision: ListRevision::default(),
         }
     }
 
@@ -99,15 +99,31 @@ impl<T: SelectableItem> SelectState<T> {
         self
     }
 
-    /// Refresh options without emitting a user change. Preserve the query, highlight by value
-    /// and scroll offset. If the highlighted item disappears, stay near its old row.
+    /// Refresh options without emitting a user change. Preserve the query, scroll offset and
+    /// any existing highlight by value. A closed menu does not create an initial highlight.
     pub fn set_items(&mut self, items: Vec<T>, _: &mut Window, cx: &mut Context<Self>) {
         let old_row = self.highlighted_row();
         let previous = std::mem::replace(&mut self.items, items);
-        self.remap_selection(&previous);
+        let missing = self.remap_selection(&previous);
+        match self.missing_selection {
+            MissingSelection::Clear => {}
+            MissingSelection::Retain => self.retained = missing,
+            MissingSelection::KeepInMenu => {
+                let start = self.items.len();
+                self.items.extend(missing);
+                self.selected_indices.extend(start..self.items.len());
+            }
+        }
         self.typeahead.clear();
         self.search_labels = None;
-        self.rebuild_filter(cx);
+        self.rebuild_filter(previous.len(), cx);
+        if self.open || self.highlighted_index.is_some() {
+            self.restore_highlight(&previous, old_row);
+        }
+        cx.notify();
+    }
+
+    fn restore_highlight(&mut self, previous: &[T], old_row: Option<usize>) {
         let matched_row = self.highlighted_index.and_then(|index| {
             let value = previous[index].value();
             if self.items.get(index).is_some_and(|item| item.value() == value) {
@@ -126,50 +142,55 @@ impl<T: SelectableItem> SelectState<T> {
         if self.open && self.highlighted_index.is_some() && old_row != Some(row) {
             self.list.reveal(row);
         }
-        cx.notify();
     }
 
-    fn remap_selection(&mut self, previous: &[T]) {
-        // Stable indices already give menu order. Retained items may have returned anywhere.
-        if self.retained.is_empty()
-            && self.selected_indices.iter().all(|&i| {
-                self.items
-                    .get(i)
-                    .is_some_and(|item| item.value() == previous[i].value())
-            })
-        {
-            return;
+    // Restore menu order and return any missing selections in their previous order.
+    fn remap_selection(&mut self, previous: &[T]) -> Vec<T> {
+        let items = &self.items;
+        let stable = |i: usize| items.get(i).is_some_and(|item| item.value() == previous[i].value());
+        let moved = self.selected_indices.iter().filter(|&&i| !stable(i)).count() + self.retained.len();
+        if moved == 0 {
+            return Vec::new();
         }
 
-        let retained = std::mem::take(&mut self.retained);
-        let mut missing: Vec<_> = self
-            .selected_indices
-            .iter()
-            .map(|&i| &previous[i])
-            .chain(&retained)
-            .collect();
-        self.selected_indices.clear();
-        // Values are unique. Resolve each once, keeping unmatched items in their previous order.
-        for (index, item) in self.items.iter().enumerate() {
-            let value = item.value();
-            if let Some(found) = missing.iter().position(|old| old.value() == value) {
-                self.selected_indices.push(index);
-                missing.remove(found);
-                if missing.is_empty() {
-                    return;
-                }
+        // Only a bulk lookup borrows the old filter's storage for a different order.
+        let by_value = refresh_index(items, &mut self.filtered_indices, moved);
+        let find = |value: &T::Value| {
+            let Some(rows) = by_value else {
+                return items.iter().position(|item| item.value() == value);
+            };
+            let key = text_key(value);
+            rows.binary_search_by(|&i| text_key(items[i].value()).cmp(&key))
+                .ok()
+                .map(|at| rows[at])
+        };
+        let mut missing = Vec::new();
+        self.selected_indices.retain_mut(|index| {
+            if stable(*index) {
+                return true;
+            }
+            let old = &previous[*index];
+            if let Some(row) = find(old.value()) {
+                *index = row;
+                return true;
+            }
+            if self.missing_selection != MissingSelection::Clear {
+                missing.push(old.clone());
+            }
+            false
+        });
+        for old in self.retained.drain(..) {
+            if let Some(row) = find(old.value()) {
+                self.selected_indices.push(row);
+            } else {
+                missing.push(old);
             }
         }
-        let missing = missing.into_iter().cloned();
-        match self.missing_selection {
-            MissingSelection::Clear => {}
-            MissingSelection::Retain => self.retained.extend(missing),
-            MissingSelection::KeepInMenu => {
-                let start = self.items.len();
-                self.items.extend(missing);
-                self.selected_indices.extend(start..self.items.len());
-            }
+        if by_value.is_some() {
+            self.filtered_indices.clear();
         }
+        self.selected_indices.sort_unstable();
+        missing
     }
 
     /// Select by original index. Passing `None` or an invalid index clears the selection.
@@ -249,16 +270,22 @@ impl<T: SelectableItem> SelectState<T> {
         self.selected_items().map(|item| item.value().clone()).collect()
     }
 
-    fn rebuild_filter(&mut self, cx: &App) {
+    fn rebuild_filter(&mut self, previous_len: usize, cx: &App) {
         let query = self
             .search_input()
             .map(|s| s.read(cx).value().trim().to_lowercase())
             .unwrap_or_default();
-        self.revision = self.revision.wrapping_add(1);
-        self.filtered_indices.clear();
+        self.revision.advance();
         if query.is_empty() {
-            self.filtered_indices.extend(0..self.items.len());
+            // A complete filter is always 0..previous_len, even after a reorder.
+            if self.filtered_indices.len() != previous_len {
+                self.filtered_indices.clear();
+            }
+            self.filtered_indices.truncate(self.items.len());
+            self.filtered_indices
+                .extend(self.filtered_indices.len()..self.items.len());
         } else {
+            self.filtered_indices.clear();
             let labels = self
                 .search_labels
                 .get_or_insert_with(|| self.items.iter().map(|item| item.label().to_lowercase()).collect());
@@ -273,7 +300,7 @@ impl<T: SelectableItem> SelectState<T> {
 
     /// Only a new search starts from the first matching row.
     pub(super) fn filter(&mut self, cx: &mut Context<Self>) {
-        self.rebuild_filter(cx);
+        self.rebuild_filter(self.items.len(), cx);
         if !self.filtered_indices.is_empty() {
             self.list.scroll_to_top();
         }
@@ -281,7 +308,7 @@ impl<T: SelectableItem> SelectState<T> {
         cx.notify();
     }
 
-    pub(super) fn pick(&mut self, ix: usize, revision: u64, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pick(&mut self, ix: usize, revision: ListRevision, window: &mut Window, cx: &mut Context<Self>) {
         if !self.open || self.revision != revision || self.filtered_indices.binary_search(&ix).is_err() {
             return;
         }
@@ -307,6 +334,29 @@ impl<T: SelectableItem> SelectState<T> {
         self.highlighted_index
             .and_then(|index| self.filtered_indices.binary_search(&index).ok())
     }
+}
+
+// Built-in values are text. Custom keys only promise PartialEq, so keep a
+// direct equality lookup for them and for small numbers of moved selections.
+fn refresh_index<'a, T: SelectableItem>(items: &[T], rows: &'a mut Vec<usize>, searches: usize) -> Option<&'a [usize]> {
+    // With 10,000 shuffled SharedString rows, scanning still wins at 80 lookups.
+    // At 100 the index pays for its sort, including when the menu is unsorted.
+    const MIN_INDEXED_LOOKUPS: usize = 100;
+    if searches < MIN_INDEXED_LOOKUPS || text_key(items.first()?.value()).is_none() {
+        return None;
+    }
+    rows.clear();
+    rows.extend(0..items.len());
+    rows.sort_unstable_by_key(|&i| text_key(items[i].value()));
+    Some(rows)
+}
+
+fn text_key(value: &dyn std::any::Any) -> Option<&str> {
+    value
+        .downcast_ref::<SharedString>()
+        .map(SharedString::as_str)
+        .or_else(|| value.downcast_ref::<&'static str>().copied())
+        .or_else(|| value.downcast_ref::<String>().map(String::as_str))
 }
 
 impl SelectState<SelectItem> {

@@ -81,14 +81,9 @@ impl<T: SelectableItem> RenderOnce for Select<T> {
                 d.child(measure_bounds(move |bounds, window, cx| {
                     // The measuring element occupies the trigger's padding box.
                     let bounds = bounds.dilate(BORDER_WIDTH);
-                    let space = cx.theme().space();
                     let menu = Self::menu(state, bounds, self.menu_width, self.menu_max_height, window, cx);
-                    let content = menu.with_animation(
-                        ("select-menu-in", id),
-                        Animation::new(cx.theme().motion_tokens().duration_fade).with_easing(ease_out_quint()),
-                        crate::animation::fade_slide(-space.s8),
-                    );
-                    popup::show(bounds, Anchor::TopLeft, space.s4, content, window, cx);
+                    let duration = cx.theme().motion_tokens().duration_fade;
+                    popup::show_picker(bounds, menu, ("select-menu-in", id), duration, window, cx);
                 }))
             })
             .when(!self.disabled && !open, |d| {

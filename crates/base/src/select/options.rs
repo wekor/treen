@@ -26,22 +26,22 @@ pub fn options<T: SelectableItem>(
 ) -> Stateful<Div> {
     let s = state.read(cx);
     let state = state.clone();
-    s.list.render(
-        ("select-items", state.entity_id()),
-        s.filtered_indices.len(),
-        move |row, _, cx| {
+    // A replacement row cannot inherit a pending press from the preceding revision.
+    let revision = s.revision;
+    let rows = s
+        .list
+        .render("select-items", s.filtered_indices.len(), move |row, _, cx| {
             let s = state.read(cx);
             let Some(&ix) = s.filtered_indices.get(row) else {
                 return div().into_any_element();
             };
-            let revision = s.revision;
             let item = &s.items[ix];
             let label = item.label();
             let selected = s.selected_indices.binary_search(&ix).is_ok();
             let highlighted = s.highlighted_index == Some(ix);
             let (move_state, click_state) = (state.clone(), state.clone());
             let mut root = div()
-                .id(("select-item", ix))
+                .id(revision.item_id(ix))
                 .role(Role::ListBoxOption)
                 .aria_label(label.clone())
                 .aria_selected(selected);
@@ -73,6 +73,10 @@ pub fn options<T: SelectableItem>(
                 },
                 cx,
             )
-        },
-    )
+        });
+    if s.search_input().is_some() {
+        rows.role(Role::ListBox)
+    } else {
+        rows
+    }
 }

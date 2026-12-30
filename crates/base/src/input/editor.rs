@@ -1,4 +1,5 @@
 use super::*;
+use crate::{PopupAction, Step};
 
 /// Inherit the font and foreground from the parent. Supply the three editor-specific colors.
 #[derive(Clone, Copy, Debug)]
@@ -32,7 +33,12 @@ impl InputState {
 
     /// GPUI only reports active descendants below the node that holds keyboard focus.
     /// Keep the native input handler on the editor canvas for accurate text bounds.
-    pub(crate) fn combo_box_root(state: &Entity<Self>, root: Stateful<Div>, cx: &App) -> Stateful<Div> {
+    pub(crate) fn combo_box_root(
+        state: &Entity<Self>,
+        root: Stateful<Div>,
+        cx: &App,
+        handle: impl Fn(PopupAction, &mut Window, &mut App) + 'static,
+    ) -> Stateful<Div> {
         let field = state.read(cx);
         let root = root
             .track_focus(&field.focus)
@@ -40,7 +46,19 @@ impl InputState {
             .aria_label(field.placeholder.clone())
             .aria_placeholder(field.placeholder.clone())
             .aria_value(field.value());
-        keys::attach(root, state)
+        let input = state.clone();
+        keys::attach(root, state).capture_action(move |key: &Navigation, window, cx| {
+            if input.read(cx).is_composing() {
+                return;
+            }
+            let action = match key {
+                Navigation::Up => PopupAction::Move(Step::Previous),
+                Navigation::Down => PopupAction::Move(Step::Next),
+                Navigation::Enter { .. } => PopupAction::Confirm,
+                Navigation::Escape => PopupAction::Dismiss,
+            };
+            handle(action, window, cx);
+        })
     }
 }
 
@@ -89,6 +107,9 @@ pub fn editor<const MULTI: bool>(
         move |bounds, (), window, cx| {
             if !disabled && focus.is_focused(window) {
                 window.handle_input(&focus, ElementInputHandler::new(bounds, view.clone()), cx);
+            } else if bounds.intersect(&window.content_mask().bounds).is_empty() {
+                // Only a focused editor needs fresh IME geometry while fully clipped.
+                return;
             }
             view.update(cx, |s, cx| s.paint(bounds, colors, window, cx));
         },

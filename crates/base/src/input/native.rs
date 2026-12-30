@@ -161,11 +161,19 @@ impl<const MULTI: bool> EntityInputHandler for TextState<MULTI> {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        let range = bytes(&self.buffer.current.text, range);
         let Some(layout) = &self.layout else {
             return Some(element);
         };
-        Some(layout.first_rect(range))
+        let text = &self.buffer.current.text;
+        let start = byte_offset(text, range.start);
+        if range.is_empty() {
+            return Some(layout.caret_rect(start));
+        }
+        // Only convert the end as far as the first visual row. The last
+        // painted layout can predate an edit made in this event.
+        Some(layout.first_rect(start, |row_end| {
+            byte_offset(text.get(..row_end).unwrap_or(text), range.end)
+        }))
     }
 
     fn selection_bounds_for_range(

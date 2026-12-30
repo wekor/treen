@@ -36,13 +36,13 @@ impl NumberInput {
         }
     }
 
-    /// What is in it is wrong: its border red.
+    /// Show the invalid state on the field and its accessibility node.
     pub fn invalid(mut self, invalid: bool) -> Self {
         self.invalid = invalid;
         self
     }
 
-    /// Its name for a screen reader: a number has no words of its own to be named by.
+    /// Set the accessible name of the numeric editor.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
         self
@@ -87,7 +87,7 @@ impl Styled for NumberInput {
 
 impl RenderOnce for NumberInput {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = self.state.clone();
+        let state = self.state;
         let disabled = self.disabled;
         let options = crate::field::control_state(self.invalid, self.disabled, self.read_only);
         let field = editor(&state, options, Role::SpinButton, self.label, window, cx);
@@ -125,6 +125,23 @@ impl RenderOnce for NumberInput {
                     });
                 })
         };
+        let field = field.flex_1().min_w_0();
+        let inset = theme.space().s4;
+        let content = if let Some(suffix) = self.suffix {
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .h_full()
+                .items_center()
+                .gap(inset)
+                .px(inset)
+                .child(field)
+                .child(div().flex_none().text_color(muted).child(suffix))
+                .into_any_element()
+        } else {
+            field.mx(inset).into_any_element()
+        };
         frame(&state, ("number-input", state.entity_id()), self.size, options, cx)
             .h(height)
             .map(crate::overrides(&self.style))
@@ -132,18 +149,7 @@ impl RenderOnce for NumberInput {
             .flex()
             .items_center()
             .child(step(Spin::Decrease).rounded_l(inner))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .h_full()
-                    .items_center()
-                    .gap(theme.space().s4)
-                    .px(theme.space().s4)
-                    .child(field.flex_1().min_w_0())
-                    .children(self.suffix.map(|s| div().flex_none().text_color(muted).child(s))),
-            )
+            .child(content)
             .child(step(Spin::Increase).rounded_r(inner))
     }
 }

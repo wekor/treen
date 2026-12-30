@@ -193,6 +193,52 @@ fn plain_menu_typing_reveals_rows_and_only_confirmation_changes_the_value() {
 }
 
 #[test]
+fn changing_the_search_hint_preserves_the_active_editor_and_query() {
+    use crate::tests::{accessibility_nodes, themed_app};
+    use gpui::{Context, Entity, Focusable as _, IntoElement, Render, Window};
+
+    struct Host {
+        field: Entity<SelectState>,
+        hint: &'static str,
+    }
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            Select::new(&self.field).search_placeholder(self.hint)
+        }
+    }
+
+    let mut app = themed_app();
+    let (view, cx) = app.add_window_view(|_, cx| Host {
+        field: cx.new(|cx| SelectState::with_value(vec![SelectItem::new("a", "Alpha")], None, cx).searchable(true)),
+        hint: "Search teams",
+    });
+    cx.simulate_accessibility_activation();
+    cx.update(|w, cx| {
+        cx.set_reduce_motion(true);
+        w.draw(cx).clear(cx);
+        let field = view.read(cx).field.clone();
+        field.update(cx, |s, cx| s.open_menu(w, cx));
+        w.draw(cx).clear(cx);
+        let input = field.read(cx).search_input().unwrap().clone();
+        input.update(cx, |s, cx| s.set_value("Al", w, cx));
+        view.update(cx, |v, cx| {
+            v.hint = "Filter teams";
+            cx.notify();
+        });
+        w.refresh();
+        w.draw(cx).clear(cx);
+        assert_eq!(field.read(cx).search_input(), Some(&input));
+        assert_eq!(input.read(cx).value().as_ref(), "Al");
+        assert!(input.focus_handle(cx).is_focused(w));
+        assert!(
+            accessibility_nodes(w)
+                .values()
+                .any(|n| n["aria"]["label"] == "Filter teams")
+        );
+    });
+}
+
+#[test]
 fn composing_a_query_does_not_filter_navigate_or_dismiss_the_menu() {
     use crate::tests::{press, themed_app};
     use gpui::{Context, Entity, EntityInputHandler as _, IntoElement, Render, Window};

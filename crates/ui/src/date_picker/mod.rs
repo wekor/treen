@@ -152,15 +152,14 @@ impl RenderOnce for DatePicker {
                 if !self.presets.is_empty() {
                     let buttons = self.presets.into_iter().enumerate().map(|(i, (label, value))| {
                         let select = select.clone();
-                        let wrong_kind = std::mem::discriminant(&calendar.value) != std::mem::discriminant(&value);
-                        let allowed = calendar.limits.allows(value);
+                        let allowed = calendar.limits.allows_preset(calendar.value, value);
                         Button::new(("preset", i))
                             .ghost()
                             .small()
                             .w_full()
                             .justify_start()
                             .label(label)
-                            .disabled(wrong_kind || !allowed)
+                            .disabled(!allowed)
                             .on_click(move |_, w, cx| select(&value, w, cx))
                     });
                     panel = panel.child(
@@ -177,12 +176,8 @@ impl RenderOnce for DatePicker {
                 calendar.opening_from = Some(picker.panel_focus(cx));
                 calendar.select = Some(select);
                 panel = panel.child(calendar);
-                let panel = panel.with_animation(
-                    "date-in",
-                    Animation::new(cx.theme().motion_tokens().duration_popup).with_easing(ease_out_quint()),
-                    crate::animation::fade_slide(-space.s8),
-                );
-                popup::show(bounds, Anchor::TopLeft, space.s4, panel, window, cx);
+                let duration = cx.theme().motion_tokens().duration_popup;
+                popup::show_picker(bounds, panel, "date-in", duration, window, cx);
             })
             .relative()
             .w_full()

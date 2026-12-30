@@ -9,7 +9,7 @@ mod options;
 mod tests;
 
 use crate::input::{InputEvent, InputState};
-use crate::{Typeahead, VirtualList};
+use crate::{ListRevision, Typeahead, VirtualList};
 use gpui::*;
 pub use interaction::{listbox, trigger};
 pub use item::{SelectItem, SelectableItem};
@@ -64,7 +64,7 @@ pub struct SelectState<T: SelectableItem = SelectItem> {
     menu_focus: FocusHandle,
     list: VirtualList,
     /// Reject events from options drawn before a filter or data change.
-    revision: u64,
+    revision: ListRevision,
 }
 
 impl<T: SelectableItem> Focusable for SelectState<T> {
@@ -74,7 +74,7 @@ impl<T: SelectableItem> Focusable for SelectState<T> {
 }
 
 impl<T: SelectableItem> SelectState<T> {
-    /// Prepare the optional search editor on first use. Disabling an open field
+    /// Synchronize the open editor's hint with the view. Disabling an open field
     /// cancels the popup without focusing the now disabled trigger.
     pub fn prepare(
         state: &Entity<Self>,
@@ -84,12 +84,13 @@ impl<T: SelectableItem> SelectState<T> {
         cx: &mut App,
     ) {
         let current = state.read(cx);
+        if !current.open {
+            return;
+        }
         if disabled {
-            if current.open {
-                state.update(cx, |s, cx| s.dismiss(false, window, cx));
-            }
-        } else if current.searchable && current.search_input.is_none() {
-            state.update(cx, |s, cx| s.ensure_search(placeholder(), window, cx));
+            state.update(cx, |s, cx| s.dismiss(false, window, cx));
+        } else if let Some(input) = current.search_input().cloned() {
+            input.update(cx, |input, cx| input.set_placeholder(placeholder(), window, cx));
         }
     }
 
@@ -98,7 +99,7 @@ impl<T: SelectableItem> SelectState<T> {
         self.open
     }
 
-    /// The editor mounted for a searchable field.
+    /// The search editor, created when a searchable menu first opens and reused on reopen.
     pub fn search_input(&self) -> Option<&Entity<InputState>> {
         self.search_input.as_ref().map(|(input, _)| input)
     }
@@ -125,8 +126,8 @@ impl<T: SelectableItem> SelectState<T> {
                 .is_some_and(|input| input.focus_handle(cx).is_focused(window))
     }
 
-    fn ensure_search(&mut self, placeholder: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+    fn create_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = cx.new(|cx| InputState::new(window, cx).in_combo_box());
         let sub = cx.subscribe(&input, |this, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 this.filter(cx);
@@ -140,6 +141,9 @@ impl<T: SelectableItem> SelectState<T> {
         if self.open {
             return;
         }
+        if self.searchable && self.search_input.is_none() {
+            self.create_search(window, cx);
+        }
         self.open = true;
         if let Some((s, _)) = &self.search_input
             && !s.read(cx).value().is_empty()
@@ -147,7 +151,7 @@ impl<T: SelectableItem> SelectState<T> {
             s.update(cx, |s, cx| s.set_value("", window, cx));
             self.filter(cx);
         } else {
-            self.revision = self.revision.wrapping_add(1);
+            self.revision.advance();
             cx.notify();
         }
         self.highlighted_index = self

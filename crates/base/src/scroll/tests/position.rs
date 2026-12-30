@@ -154,6 +154,64 @@ fn measured_alignment_uses_current_heights_after_resize_and_keeps_pointer_target
 }
 
 #[test]
+fn discarded_lists_cannot_consume_a_jump_or_change_the_visible_rows() {
+    use ScrollStrategy::*;
+    for list in [VirtualList::uniform(), VirtualList::measured(px(50.))] {
+        let mut app = TestAppContext::single();
+        let (rows, cx) = Rows::new(list.clone(), 100).mount(&mut app);
+        cx.update(|w, cx| {
+            w.draw(cx).clear(cx);
+            for (strategy, y) in [(Center, 45.), (Bottom, 90.), (Nearest, 90.), (Top, 0.)] {
+                list.scroll_to_top();
+                w.refresh();
+                w.draw(cx).clear(cx);
+                list.scroll_to_item(80, strategy);
+                drop(list.render("discarded", 100, |_, _, _| div()));
+                w.refresh();
+                w.draw(cx).clear(cx);
+                assert!(rows.read(cx).placed.contains(&(80, px(y))), "{strategy:?}");
+
+                let before = rows.read(cx).placed.clone();
+                drop(list.render("empty", 0, |_, _, _| div()));
+                w.refresh();
+                w.draw(cx).clear(cx);
+                assert_eq!(rows.read(cx).placed, before);
+            }
+        });
+    }
+}
+
+#[test]
+fn measuring_an_unused_list_cannot_consume_a_pending_jump() {
+    struct Sample(VirtualList);
+    impl Render for Sample {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let list = self.0.clone();
+            canvas(
+                move |bounds, w, cx| {
+                    let mut sample = list.render("measure", 0, |_, _, _| div()).into_any_element();
+                    sample.layout_as_root(bounds.size.into(), w, cx);
+                },
+                |_, _, _, _| {},
+            )
+            .size_full()
+        }
+    }
+    for list in [VirtualList::uniform(), VirtualList::measured(px(50.))] {
+        let mut app = TestAppContext::single();
+        let (_, cx) = app.add_window_view(|_, _| Sample(list.clone()));
+        cx.update(|w, cx| {
+            list.scroll_to_item(80, ScrollStrategy::Center);
+            w.refresh();
+            w.draw(cx).clear(cx);
+            let rows = w.replace_root(cx, |_, _| Rows::new(list, 100));
+            w.draw(cx).clear(cx);
+            assert!(rows.read(cx).placed.contains(&(80, px(45.))));
+        });
+    }
+}
+
+#[test]
 fn scroll_requests_resolve_against_the_next_count_only_once() {
     for list in [VirtualList::uniform(), VirtualList::measured(px(50.))] {
         let mut app = TestAppContext::single();
