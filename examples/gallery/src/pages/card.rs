@@ -12,16 +12,25 @@ pub(crate) const USAGE: Variant = example!("usage", treen::Card::new().title("St
 
 pub(crate) const VARIANTS: &[Variant] = &[
     variant("examples.basic", render, |_| {
-        r#"treen::Card::new()
+        r#"use treen::{Card, gpui::ParentElement};
+
+Card::new()
     .title("周报")
-    .description("3 个批次待审核。")"#
+    .child("3 个批次待审核。")"#
     }),
     variant("examples.small", render, |_| {
-        r#"use treen::{Card, Sizable};
+        r#"use treen::{Card, gpui::ParentElement};
 
 Card::new().small()
     .title("周报")
-    .description("3 个批次待审核。")"#
+    .child("3 个批次待审核。")"#
+    }),
+    variant("examples.spacing", render, |_| {
+        r#"use treen::{Card, gpui::{ParentElement, px}};
+
+Card::new().spacing(px(24.))
+    .title("周报")
+    .child("3 个批次待审核。")"#
     }),
     variant("examples.with_action", render, |_| {
         r#"use treen::{Button, Card, Notification, Sizable, push_notification};
@@ -131,12 +140,14 @@ fn sections(_: Preview, cx: &mut Context<Gallery>) -> AnyElement {
 
 fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     let card = Card::new().id(("report", preview.index)).w_full().max_w(px(320.));
+    let summary = |card: Card| card.title(tr("report")).child(tr("report_detail"));
     let report = |card: Card| card.title(tr("report")).description(tr("report_detail"));
     let details = |_: &ClickEvent, w: &mut Window, cx: &mut App| note(tr("details"), w, cx);
     match preview.index {
-        1 => report(card.small()),
-        2 => report(card).footer(preview.trigger("view").small().on_click(details)),
-        3 => report(card)
+        1 => summary(card.small()),
+        2 => summary(card.spacing(px(24.))),
+        3 => report(card).footer(preview.trigger("view").small().on_click(details)),
+        4 => report(card)
             .action(Button::copy("copy", tr("report")))
             .child(
                 h_flex().child(
@@ -147,7 +158,7 @@ fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
                 ),
             )
             .on_click(details),
-        4 => card
+        5 => card
             .title_slot(
                 h_flex()
                     .gap_2()
@@ -160,11 +171,11 @@ fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
                     .child(Icon::new(IconName::FileText).small())
                     .child(text!(tr("report_detail"))),
             ),
-        5 => report(
+        6 => report(
             card.shadow(soft_shadow(cx))
                 .cover(img("dawn.png").h(px(120.)).object_fit(ObjectFit::Cover)),
         ),
-        _ => report(card),
+        _ => summary(card),
     }
     .into_any_element()
 }

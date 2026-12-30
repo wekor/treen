@@ -144,6 +144,7 @@ impl RenderOnce for NumberInput {
         };
         frame(&state, ("number-input", state.entity_id()), self.size, options, cx)
             .h(height)
+            .font_features(crate::style::tabular_numbers(window.text_style().font_features))
             .map(crate::overrides(&self.style))
             .map(|d| crate::field::field_outline(d, focused, options, cx))
             .flex()

@@ -9,7 +9,7 @@ pub(crate) const USAGE: Variant = example!(
     "usage",
     treen::Link::new("gpui-docs")
         .label("docs.rs/gpui")
-        .on_click(|_, _, cx| cx.open_url("https://docs.rs/gpui"))
+        .href("https://docs.rs/gpui")
 );
 
 pub(crate) const VARIANTS: &[Variant] = &[
@@ -29,6 +29,13 @@ Link::new("more")
     .child(Icon::new(IconName::ArrowRight).small())
     .on_click(|_, window, cx| push_notification(window, Notification::success("详情"), cx))"#
     }),
+    example!(
+        "examples.disabled",
+        treen::Link::new("disabled-docs")
+            .label("docs.rs/gpui")
+            .href("https://docs.rs/gpui")
+            .disabled(true)
+    ),
 ];
 
 fn render(preview: Preview, _: &mut Context<Gallery>) -> AnyElement {

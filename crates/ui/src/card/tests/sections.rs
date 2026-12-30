@@ -1,6 +1,55 @@
 use super::*;
 
 #[test]
+fn spacing_changes_the_inset_and_gap_independently_of_the_title_size() {
+    struct Cards;
+    impl Render for Cards {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let line = |id: &'static str| div().debug_selector(move || id.into()).child("Report");
+            let report = |card: Card, title, body| card.id(title).title_slot(line(title)).child(line(body));
+            crate::v_flex()
+                .w(px(200.))
+                .child(report(Card::new(), "title", "body"))
+                .child(report(Card::new().small(), "small", "small-body"))
+                .child(report(Card::new().spacing(px(12.)), "tight", "tight-body"))
+                .child(report(Card::new().small().spacing(px(24.)), "wide", "wide-body"))
+                .child(report(Card::new().spacing(px(24.)).small(), "reverse", "reverse-body"))
+                .child(report(
+                    Card::new().p_0().gap_0().spacing(px(24.)),
+                    "flush",
+                    "flush-body",
+                ))
+        }
+    }
+    let mut app = themed_app();
+    let (_, cx) = app.add_window_view(|_, _| Cards);
+    let space = cx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        cx.theme().space()
+    });
+    let mut bounds = |id| cx.debug_bounds(id).unwrap();
+    let regular = bounds("title").size.height;
+    let small = bounds("small").size.height;
+    let body_height = bounds("body").size.height;
+    assert!(small < regular);
+    for (title, body, spacing, height) in [
+        ("title", "body", space.s16, regular),
+        ("small", "small-body", space.s12, small),
+        ("tight", "tight-body", px(12.), regular),
+        ("wide", "wide-body", px(24.), small),
+        ("reverse", "reverse-body", px(24.), small),
+        ("flush", "flush-body", px(0.), regular),
+    ] {
+        let heading = bounds(title);
+        let content = bounds(body);
+        assert_eq!((heading.left(), content.left()), (spacing, spacing), "{title}");
+        assert_eq!(content.top() - heading.bottom(), spacing, "{title}");
+        assert_eq!(heading.size.height, height, "{title}");
+        assert_eq!(content.size.height, body_height, "{body}");
+    }
+}
+
+#[test]
 fn footer_shares_the_card_background_and_body_inset() {
     struct Cards;
     impl Render for Cards {

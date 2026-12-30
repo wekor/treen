@@ -132,6 +132,7 @@ examples:
   sizes: "Sizes"
   sizes_backgrounds: "Sizes & backgrounds"
   small: "Small"
+  spacing: "Custom spacing"
   states: "States"
   success: "Success"
   text: "Text"

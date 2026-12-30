@@ -132,6 +132,7 @@ examples:
   sizes: "尺寸"
   sizes_backgrounds: "尺寸和背景"
   small: "小尺寸"
+  spacing: "自定义间距"
   states: "加载与禁用"
   success: "成功"
   text: "文字"

@@ -785,6 +785,7 @@ fn prepared_themes_share_a_snapshot_while_configs_keep_independent_defaults() {
         let defaults = ThemeConfig::from_json(json).unwrap();
         assert_eq!(defaults.tokens.font.size, px(16.));
         assert_eq!(defaults.tokens.font.family.as_ref(), "system");
+        assert!(defaults.tokens.font.features.tag_value_list().is_empty());
     }
 }
 

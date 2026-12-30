@@ -18,7 +18,7 @@ pub struct Radio {
     label: Option<SharedString>,
     children: Vec<AnyElement>,
     ring: Option<fn(&App) -> Vec<BoxShadow>>,
-    style: StyleRefinement,
+    style: Option<Box<StyleRefinement>>,
 }
 
 impl Radio {
@@ -34,7 +34,7 @@ impl Radio {
             label: None,
             children: Vec::new(),
             ring: None,
-            style: StyleRefinement::default(),
+            style: None,
         }
     }
 
@@ -68,7 +68,7 @@ impl Radio {
         self
     }
 
-    fn draw(self, mut control: Pressable, window: &mut Window, cx: &mut App) -> Pressable {
+    fn draw(self, mut control: Pressable, window: &mut Window, cx: &mut App) -> AnyElement {
         let RadioOption { checked, disabled, .. } = self.option;
         let focus_visible = !disabled && choice::focus_visible(&mut control, window, cx);
         let mut root = control
@@ -82,27 +82,24 @@ impl Radio {
             });
         if self.children.is_empty() {
             let metrics = LabelMetrics::new(window, cx.theme());
-            let mark = div()
-                .h(metrics.height)
-                .flex()
-                .items_center()
-                .flex_none()
-                .child(radio_mark(checked, focus_visible, cx));
+            let mark = radio_mark(checked, focus_visible, cx).my(metrics.mark_margin(LABEL_MARK_SIZE));
             root = choice::row(root, mark, self.label, metrics, cx);
         } else {
             root = root.children(self.children);
         }
-        root.style().refine(&self.style);
+        if let Some(style) = self.style {
+            root.style().refine(&style);
+        }
         if focus_visible && let Some(ring) = self.ring {
             root = root.shadow(ring(cx));
         }
-        root
+        RenderOnce::render(root, window, cx).into_any_element()
     }
 }
 
 impl Styled for Radio {
     fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
+        self.style.get_or_insert_with(Box::default)
     }
 }
 
@@ -230,12 +227,14 @@ impl RenderOnce for RadioGroup {
             .when_some(self.label.or_else(crate::field::control_name), |g, label| {
                 g.aria_label(label)
             })
-            .children(
-                self.items
-                    .into_iter()
-                    .zip(controls)
-                    .map(|(item, control)| item.draw(control, window, cx)),
-            )
+            .children(self.items.into_iter().zip(controls).map(|(item, control)| {
+                // Vertical options keep their full wrapped height. With no shrinking,
+                // flex layout can skip a second measurement for the automatic minimum.
+                let control = control.when(self.axis == Axis::Vertical && item.children.is_empty(), |row| {
+                    row.flex_none().min_h_0()
+                });
+                item.draw(control, window, cx)
+            }))
     }
 }
 
@@ -266,11 +265,57 @@ pub fn radio_mark(checked: bool, focus_visible: bool, cx: &App) -> Div {
 
 #[cfg(test)]
 mod tests {
+    use super::LabelMetrics;
     use crate::{
-        Radio, RadioGroup, focus_ring,
+        ActiveTheme as _, Radio, RadioGroup, focus_ring,
         tests::{accessibility_nodes, press, themed_app},
     };
     use gpui::{Axis, Context, IntoElement, Modifiers, ParentElement, Render, Styled, Window, div, point, px};
+
+    #[test]
+    fn standard_rows_reserve_a_line_and_respect_explicit_heights() {
+        struct Rows;
+        impl Render for Rows {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                window.set_rem_size(px(20.));
+                let line = LabelMetrics::new(window, cx.theme()).height;
+                div()
+                    .flex()
+                    .items_start()
+                    .child(Radio::new("mark"))
+                    .child(Radio::new("named").label("Option"))
+                    .child(Radio::new("compact").label("Compact").h(px(12.)))
+                    .on_children_prepainted(move |bounds, _, _| {
+                        assert_eq!(bounds[0].size.height, line);
+                        assert_eq!(bounds[1].size.height, line);
+                        assert_eq!(bounds[2].size.height, px(12.));
+                    })
+            }
+        }
+        let mut app = themed_app();
+        let (_, cx) = app.add_window_view(|_, _| Rows);
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    }
+
+    #[test]
+    fn a_short_group_keeps_multiline_labels_inside_their_own_hit_target() {
+        struct Choices(Option<gpui::ElementId>);
+        impl Render for Choices {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let line = LabelMetrics::new(window, cx.theme()).height;
+                RadioGroup::new("choices")
+                    .h(line * 2.)
+                    .child(Radio::new("first").label("First line\nSecond line\nThird line"))
+                    .child(Radio::new("next").label("Next option"))
+                    .on_change(cx.listener(|host, id: &gpui::ElementId, _, _| host.0 = Some(id.clone())))
+            }
+        }
+        let mut app = themed_app();
+        let (host, cx) = app.add_window_view(|_, _| Choices(None));
+        let line = cx.update(|window, cx| LabelMetrics::new(window, cx.theme()).height);
+        cx.simulate_click(point(px(8.), line * 1.5), Modifiers::default());
+        cx.update(|_, cx| assert_eq!(host.read(cx).0, Some("first".into())));
+    }
 
     #[derive(Default)]
     struct Form {

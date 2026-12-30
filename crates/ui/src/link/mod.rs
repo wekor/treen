@@ -1,6 +1,7 @@
 //! Navigable text and breadcrumb ancestors share the same focus and activation semantics.
 
 use crate::ActiveTheme as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use treen_base::Pressable;
 
@@ -11,8 +12,8 @@ enum Appearance {
 
 /// A navigational link. Use a link-styled button for commands.
 ///
-/// Provide the destination with [`Self::on_click`]. For an icon-only link,
-/// use [`Self::accessibility_label`] to name the destination.
+/// Use [`Self::href`] for a URL or [`Self::on_click`] for in-app navigation.
+/// For an icon-only link, use [`Self::accessibility_label`] to name the destination.
 ///
 /// ```no_run
 /// # use treen_ui as treen;
@@ -20,12 +21,13 @@ enum Appearance {
 ///
 /// let docs = Link::new("gpui-docs")
 ///     .label("GPUI documentation")
-///     .on_click(|_, _, cx| cx.open_url("https://docs.rs/gpui"));
+///     .href("https://docs.rs/gpui");
 /// ```
 #[derive(IntoElement)]
 #[must_use]
 pub struct Link {
     control: Pressable,
+    href: Option<SharedString>,
     appearance: Appearance,
     has_explicit_name: bool,
 }
@@ -35,6 +37,7 @@ impl Link {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             control: Pressable::new(id).role(Role::Link).stop_click_propagation(),
+            href: None,
             appearance: Appearance::Inline,
             has_explicit_name: false,
         }
@@ -66,6 +69,19 @@ impl Link {
         self
     }
 
+    /// Open this URL with the system handler when the link is activated.
+    /// The last URL wins. Any [`Self::on_click`] handlers run before the URL opens.
+    pub fn href(mut self, url: impl Into<SharedString>) -> Self {
+        self.href = Some(url.into());
+        self
+    }
+
+    /// Skip this link during Tab navigation and block both the URL and click handlers.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.control = self.control.disabled(disabled);
+        self
+    }
+
     /// Handle activation without also activating a clickable parent row.
     /// Multiple handlers run in registration order.
     pub fn on_click(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
@@ -88,21 +104,47 @@ impl Styled for Link {
 
 impl RenderOnce for Link {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let disabled = self.control.is_disabled();
+        if let Some(href) = self.href {
+            if window.is_a11y_active() {
+                let url = href.clone();
+                self.control = self.control.a11y_synthetic_children(move |tree| {
+                    tree.parent_node().set_url(url.as_ref());
+                });
+            }
+            if !disabled {
+                self.control = self.control.on_click(move |_, _, cx| cx.open_url(&href));
+            }
+        }
+        // Pressable focuses the link on mouse down. GPUI builds both styles eagerly,
+        // so only the focused link needs a pressed style or a keyboard ring.
+        let focused = !disabled && self.control.focus_handle(window, cx).is_focused(window);
+        if focused && window.last_input_was_keyboard() {
+            self.control = self.control.focus_visible(|s| s.shadow(crate::focus_ring(cx)));
+        }
         let theme = cx.theme();
         let overrides = std::mem::take(self.control.style());
-        let ring = crate::focus_ring(cx);
-        let control = self.control.cursor_pointer().focus_visible(move |s| s.shadow(ring));
+        let control = if disabled {
+            self.control
+                .opacity(theme.tokens().disabled_opacity)
+                .cursor_not_allowed()
+        } else {
+            self.control.cursor_pointer()
+        };
         let mut link = match self.appearance {
             Appearance::Inline => {
                 let color = overrides.text.color.unwrap_or(theme.primary);
                 control
                     .flex()
                     .items_center()
-                    .gap(cx.theme().space().s4)
+                    .gap(theme.space().s4)
                     .text_color(color)
                     .text_decoration_1()
                     .text_decoration_color(color.opacity(0.5))
-                    .hover(move |s| s.text_decoration_color(color))
+                    .when(!disabled && overrides.text.underline.is_none(), |link| {
+                        link.hover(|s| s.text_decoration_1().text_decoration_color(color))
+                    })
+                    .when(focused, |link| link.active(|s| s.text_color(color.opacity(0.6))))
             }
             Appearance::Breadcrumb => {
                 let hover = theme.foreground;
@@ -223,6 +265,125 @@ mod tests {
         cx.update(|_, cx| assert_eq!(view.read(cx).opened, ["file", "file"]));
     }
 
+    #[test]
+    fn href_alone_exposes_a_named_link_and_opens_the_last_url_on_enter() {
+        struct Docs;
+        impl Render for Docs {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                Link::new("docs")
+                    .href("https://example.invalid/old")
+                    .label("Documentation")
+                    .href(String::from("https://docs.rs/gpui"))
+            }
+        }
+
+        let mut app = themed_app();
+        let (_, cx) = app.add_window_view(|_, _| Docs);
+        cx.simulate_accessibility_activation();
+        cx.update(|w, cx| {
+            w.draw(cx).clear(cx);
+            let nodes = accessibility_nodes(w);
+            let link = nodes
+                .values()
+                .map(|n| &n["aria"])
+                .find(|n| n["role"] == "Link")
+                .unwrap();
+            assert_eq!(link["label"], "Documentation");
+            assert!(link["on_action"].as_array().unwrap().iter().any(|a| a == "Click"));
+            w.focus_next(cx);
+        });
+        assert!(cx.opened_url().is_none());
+        press(cx, "enter");
+        assert_eq!(cx.opened_url().as_deref(), Some("https://docs.rs/gpui"));
+    }
+
+    #[test]
+    fn disabled_link_blocks_activation_and_parent_clicks_and_skips_tab() {
+        struct Row;
+        impl Render for Row {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .id("row")
+                    .on_click(|_, _, _| panic!("parent clicked"))
+                    .child(
+                        Link::new("locked")
+                            .label("Locked")
+                            .disabled(true)
+                            .href("https://example.invalid/locked")
+                            .on_click(|_, _, _| panic!("disabled link clicked"))
+                            .size(px(60.)),
+                    )
+                    .child(Link::new("next").label("Next").href("https://example.invalid/next"))
+            }
+        }
+
+        let mut app = themed_app();
+        let (_, cx) = app.add_window_view(|_, _| Row);
+        cx.simulate_accessibility_activation();
+        cx.update(|w, cx| {
+            w.draw(cx).clear(cx);
+            let nodes = accessibility_nodes(w);
+            let link = nodes
+                .values()
+                .map(|n| &n["aria"])
+                .find(|a| a["label"] == "Locked")
+                .unwrap();
+            assert_eq!(link["role"], "Link");
+            assert!(
+                !link["on_action"]
+                    .as_array()
+                    .is_some_and(|actions| actions.iter().any(|a| a == "Click"))
+            );
+        });
+        cx.simulate_click(point(px(10.), px(10.)), Modifiers::default());
+        assert!(cx.opened_url().is_none());
+        cx.update(|w, cx| w.focus_next(cx));
+        press(cx, "enter");
+        assert_eq!(cx.opened_url().as_deref(), Some("https://example.invalid/next"));
+    }
+
+    #[test]
+    fn hover_preserves_the_underline_and_press_temporarily_dims_the_text() {
+        use gpui::{Hsla, VisualTestContext, canvas, red};
+        use std::{cell::Cell, rc::Rc};
+
+        struct Sample(Rc<Cell<Hsla>>);
+        impl Render for Sample {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let ink = self.0.clone();
+                div().child(
+                    Link::new("details")
+                        .label("Details")
+                        .text_color(red())
+                        .size(px(80.))
+                        .child(canvas(|_, _, _| (), move |_, (), w, _| ink.set(w.text_style().color)).size_1())
+                        .on_click(|_, _, _| {}),
+                )
+            }
+        }
+
+        let mut app = themed_app();
+        let ink = Rc::new(Cell::new(Hsla::default()));
+        let (_, cx) = app.add_window_view(|_, _| Sample(ink.clone()));
+        let colors = |cx: &mut VisualTestContext| {
+            cx.update(|w, cx| {
+                w.draw(cx).clear(cx);
+                let lines = w.painted_underlines();
+                assert_eq!(lines[0].thickness.as_f32(), w.scale_factor());
+                (ink.get(), lines[0].color)
+            })
+        };
+        let inside = point(px(10.), px(10.));
+        cx.simulate_mouse_move(point(px(100.), px(10.)), None, Modifiers::default());
+        assert_eq!(colors(cx), (red(), red().opacity(0.5)));
+        cx.simulate_mouse_move(inside, None, Modifiers::default());
+        assert_eq!(colors(cx), (red(), red()));
+        cx.simulate_mouse_down(inside, MouseButton::Left, Modifiers::default());
+        assert_eq!(colors(cx), (red().opacity(0.6), red()));
+        cx.simulate_mouse_up(inside, MouseButton::Left, Modifiers::default());
+        assert_eq!(colors(cx), (red(), red()));
+    }
+
     #[derive(Default)]
     struct Navigation(Vec<&'static str>);
 
@@ -236,6 +397,7 @@ mod tests {
                     Link::new("details")
                         .label("Details")
                         .size(px(60.))
+                        .href("https://example.invalid/details")
                         .on_click(activate("details")),
                 )
                 .child(
@@ -266,6 +428,7 @@ mod tests {
             assert!(roles().any(|a| a["role"] == "Label" && a["value"] == "Current"));
         });
         cx.simulate_click(point(px(10.), px(10.)), Modifiers::default());
+        assert_eq!(cx.opened_url().as_deref(), Some("https://example.invalid/details"));
         press(cx, "enter");
         for _ in 0..2 {
             cx.update(|w, cx| w.focus_next(cx));
@@ -283,6 +446,7 @@ mod tests {
         cx.simulate_mouse_down(inside, MouseButton::Left, Modifiers::default());
         cx.simulate_mouse_move(outside, MouseButton::Left, Modifiers::default());
         cx.simulate_mouse_up(outside, MouseButton::Left, Modifiers::default());
+        assert!(cx.opened_url().is_none());
         cx.update(|_, cx| assert!(view.read(cx).0.is_empty()));
 
         cx.simulate_click(outside, Modifiers::default());

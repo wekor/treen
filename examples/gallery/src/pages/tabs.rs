@@ -1,6 +1,6 @@
 use treen::gpui::*;
 use treen::theme::ActiveTheme as _;
-use treen::{Card, Sizable as _, Tab, TabBar, TabVariant};
+use treen::{Card, Tab, TabBar, TabVariant};
 
 use super::{Preview, Variant, controls, variant};
 use crate::{Gallery, tr};

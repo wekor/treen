@@ -37,9 +37,23 @@ pub(super) enum Glyph {
 
 /// Paint an embedded glyph in an already laid out box using the shared SVG atlas.
 pub(crate) fn paint_glyph(name: IconName, bounds: Bounds<Pixels>, color: Hsla, window: &mut Window, cx: &App) {
-    let key = SharedString::new_static(name.cache_key());
-    if let Err(error) = window.paint_svg(bounds, key, Some(name.svg()), Default::default(), color, cx) {
-        log::error!("Unable to paint {}: {error:#}", name.path());
+    Glyph::BuiltIn(name).paint(bounds, color, window, cx);
+}
+
+impl Glyph {
+    fn paint(&self, bounds: Bounds<Pixels>, color: Hsla, window: &mut Window, cx: &App) {
+        // GPUI looks up and rasterizes SVGs before clipping. These glyphs have no transform.
+        if bounds.intersect(&window.content_mask().bounds).is_empty() {
+            return;
+        }
+
+        let (key, bytes, label) = match self {
+            Self::BuiltIn(name) => (SharedString::new_static(name.cache_key()), name.svg(), name.path()),
+            Self::Inline(data) => (data.key().clone(), data.bytes.as_ref(), "inline SVG"),
+        };
+        if let Err(error) = window.paint_svg(bounds, key, Some(bytes), Default::default(), color, cx) {
+            log::error!("Unable to paint {label}: {error:#}");
+        }
     }
 }
 
@@ -104,21 +118,7 @@ impl Element for EmbeddedSvg {
             cx,
             |style, window, cx| {
                 if let Some(color) = style.text.color {
-                    match glyph {
-                        Glyph::BuiltIn(name) => paint_glyph(*name, bounds, color, window, cx),
-                        Glyph::Inline(data) => {
-                            if let Err(error) = window.paint_svg(
-                                bounds,
-                                data.key().clone(),
-                                Some(&data.bytes),
-                                Default::default(),
-                                color,
-                                cx,
-                            ) {
-                                log::error!("Unable to paint inline SVG: {error:#}");
-                            }
-                        }
-                    }
+                    glyph.paint(bounds, color, window, cx);
                 }
             },
         );
@@ -128,7 +128,42 @@ impl Element for EmbeddedSvg {
 #[cfg(test)]
 mod tests {
     use super::super::{Icon, IconName, Source};
-    use gpui::{Context, IntoElement, Render, Transformation, Window};
+    use gpui::{
+        Context, IntoElement, ParentElement as _, Pixels, Render, Styled as _, Transformation, Window, div, px,
+    };
+
+    #[test]
+    fn clipped_glyph_waits_until_its_first_visible_pixel() {
+        struct View(Icon, Pixels);
+
+        impl Render for View {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .relative()
+                    .overflow_hidden()
+                    .size(px(24.))
+                    .child(self.0.clone().absolute().left(self.1).top_0().size(px(16.)))
+            }
+        }
+
+        let icon = Icon::from_svg(IconName::Save.svg());
+        let Source::Svg(data) = &icon.source else {
+            unreachable!()
+        };
+        let mut app = crate::tests::themed_app();
+        let (view, cx) = app.add_window_view(|_, _| View(icon.clone(), px(24.)));
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(data.key.get().is_none());
+            view.update(cx, |view, cx| {
+                view.1 = px(23.);
+                cx.notify();
+            });
+            window.refresh();
+            window.draw(cx).clear(cx);
+            assert!(data.key.get().is_some());
+        });
+    }
 
     #[test]
     fn transformed_clones_skip_the_static_key_until_the_first_static_paint() {

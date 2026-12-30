@@ -3,7 +3,7 @@
 use std::{cell::Cell, rc::Rc};
 
 use crate::style::{SectionStyle, refine_section, surface_ring};
-use crate::{ActiveTheme as _, LayoutDirection, Sizable, Size};
+use crate::{ActiveTheme as _, LayoutDirection};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use treen_base::{ClickHandlers, Pressable};
@@ -33,7 +33,7 @@ impl Caption {
 
 /// A surface with a heading, arbitrary body children and a footer.
 /// The default outline is outside the card. An explicit border counts toward the inset.
-/// Use [`Sizable::small`] for a denser layout or [`Styled`] to override it.
+/// Use [`Self::small`] for a denser layout or [`Self::spacing`] to change only the spacing.
 /// [`Self::header_style`], [`Self::content_style`] and [`Self::footer_style`]
 /// override the card's padding for individual sections. Use `.gap_0()` on
 /// the card to remove the space between sections.
@@ -57,7 +57,8 @@ impl Caption {
 #[must_use]
 pub struct Card {
     id: ElementId,
-    size: Size,
+    small: bool,
+    spacing: Option<Pixels>,
     direction: Option<LayoutDirection>,
     cover: Option<Cover>,
     title: Option<Caption>,
@@ -86,7 +87,8 @@ impl Card {
     pub fn new() -> Self {
         Self {
             id: std::panic::Location::caller().into(),
-            size: Size::default(),
+            small: false,
+            spacing: None,
             direction: None,
             cover: None,
             title: None,
@@ -106,6 +108,19 @@ impl Card {
     /// Assign a stable ID when creating sibling cards in a loop or shared builder.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
+        self
+    }
+
+    /// Use a smaller title and tighter default spacing.
+    pub fn small(mut self) -> Self {
+        self.small = true;
+        self
+    }
+
+    /// Set the inset and section gap without changing the title size.
+    /// Explicit padding and gap styles take precedence.
+    pub fn spacing(mut self, spacing: Pixels) -> Self {
+        self.spacing = Some(spacing);
         self
     }
 
@@ -208,13 +223,7 @@ impl Card {
         let body = theme.font().body();
         let space = theme.space();
         let direction = self.direction.unwrap_or_else(|| LayoutDirection::global(cx));
-        let inset = match self.size {
-            Size::XSmall => space.s8,
-            Size::Small => space.s12,
-            Size::Medium => space.s16,
-            Size::Large => space.s24,
-            Size::Size(px) => px,
-        };
+        let inset = self.spacing.unwrap_or(if self.small { space.s12 } else { space.s16 });
         let rem = window.rem_size();
         if self.style.border_color.is_some() && !self.style.border_widths.is_some() {
             self.style = self.style.border_1();
@@ -226,7 +235,14 @@ impl Card {
         let padding = border
             .map(|width| DefiniteLength::from((inset - *width).max(Pixels::ZERO)))
             .refined(std::mem::take(&mut self.style.padding));
-        let mut root = crate::rise_in(root, window, cx)
+        // Resolve the outer layers before the entrance, keeping explicit style overrides last.
+        let has_border = self.style.border_widths.is_some();
+        let shadow = self
+            .style
+            .box_shadow
+            .take()
+            .or_else(|| (!has_border).then(|| vec![surface_ring(cx)]));
+        let mut root = root
             .flex()
             .flex_col()
             .flex_shrink_0()
@@ -240,11 +256,9 @@ impl Card {
             .when(self.direction.is_some() || direction.is_rtl(), |d| {
                 d.text_align(direction.text_align())
             })
-            .when_else(
-                self.style.border_widths.is_some(),
-                |card| card.border_color(theme.border),
-                |card| card.shadow(vec![surface_ring(cx)]),
-            )
+            .when(has_border, |card| card.border_color(theme.border))
+            .when_some(shadow, Styled::shadow)
+            .map(|card| crate::rise_in(card, window, cx))
             .map(crate::overrides(&self.style));
 
         let has_cover = self.cover.is_some();
@@ -261,9 +275,10 @@ impl Card {
 
         let labels = (self.title.is_some() || self.description.is_some()).then(|| {
             let title = theme.typography().h4;
-            let size = match self.size {
-                Size::XSmall | Size::Small => body.text_size(),
-                _ => title.text_size(),
+            let size = if self.small {
+                body.text_size()
+            } else {
+                title.text_size()
             };
             crate::v_flex()
                 .min_w_0()
@@ -360,13 +375,6 @@ fn isolate_footer(row: Div) -> Div {
         })
 }
 
-impl Sizable for Card {
-    fn with_size(mut self, size: impl Into<Size>) -> Self {
-        self.size = size.into();
-        self
-    }
-}
-
 impl Styled for Card {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
@@ -388,14 +396,21 @@ impl RenderOnce for Card {
                 .take()
                 .or_else(|| self.title.as_ref().and_then(Caption::text));
             let description = self.description.as_ref().and_then(Caption::text);
-            let ring = crate::focus_ring(cx);
-            let root = Pressable::container(id, std::mem::take(&mut self.clicks))
-                .flex()
-                .items_stretch()
-                .justify_start()
-                .line_height(phi())
+            let clicks = std::mem::take(&mut self.clicks);
+            let control = if self.children.is_empty()
+                && self.action.is_none()
+                && self.footer.is_none()
+                && self.cover.is_none()
+                && !matches!(self.title, Some(Caption::Custom(_)))
+                && !matches!(self.description, Some(Caption::Custom(_)))
+            {
+                Pressable::with_clicks(id, clicks)
+            } else {
+                Pressable::container(id, clicks)
+            };
+            let root = control
                 .cursor_pointer()
-                .focus_visible(move |s| s.shadow(ring))
+                .focus_visible(|s| s.shadow(crate::focus_ring(cx)))
                 .when_some(label, |root, label| root.accessibility_label(label))
                 .when_some(description, |root, text| root.aria_description(text));
             RenderOnce::render(self.layout(root, true, window, cx), window, cx).into_any_element()

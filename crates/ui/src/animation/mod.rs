@@ -1,6 +1,7 @@
 //! Shared visual effects applied to GPUI elements.
 
 mod entrance;
+pub(crate) mod loading;
 #[cfg(test)]
 mod tests;
 mod toggle;

@@ -78,14 +78,14 @@ impl RenderOnce for Avatar {
             .text_color(cx.theme().muted_foreground);
         avatar.style().refine(&self.style);
         let avatar = if let Some(src) = self.src {
-            let mut photo = img(src)
-                .size_full()
-                .aspect_square()
-                .object_fit(ObjectFit::Cover)
-                .flex()
-                .items_center()
-                .justify_center()
-                .with_fallback(move || avatar_text(&self.name, self.fallback.clone()).into_any_element());
+            let mut photo = img(src).size_full().aspect_square().object_fit(ObjectFit::Cover);
+            if !self.fallback.as_ref().unwrap_or(&self.name).is_empty() {
+                photo = photo
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .with_fallback(move || avatar_text(&self.name, self.fallback.clone()).into_any_element());
+            }
             photo.style().corner_radii = avatar.style().corner_radii.clone();
             avatar.child(photo)
         } else {
@@ -160,12 +160,13 @@ mod tests {
                     .flex()
                     .child(Avatar::new().src(self.wide.clone()).size(px(48.)))
                     .child(Avatar::new().src(self.broken.clone()).name("Ada").fallback("AL"))
+                    .child(Avatar::new().src(self.broken.clone()))
                     .child(Avatar::new().name("Éva"))
                     .child(Avatar::new().small().name("Jo"))
                     .child(Avatar::new().large().name("Sam"))
                     .on_children_prepainted(|bounds, _, _| {
-                        assert_eq!(bounds.len(), 5);
-                        for (item, side) in bounds.iter().zip([48., 32., 32., 24., 40.]) {
+                        assert_eq!(bounds.len(), 6);
+                        for (item, side) in bounds.iter().zip([48., 32., 32., 32., 24., 40.]) {
                             assert_eq!(item.size, size(px(side), px(side)));
                         }
                     })

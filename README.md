@@ -56,6 +56,7 @@ fn main() {
 
 Pass `treen::init(Home::new)` to `cx.open_window` once per window. Treen sets up the shared theme and key bindings before constructing `Home`. Each window manages its own focus, dialogs, notifications, and context menus.
 
+- GPUI loads fonts on demand. To overlap font loading with window creation, the [Gallery](examples/gallery/src/main.rs) prepares the initial page's font in the background after applying the theme and before `cx.open_window`. For a first screen with a number input, you can call `treen::prewarm_tabular_numbers(cx)` at that point. Tables and tab counts inherit your font features.
 - Import components by name. In `use treen::{Button, prelude::*};`, the prelude provides `Render`, `div()`, and the traits for `.secondary()`, `.small()`, and `cx.theme()`. See the [complete example](src/lib.rs).
 - Import additional native types from `treen::gpui`. If you use `#[derive(IntoElement)]` or `actions!` without a direct GPUI dependency, add `extern crate self as gpui;` and `use treen::gpui::*;` at the crate root. See [GPUI macros](docs/api-design.md#gpui-%E5%AE%8F).
 - Call `treen::set_locale("en", cx)` to update the process-wide locale and refresh all windows in the app.

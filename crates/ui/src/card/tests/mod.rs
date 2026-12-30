@@ -5,7 +5,7 @@ mod sections;
 
 use super::Card;
 use crate::{
-    ActiveTheme as _, Button, LayoutDirection, Sizable as _,
+    ActiveTheme as _, Button, LayoutDirection,
     tests::{accessibility_nodes, press, themed_app},
 };
 use gpui::{

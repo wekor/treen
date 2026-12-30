@@ -6,7 +6,7 @@ use std::time::Instant;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use crate::{ActiveTheme as _, Size};
+use crate::{ActiveTheme as _, Size, animation::loading};
 
 /// A pulsing placeholder that respects the caller's size, corners and opacity.
 #[derive(IntoElement)]
@@ -54,16 +54,15 @@ impl SkeletonState {
         if cx.reduce_motion() {
             return 0.5;
         }
-        treen_base::motion::request_frame(window.current_view(), window, cx);
         if let Some(opacity) = cx.global::<Self>().opacity {
             return opacity;
         }
         // Sample once per draw pass so all bars have the same shade.
         let now = cx.background_executor().now();
-        let period = cx.theme().motion_tokens().loading.skeleton.as_nanos();
+        let period = cx.theme().motion_tokens().loading.skeleton;
         let state = cx.global_mut::<Self>();
         let elapsed = now.duration_since(*state.start.get_or_insert(now));
-        let phase = (elapsed.as_nanos() % period) as f32 / period as f32;
+        let phase = loading::phase(elapsed, period);
         let opacity = 1. - bounce(ease_in_out)(phase) * 0.5;
         state.opacity = Some(opacity);
         cx.defer(|cx| cx.global_mut::<Self>().opacity = None);
@@ -104,17 +103,21 @@ impl RenderOnce for Skeleton {
             Shape::Figure(h) => (h.into(), theme.radius().r8, gray),
         };
         if let Some(style) = self.style {
-            return div()
+            let bar = div()
                 .w(self.width)
                 .h(height)
                 .rounded(radius)
                 .bg(color)
                 .map(crate::overrides(&style))
-                .opacity(style.opacity.unwrap_or(1.) * opacity)
-                .into_any_element();
+                .opacity(style.opacity.unwrap_or(1.) * opacity);
+            return loading::Surface(bar).into_any_element();
         }
         let corners = Corners::from(radius);
-        crate::style::graphic::rectangle(size(self.width.into(), height), move |bounds, window, _| {
+        crate::style::graphic::rectangle(size(self.width.into(), height), move |bounds, window, cx| {
+            if !loading::visible(bounds, window) {
+                return;
+            }
+            loading::request_frame(window, cx);
             window.paint_quad(
                 fill(bounds, color.opacity(opacity)).corner_radii(corners.clamp_radii_for_quad_size(bounds.size)),
             );

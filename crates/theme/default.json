@@ -7,9 +7,7 @@
       "family": "system",
       "mono": "system",
       "size": 16,
-      "features": {
-        "tnum": 1
-      },
+      "features": {},
       "body_size": 14,
       "body_weight": 400,
       "body_line_height": 1.618

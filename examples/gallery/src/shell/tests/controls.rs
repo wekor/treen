@@ -2,6 +2,34 @@ use super::*;
 use treen::theme::StatusColor;
 
 #[test]
+fn first_window_warms_the_font_used_by_its_page() {
+    use treen::gpui::PlatformTextSystem as _;
+
+    for (page, tabular) in [
+        (Some(Component::Table), false),
+        (Some(Component::Tabs), false),
+        (Some(Component::NumberInput), true),
+        (None, true),
+    ] {
+        let mut app = HeadlessAppContext::new(Arc::new(NoopTextSystem::new()));
+        app.update(|cx| {
+            theme::apply(r#"{"tokens":{"font":{"family":"Custom","body_weight":500}}}"#, cx).unwrap();
+            crate::prewarm_first_window(page, cx);
+        });
+        app.run_until_parked();
+        app.update(|cx| {
+            let mut expected = gpui::font("Custom");
+            expected.weight = gpui::FontWeight::MEDIUM;
+            if tabular {
+                expected.features = gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)]));
+            }
+            let id = NoopTextSystem::new().font_id(&expected).unwrap();
+            assert_eq!(cx.text_system().get_font_for_id(id), Some(expected), "{page:?}");
+        });
+    }
+}
+
+#[test]
 fn pressable_avatar_opens_a_notification_on_click_and_keyboard_activation() {
     let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
     app.update_window(handle, |_, w, cx| {
