@@ -129,9 +129,7 @@ impl RenderOnce for Breadcrumb {
                         .aria_value(item.label.clone())
                         .text_color(if i == last { text } else { muted });
                     if i == last {
-                        label = label.a11y_synthetic_children(|tree| {
-                            tree.parent_node().set_aria_current(accesskit::AriaCurrent::Location)
-                        });
+                        label = treen_base::current_destination(label, accesskit::AriaCurrent::Location);
                     }
                     if let Some(style) = item.style {
                         label.style().refine(&style);

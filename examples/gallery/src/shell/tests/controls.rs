@@ -196,6 +196,50 @@ fn notification_position_buttons_show_the_corresponding_code_and_stack() {
 }
 
 #[test]
+fn stepper_size_tabs_update_the_markers_and_the_copyable_code_together() {
+    let (mut app, handle, view) = gallery(size(px(880.), px(600.)));
+    app.update_window(handle, |_, w, cx| {
+        view.update(cx, |gallery, cx| gallery.open(Some(Component::Stepper), w, cx));
+        redraw(w, cx);
+        let variants = Component::Stepper.variants();
+        let index = variants.iter().position(|v| v.title == "examples.sizes").unwrap();
+        let center = preview(&view, index, w, cx);
+        let tabs = w
+            .painted_quads()
+            .into_iter()
+            .filter(|q| q.background.as_solid() == Some(cx.theme().muted))
+            .map(|q| q.bounds.map(|p| px(p.as_f32() / w.scale_factor())))
+            .find(|b| b.size.height == cx.theme().controls().sm.height && b.center().x == center.x)
+            .expect("size selector");
+        for (i, (code, side)) in [
+            ("XSmall", 20.),
+            ("Small", 24.),
+            ("Medium", 44.),
+            ("Large", 52.),
+            ("px(36.)", 36.),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let x = tabs.left() + tabs.size.width * ((i as f32 + 0.5) / 5.);
+            click(point(x, tabs.center().y), w, cx);
+            redraw(w, cx);
+            assert!((variants[index].code)(&view.read(cx).examples).contains(code));
+            assert!(
+                w.painted_quads().iter().any(|q| {
+                    let marker = q.bounds.map(|p| px(p.as_f32() / w.scale_factor()));
+                    q.background.as_solid() == Some(cx.theme().primary)
+                        && marker.top() > tabs.bottom()
+                        && marker.size == size(px(side), px(side))
+                }),
+                "{code}"
+            );
+        }
+    })
+    .unwrap();
+}
+
+#[test]
 fn checkbox_and_switch_previews_keep_independent_state_and_ignore_disabled_clicks() {
     let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
     for page in [Component::Checkbox, Component::Switch] {
@@ -282,18 +326,18 @@ fn tabs_move_focus_before_activation_and_skip_disabled_items() {
         press("home", w, cx);
         press("space", w, cx);
         press("right", w, cx);
-        assert_eq!(view.read(cx).examples.tabs, [0, 1, 0]);
+        assert_eq!(view.read(cx).examples.tabs, [0, 1, 1, 0]);
         press("enter", w, cx);
-        assert_eq!(view.read(cx).examples.tabs, [1, 1, 0]);
+        assert_eq!(view.read(cx).examples.tabs, [1, 1, 1, 0]);
         press("end", w, cx);
         press("space", w, cx);
-        assert_eq!(view.read(cx).examples.tabs, [2, 1, 0]);
-        click(preview(&view, 1, w, cx), w, cx);
+        assert_eq!(view.read(cx).examples.tabs, [2, 1, 1, 0]);
+        click(preview(&view, 2, w, cx), w, cx);
         redraw(w, cx);
         press("end", w, cx);
         press("right", w, cx);
         press("enter", w, cx);
-        assert_eq!(view.read(cx).examples.tabs, [2, 0, 0]);
+        assert_eq!(view.read(cx).examples.tabs, [2, 1, 0, 0]);
     })
     .unwrap();
 }

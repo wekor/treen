@@ -187,7 +187,7 @@ pub use surface::{WindowHandle, init, transparent_surface};
 pub use switch::Switch;
 #[allow(deprecated)]
 pub use tabs::count_tabs;
-pub use tabs::{Tab, TabBar};
+pub use tabs::{Tab, TabBar, TabVariant};
 pub use textarea::{Textarea, TextareaState};
 pub use title_bar::{TITLE_BAR_HEIGHT, title_bar};
 pub use tooltip::Tooltip;

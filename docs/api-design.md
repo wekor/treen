@@ -330,7 +330,7 @@ fn row(id: impl Into<ElementId>, cx: &App) -> Pressable {
 | Checkbox、Switch | `on_change` | 用户激活时给出建议值。混合态的复选框请求选中。 |
 | 单个 Radio | `on_click` | 请求选中时传入 `&true`。单选项不会请求取消选中。 |
 | RadioGroup | `on_change` | 选择另一个可用项时提交 ID。配置组回调后不再执行逐项回调。 |
-| TabBar、Stepper | `on_select` | 激活时提交从 0 开始的索引，允许重选。仅移动焦点不会提交。 |
+| TabBar、Stepper | `on_select` | 激活时提交从 0 开始的索引，允许重选。TabBar 默认手动确认，启用 `activate_on_focus(true)` 后键盘导航也可切换。 |
 | Pagination | `on_page_change` | 请求不同的有效页，页码从 1 开始。 |
 | Collapsible | `on_open_change` | 激活标题时请求切换展开状态。 |
 | Accordion | `on_change` | 展开项变化时，按显示顺序给出展开项的键。 |
@@ -509,6 +509,40 @@ DropdownMenu、Select、Popover 和 DatePicker 使用本帧的触发器边界定
 单选模式下，`selected_indices`、`set_selected_values` 和从多选切回 `multiple(false)` 都只保留菜单顺序中的第一项匹配值。保留的缺失项排在菜单项之后。批量预选多个索引时应先调用 `.multiple(true)`。
 
 在原有状态上调用 `set_items` 会保留搜索内容和已有的高亮，尽量保留滚动位置。高亮项按值匹配，消失时选取邻近行。菜单关闭且尚无高亮时，刷新不会自动高亮第一项。打开菜单时，按菜单顺序高亮第一个已选项。菜单中没有已选项时，高亮首行。刷新和主动回填不会触发用户选择事件。`.missing_selection(...)` 控制已选值缺失时的行为。
+
+固定顺序的纯文字标签可以直接传字符串。需要图标、计数、禁用或稳定 ID 时，再传 `Tab`。单个标签可以用 `.child("通用")`，也可以继续追加 `.child(Tab::new().label("权限").disabled(true))`。
+
+```rust
+use treen::TabBar;
+
+TabBar::new("settings")
+    .children(["通用", "权限"])
+    .panel(|index, _, _| ["项目设置", "仅团队成员可见"][index])
+```
+
+`TabBar` 默认使用分段样式。用 `with_variant(TabVariant::Underline)` 切换整栏外观。可选值为 `Segmented`（分段）、`Underline`（下划线）、`Pill`（胶囊）、`Outline`（描边）、`Plain`（纯文字）和 `Folder`（文件夹）。所有样式共用相同的键盘操作、焦点和无障碍语义。
+
+```rust
+use treen::gpui::Axis;
+use treen::{IconName, Tab, TabBar};
+
+TabBar::new("settings")
+    .accessibility_label("设置")
+    .axis(Axis::Vertical)
+    .child(Tab::new().icon(IconName::Settings).label("通用"))
+    .child(Tab::new().icon(IconName::Lock).label("权限"))
+    .panel(|index, _, _| ["项目设置", "仅团队成员可见"][index])
+```
+
+用 `.panel(...)` 组合内容面板。横向时面板在下方，纵向时在侧边。只构建选中面板，切换后卸载旧面板。需要保留表单草稿时，把状态存在宿主。给仅含图标的标签设置 `Tab::accessibility_label`，面板会沿用标签的可访问名称。
+
+带面板时默认选中第一项可用标签。`.default_selected_index(i)` 指定初始项，标签栏在挂载期间自行保存选择。需要由宿主控制时使用 `.selected_id(...)` 或 `.selected_index(...)`，找不到指定项时不显示面板。单独使用标签栏时，未指定选择策略就没有选中项。
+
+横向用左右键，纵向用上下键。Home 和 End 定位到首尾可用项。方向键默认循环，用 `.loop_focus(false)` 在边缘停止。默认按回车或空格确认，适合会发起请求的页面。内容可即时显示时，可以启用 `.activate_on_focus(true)`。Tab 键从标签栏进入当前面板，Shift+Tab 返回。禁用项不参与导航。
+
+在横向工具栏里，标签默认按内容取宽，空间不足时可横向滚动。`Tab::count(12)` 只添加计数，`count(None)` 表示尚未加载。数字不预留位数，内容变宽时后续标签会随之移动。切换选中项不会改变标签宽度。缩窗、计数返回和普通重绘保留滚动位置，当前选中项可能暂时移出视口。进入标签栏或切换目标时，由 GPUI 将焦点项或选中项滚入视口。
+
+需要等宽标签时，用 GPUI 的 `.w_full()` 占满整行，或用 `.w(px(360.))` 指定整栏宽度。每个标签在自己的空间内居中，计数变化时相邻标签和尾部控件的位置保持稳定。空间不足时文字会省略，读屏仍能读到完整计数。
 
 | 策略 | 刷新结果缺少已选项时 |
 | --- | --- |

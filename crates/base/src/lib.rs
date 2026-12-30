@@ -38,6 +38,7 @@ mod resize;
 mod scroll;
 pub mod select;
 mod slider;
+pub mod stepper;
 pub mod table;
 mod toast;
 pub mod tree;
@@ -48,8 +49,9 @@ pub use interaction::{ClickHandlers, ControlState, LayoutDirection, Pressable, S
 pub use menu::{MenuArrow, MenuEffect, MenuLevel, MenuPanel, MenuRow, MenuState, menu, menu_open_step};
 pub use motion::Transition;
 pub use navigation::{
-    NavigationBranch, NavigationItem, NavigationLayout, NavigationLevel, NavigationRow, NavigationTree, PageItem,
-    Pagination, Typeahead, navigation_list, tab_list, tab_list_with_ids, virtual_navigation,
+    NavigationBranch, NavigationItem, NavigationLayout, NavigationLevel, NavigationRow, NavigationTree, OnTabSelect,
+    PageItem, Pagination, TabList, TabListParts, TabSelection, Typeahead, current_destination, navigation_list,
+    tab_list, tab_list_with_ids, tab_panel, virtual_navigation,
 };
 pub use overlay::{
     Modal, ModalFocus, ModalScope, POPUP_PRIORITY, PopoverChange, PopoverState, PopupAction, anchored_popover,

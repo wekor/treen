@@ -43,6 +43,17 @@ impl Pagination {
         (self.current < self.total).then(|| self.current + 1)
     }
 
+    /// Limit an ellipsis menu to the hidden pages nearest the current page.
+    pub fn menu_pages(self, hidden: Range<usize>, limit: usize) -> Range<usize> {
+        if hidden.len() <= limit {
+            hidden
+        } else if self.current < hidden.start {
+            hidden.start..hidden.start + limit
+        } else {
+            hidden.end - limit..hidden.end
+        }
+    }
+
     /// Keep both ends and the current neighborhood visible. Small sets have no gaps.
     pub fn items(self) -> impl Iterator<Item = PageItem> {
         use PageItem::{Ellipsis, Page};
@@ -67,6 +78,16 @@ impl Pagination {
 #[cfg(test)]
 mod tests {
     use super::{PageItem, Pagination};
+
+    #[test]
+    fn a_short_gap_lists_every_page_and_a_long_one_those_nearest() {
+        let start = Pagination::new(1, 10_000);
+        let end = Pagination::new(10_000, 10_000);
+        assert_eq!(start.menu_pages(2..8, 100), 2..8);
+        assert_eq!(start.menu_pages(4..10_000, 100), 4..104);
+        assert_eq!(end.menu_pages(2..9_997, 100), 9_897..9_997);
+        assert!(end.menu_pages(2..9_997, 0).is_empty());
+    }
 
     #[test]
     fn pages_and_gaps_partition_the_result_and_include_the_current_page() {

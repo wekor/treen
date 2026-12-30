@@ -1,6 +1,6 @@
-use treen::Sizable as _;
 use treen::gpui::prelude::FluentBuilder as _;
 use treen::gpui::*;
+use treen::{Sizable as _, Stepper, Tab, TabBar};
 
 use super::{Preview, Variant, controls, note, variant};
 use crate::{Gallery, tr};
@@ -9,6 +9,40 @@ pub(crate) const USAGE: Variant = example!(
     "usage",
     treen::Stepper::new("steps").item(treen::StepperItem::new().title("Setup"))
 );
+
+struct Sample {
+    label: &'static str,
+    apply: fn(Stepper) -> Stepper,
+    code: &'static str,
+}
+
+// Use the same size expression for the preview and its copyable example.
+macro_rules! sample {
+    ($label:literal, $size:expr) => {
+        Sample {
+            label: $label,
+            apply: |steps| steps.with_size($size),
+            code: concat!(
+                "use treen::{IconName, Sizable, Stepper, StepperItem};\n\n",
+                "Stepper::new(\"steps\")\n    .with_size(",
+                stringify!($size),
+                ")\n",
+                "    .item(StepperItem::new().title(\"通用\").icon(IconName::Settings))\n",
+                "    .item(StepperItem::new().title(\"权限\").icon(IconName::Lock))\n",
+                "    .item(StepperItem::new().title(\"文件\").icon(IconName::Folder))\n",
+                "    .selected_index(1)"
+            ),
+        }
+    };
+}
+
+const SIZES: &[Sample] = &[
+    sample!("XS", treen::Size::XSmall),
+    sample!("S", treen::Size::Small),
+    sample!("M", treen::Size::Medium),
+    sample!("L", treen::Size::Large),
+    sample!("36 px", treen::gpui::px(36.)),
+];
 
 pub(crate) const VARIANTS: &[Variant] = &[
     variant("examples.default", render, |_| {
@@ -65,12 +99,46 @@ Stepper::new("steps")
         });
     })"#
     }),
+    variant("examples.sizes", sizes, |e| SIZES[e.step_size].code),
 ];
 
 fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
-    let compact = preview.compact;
+    let compact = preview.compact || preview.index != 0;
+    steps(preview, cx).when(compact, |s| s.small()).into_any_element()
+}
+
+fn sizes(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
+    let selected = preview.examples.step_size;
+    let tabs = TabBar::new("step-size")
+        .small()
+        .w(px(280.))
+        .selected_index(selected)
+        .children(SIZES.iter().map(|sample| Tab::new().label(sample.label)))
+        .on_select(cx.listener(|this, &index, _, cx| {
+            this.examples.step_size = index;
+            cx.notify();
+        }));
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_4()
+        .child(tabs)
+        .child(
+            div()
+                .w_full()
+                .flex_1()
+                .flex()
+                .items_center()
+                .child((SIZES[selected].apply)(steps(preview, cx))),
+        )
+        .into_any_element()
+}
+
+fn steps(preview: Preview, cx: &mut Context<Gallery>) -> Stepper {
     let i = preview.index;
-    treen::Stepper::new(preview.id)
+    Stepper::new(preview.id)
         .items(controls().into_iter().enumerate().map(|(step, (key, name))| {
             treen::StepperItem::new()
                 .title(tr(key))
@@ -88,10 +156,8 @@ fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
         }))
         .when(i == 2, |s| s.axis(Axis::Vertical))
         .selected_index(preview.examples.steps[i])
-        .when(i >= 1 || compact, |s| s.small())
         .on_select(cx.listener(move |this, step: &usize, _, cx| {
             this.examples.steps[i] = *step;
             cx.notify();
         }))
-        .into_any_element()
 }

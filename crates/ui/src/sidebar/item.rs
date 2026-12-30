@@ -201,7 +201,7 @@ impl SidebarItem {
             .focus_visible(move |s| s.shadow(ring))
             .when(active, |b| b.bg(accent).font_weight(FontWeight::MEDIUM))
             .when(current, |b| {
-                b.a11y_synthetic_children(|tree| tree.parent_node().set_aria_current(accesskit::AriaCurrent::Page))
+                treen_base::current_destination(b, accesskit::AriaCurrent::Page)
             })
             .when(disabled, |b| b.opacity(t.tokens().disabled_opacity).cursor_default())
             .when(!disabled, |b| b.cursor_pointer())

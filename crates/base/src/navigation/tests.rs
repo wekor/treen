@@ -34,6 +34,7 @@ fn tab_stop_prefers_enabled_focus_then_the_active_page_then_the_first_enabled_ro
 struct Pages {
     items: Rc<[NavigationItem]>,
     height: Pixels,
+    width: Pixels,
     scroll: Option<ListState>,
 }
 
@@ -50,8 +51,38 @@ impl Render for Pages {
             move |item, _, _| item.clone().control().h(height),
         );
         self.scroll = Some(scroll);
-        list.w(px(200.)).h(px(120.))
+        list.w(self.width).h(px(120.))
     }
+}
+
+#[test]
+fn virtual_navigation_sizes_the_scrollbar_on_first_show_and_after_replacing_rows() {
+    let mut app = TestAppContext::single();
+    let (view, cx) = app.add_window_view(|_, _| Pages {
+        items: Rc::from([]),
+        height: px(20.),
+        width: Pixels::ZERO,
+        scroll: None,
+    });
+    cx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        let scroll = view.read(cx).scroll.clone().unwrap();
+        // A mounted list can still have zero width while its sidebar is hidden.
+        for (width, count) in [(0., 100usize), (200., 120), (200., 50), (160., 80)] {
+            view.update(cx, |pages, cx| {
+                pages.items = (0..count).map(NavigationItem::new).collect();
+                pages.width = px(width);
+                cx.notify();
+            });
+            w.draw(cx).clear(cx);
+            assert_eq!(scroll.max_offset_for_scrollbar().y, px(count as f32 * 20. - 120.));
+            scroll.scroll_to_reveal_item(count - 1);
+            w.refresh();
+            w.draw(cx).clear(cx);
+            let last = scroll.bounds_for_item(count - 1).unwrap();
+            assert_eq!(last.bottom(), scroll.viewport_bounds().bottom());
+        }
+    });
 }
 
 #[test]
@@ -60,15 +91,16 @@ fn changing_row_height_preserves_the_anchor_and_offscreen_focus() {
     let (view, cx) = app.add_window_view(|_, _| Pages {
         items: (0..100usize).map(NavigationItem::new).collect(),
         height: px(20.),
+        width: px(200.),
         scroll: None,
     });
     cx.update(|w, cx| {
         w.draw(cx).clear(cx);
+        let scroll = view.read(cx).scroll.clone().unwrap();
+        assert_eq!(scroll.max_offset_for_scrollbar().y, px(1880.));
         w.focus_next(cx);
         w.draw(cx).clear(cx);
         let focus = w.focused(cx).unwrap();
-        let scroll = view.read(cx).scroll.clone().unwrap();
-        assert_eq!(scroll.max_offset_for_scrollbar().y, px(1880.));
         scroll.scroll_to(ListOffset {
             item_ix: 20,
             offset_in_item: px(4.),
@@ -239,5 +271,106 @@ fn accessibility_actions_follow_tab_and_combo_box_state() {
             assert_eq!(supports_action(find("Filter"), "Expand"), !open && !disabled);
             assert_eq!(supports_action(find("Filter"), "Collapse"), open && !disabled);
         });
+    }
+}
+
+#[test]
+fn virtual_navigation_keeps_a_focused_child_operable_after_scrolling() {
+    struct Actions {
+        items: Rc<[NavigationItem]>,
+        child: FocusHandle,
+        scroll: Option<ListState>,
+        clicks: Rc<std::cell::Cell<usize>>,
+    }
+    impl Render for Actions {
+        fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let child = self.child.clone();
+            let clicks = self.clicks.clone();
+            let (root, list) = virtual_navigation(
+                "actions".into(),
+                self.items.clone(),
+                None,
+                px(20.),
+                w,
+                cx,
+                move |item, _, _| {
+                    let row = item.clone().container().h(px(20.));
+                    if item.id != gpui::ElementId::from(2usize) {
+                        return row;
+                    }
+                    let clicks = clicks.clone();
+                    row.child(
+                        crate::Pressable::new("action")
+                            .track_focus(&child)
+                            .on_click(move |_, _, _| clicks.set(clicks.get() + 1)),
+                    )
+                },
+            );
+            self.scroll = Some(list);
+            root.w(px(200.)).h(px(120.))
+        }
+    }
+    for autofocus in [false, true] {
+        let mut app = TestAppContext::single();
+        let (view, cx) = app.add_window_view(|w, cx| {
+            let child = cx.focus_handle();
+            if autofocus {
+                child.focus(w, cx);
+            }
+            Actions {
+                items: (0..100usize).map(NavigationItem::new).collect(),
+                child,
+                scroll: None,
+                clicks: Rc::default(),
+            }
+        });
+        cx.update(|w, cx| {
+            w.draw(cx).clear(cx);
+            if !autofocus {
+                // Focus and scroll before GPUI has drawn the focused child.
+                view.read(cx).child.clone().focus(w, cx);
+            }
+            let scroll = view.read(cx).scroll.clone().unwrap();
+            scroll.scroll_to(ListOffset {
+                item_ix: 50,
+                offset_in_item: px(4.),
+            });
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        press(cx, "enter");
+        cx.update(|w, cx| {
+            let state = view.read(cx);
+            assert!(state.child.is_focused(w));
+            assert_eq!(state.clicks.get(), 1);
+            let rows = state.scroll.as_ref().unwrap();
+            assert_eq!(rows.logical_scroll_top().item_ix, 50);
+            assert_eq!(rows.logical_scroll_top().offset_in_item, px(4.));
+            assert_eq!(rows.max_offset_for_scrollbar().y, px(1880.));
+        });
+    }
+}
+
+#[test]
+fn virtual_navigation_keeps_the_full_scroll_range_through_keyboard_jumps() {
+    let mut app = TestAppContext::single();
+    let (view, cx) = app.add_window_view(|_, _| Pages {
+        items: (0..1000usize).map(NavigationItem::new).collect(),
+        height: px(20.),
+        width: px(200.),
+        scroll: None,
+    });
+    let scroll = cx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        w.focus_next(cx);
+        w.draw(cx).clear(cx);
+        view.read(cx).scroll.clone().unwrap()
+    });
+    for (key, index) in [("end", 999), ("up", 998), ("home", 0), ("down", 1), ("end", 999)] {
+        press(cx, key);
+        assert_eq!(scroll.max_offset_for_scrollbar().y, px(19880.));
+        let row = scroll.bounds_for_item(index).unwrap();
+        assert!(row.top() >= scroll.viewport_bounds().top());
+        assert!(row.bottom() <= scroll.viewport_bounds().bottom());
     }
 }

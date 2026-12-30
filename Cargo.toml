@@ -48,6 +48,7 @@ treen-ui = { version = "0.0.3", path = "crates/ui" }
 chrono = { version = "0.4.45", default-features = false }
 gpui = { version = "=0.3.0", default-features = false }
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "runtime_shaders", "wayland"] }
+itoa = "1.0"
 log = "0.4"
 objc2-app-kit = { version = "0.3.2", default-features = false }
 rust-embed = "8.14.0"
