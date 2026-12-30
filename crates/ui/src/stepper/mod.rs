@@ -1,13 +1,14 @@
 //! Ordered steps with a current position and optional descriptions. The compact layout uses numbered
-//! markers. The full layout uses icons. Each step delegates activation and focus to Treen's clickable.
+//! markers. The full layout uses icons. Each step delegates activation and focus to Treen's pressable.
 //! A vertical stepper places wrapping descriptions and custom content beside the markers.
 
 use std::{cmp::Ordering, rc::Rc};
 use treen_theme::StatusColor;
 
-use crate::{ActiveTheme as _, Icon, Sizable, Size, clickable, tr};
+use crate::{ActiveTheme as _, Icon, Sizable, Size, tr};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use treen_base::Pressable;
 
 type OnSelect = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
 
@@ -213,7 +214,14 @@ impl RenderOnce for Stepper {
                 let id = ("stepper-step", i);
                 // Keep the button at the same ID path when the axis changes.
                 if let Some(on_select) = on_select.clone() {
-                    let button = clickable(id, cx)
+                    let ring = crate::focus_ring(cx);
+                    let button = Pressable::new(id)
+                        .flex()
+                        .items_stretch()
+                        .justify_start()
+                        .line_height(phi())
+                        .cursor_pointer()
+                        .focus_visible(move |s| s.shadow(ring))
                         .disabled(item.disabled)
                         .when(accessible, |button| item.describe(button, i, status))
                         .when(item.disabled, |b| b.cursor_default())
@@ -522,7 +530,7 @@ fn small_step<E: Styled + InteractiveElement + ParentElement>(
 mod tests {
     use super::{StepStatus, Stepper, StepperItem};
     use crate::{
-        Button, Sizable as _, clickable,
+        Button, Sizable as _,
         tests::{accessibility_nodes, press, themed_app},
         tr,
     };
@@ -731,7 +739,7 @@ mod tests {
                     .small()
                     .items(["General", "Access"].map(|title| {
                         StepperItem::new().title(title).child(
-                            clickable("header", cx)
+                            crate::Pressable::new("header")
                                 .accessibility_label("Edit")
                                 .child("Edit")
                                 .on_click(cx.listener(move |this, _, _, _| this.0.push(title))),

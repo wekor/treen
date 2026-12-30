@@ -243,6 +243,25 @@ fn running(cx: &App) -> impl IntoElement {
 
 预设和自定义状态色都按 [shadcn/ui Base Nova 按钮](https://ui.shadcn.com/r/styles/base-nova/button.json) 的方式计算淡色背景。浅色主题使用底色的 10%，悬停时为 20%。深色主题分别为 20% 和 30%。自绘组件可通过 `t.status(StatusColor::Destructive)` 获取。单个组件需要独立配色时，可使用 `Button::colors` 或 `Badge::custom`。见 [Gallery 的按钮示例](../examples/gallery/src/pages/button.rs)。
 
+### 迁移 `clickable`
+
+从 v0.0.3 升级时，将 `Clickable` 改为 `Pressable`，将 `clickable(id, cx)` 改为 `Pressable::new(id)`。`Pressable` 保留点击、键盘和无障碍行为，不附带样式。需要沿用原来的外观时，显式添加这些样式：
+
+```rust
+use treen::{Pressable, focus_ring, gpui::*};
+
+fn row(id: impl Into<ElementId>, cx: &App) -> Pressable {
+    let ring = focus_ring(cx);
+    Pressable::new(id)
+        .flex()
+        .items_stretch()
+        .justify_start()
+        .line_height(phi())
+        .cursor_pointer()
+        .focus_visible(move |s| s.shadow(ring))
+}
+```
+
 ### 迁移间距和圆角
 
 从 v0.0.2 升级时，按分组更新 Rust 字段名和主题 JSON 键，保留自定义数值。例如，`spacing.md` 改为 `spacing.s12`，`radius.md` 改为 `radius.r8`。控件尺寸 `control.md` 沿用原名。

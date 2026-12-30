@@ -2,17 +2,21 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use treen_base::Pressable;
 
 use super::Input;
 use crate::text_editor::{editor, frame};
-use crate::{ActiveTheme as _, Icon, IconName, Sizable as _, Size, clickable, tr};
+use crate::{ActiveTheme as _, Icon, IconName, Sizable as _, Size, tr};
 
 /// A mark at the end of a field (the ×, the eye): an icon, muted, darker when hovered.
-fn end_mark(id: &'static str, icon: IconName, name: &'static str, size: Size, cx: &App) -> crate::Clickable {
+fn end_mark(id: &'static str, icon: IconName, name: &'static str, size: Size, cx: &App) -> Pressable {
     let theme = cx.theme();
-    clickable(id, cx)
+    Pressable::new(id)
+        .flex()
         .flex_none()
         .rounded(theme.radius().r6)
+        .cursor_pointer()
+        .focus_visible(|s| s.shadow(crate::focus_ring(cx)))
         .text_color(theme.muted_foreground)
         .hover(|s| s.text_color(theme.foreground))
         .accessibility_label(name)

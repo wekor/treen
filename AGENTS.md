@@ -21,3 +21,20 @@ Check the separate benchmark workspace with
 `cargo clippy --manifest-path benchmarks/Cargo.toml --locked --workspace --all-targets --all-features --target-dir target -- -D warnings`.
 For visual checks use `cargo run -p treen-gallery -- Button` or another catalog name. Measure performance claims
 with a consistent build and workload.
+
+## Component development and optimization
+
+Follow these steps for every new component and every change to an existing component.
+
+1. Before coding, read the relevant Rust and GPUI implementations. Compare how Kit and Zed solve the same
+   problem where applicable, including the underlying primitives when they have no equivalent component.
+2. Estimate CPU work, allocation count and size, retained memory, and drawing cost for a representative workload.
+   Separate one-time costs from per-frame and per-item costs. For an optimization, identify the bottleneck
+   and estimate the maximum likely saving before changing the code.
+3. Choose the simplest implementation that meets the requirements. Use idiomatic Rust and native GPUI APIs.
+   Keep the public API small. Avoid duplicating framework behavior or adding complexity for marginal gains.
+4. Verify the estimates with repeatable CPU and memory benchmarks under the same build settings and workload.
+   Compare against the previous implementation and equivalent reference components where available.
+   Report Rust heap usage and whole-process memory separately. Check visuals, pointer and keyboard interaction,
+   and accessibility. Keep an optimization only when its measured benefit justifies its complexity and it
+   preserves the intended behavior.

@@ -65,3 +65,25 @@ jobs:
         run: cargo clippy --manifest-path benchmarks/Cargo.toml --locked --workspace --all-targets --all-features --target-dir target -- -D warnings
       - name: Test the benchmark runner
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -I -m unittest discover -s benchmarks
+
+  # Dispatch this workflow on a branch to get a Gallery for testing on a Windows computer.
+  windows-gallery:
+    name: Windows Gallery for testing
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal --no-self-update
+      # Keep the console window so that panics are visible.
+      - name: Build the Gallery
+        run: cargo build --locked --release -p treen-gallery --bin treen-gallery
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Treen-Gallery-test-Windows-x64
+          path: target/release/treen-gallery.exe
+          if-no-files-found: error
+          retention-days: 7

@@ -3,8 +3,9 @@
 use gpui::*;
 use std::{cell::Cell, rc::Rc};
 
+use super::{control::control_with_tooltip, tooltip::TooltipBuilder};
+
 type OnClick = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
-type ApplyTooltip = Box<dyn FnOnce(Stateful<Div>, Option<FocusHandle>) -> Stateful<Div>>;
 
 /// Ordered activation handlers for a view that builds its pressable at render time.
 #[derive(Default)]
@@ -41,7 +42,7 @@ pub struct Pressable {
     tab_stop: bool,
     disabled: bool,
     clicks: ClickHandlers,
-    tooltip: Option<ApplyTooltip>,
+    tooltip: Option<(ElementId, TooltipBuilder)>,
     container: bool,
     stop_click_propagation: bool,
 }
@@ -49,6 +50,11 @@ pub struct Pressable {
 impl Pressable {
     /// Create a button with an ID unique among siblings.
     pub fn new(id: impl Into<ElementId>) -> Self {
+        Self::with_clicks(id, ClickHandlers::default())
+    }
+
+    /// Build an action from handlers collected before its ID was known.
+    pub fn with_clicks(id: impl Into<ElementId>, clicks: ClickHandlers) -> Self {
         let id = id.into();
         Self {
             root: div().id(id.clone()).role(Role::Button),
@@ -57,11 +63,23 @@ impl Pressable {
             tab_index: 0,
             tab_stop: true,
             disabled: false,
-            clicks: ClickHandlers::default(),
+            clicks,
             tooltip: None,
             container: false,
             stop_click_propagation: false,
         }
+    }
+
+    /// Keep keyboard focus in the current field when pressing an action button.
+    /// Claim the primary press before a parent starts a click. Other buttons can
+    /// still reach a context menu or a middle-click handler.
+    pub fn preserve_focus_on_press(self) -> Self {
+        self.on_any_mouse_down(|event, window, cx| {
+            window.prevent_default();
+            if event.button == MouseButton::Left {
+                cx.stop_propagation();
+            }
+        })
     }
 
     /// Cancel a pending press and skip this control during keyboard traversal while disabled.
@@ -79,19 +97,10 @@ impl Pressable {
     /// Nested controls claim the primary press with `window.prevent_default()`.
     /// Screen readers activate the surface directly, even if a control covers its center.
     pub fn container(id: impl Into<ElementId>, clicks: ClickHandlers) -> Self {
-        // GPUI arms a click on mouse down. Listen behind the children so their
-        // press is handled before it reaches the container's own click listener.
-        let guard = div().absolute().inset_0().on_mouse_down(MouseButton::Left, |_, w, cx| {
-            if w.default_prevented() {
-                cx.stop_propagation();
-            }
-        });
         Self {
-            clicks,
             container: true,
-            ..Self::new(id)
+            ..Self::with_clicks(id, clicks)
         }
-        .child(guard)
     }
 
     /// Consume the primary press and activation so a containing row cannot also activate.
@@ -113,11 +122,7 @@ impl Pressable {
         key: impl Into<ElementId>,
         build: impl Fn(&mut Window, &mut App) -> AnyView + 'static,
     ) -> Self {
-        let key = key.into();
-        self.tooltip = Some(Box::new(move |root, focus| match focus {
-            Some(focus) => root.child(focus_tooltip(key, focus, build)),
-            None => root.tooltip(build),
-        }));
+        self.tooltip = Some((key.into(), Box::new(build)));
         self
     }
 
@@ -194,9 +199,13 @@ impl RenderOnce for Pressable {
         // A button can disable itself after activation. Keep its position in the
         // focus chain until Tab moves away, then skip it on subsequent visits.
         let mut root = self.root;
-        if let Some(apply) = self.tooltip {
-            let show = !self.disabled && focus.is_focused(window) && window.last_input_was_keyboard();
-            root = apply(root, show.then(|| focus.clone()));
+        let mut tooltip = None;
+        if let Some((key, build)) = self.tooltip {
+            if !self.disabled && focus.is_focused(window) && window.last_input_was_keyboard() {
+                root = root.child(focus_tooltip(key, focus.clone(), build));
+            } else {
+                tooltip = Some(build);
+            }
         }
         if !self.disabled || focus.is_focused(window) {
             focus = focus
@@ -207,22 +216,21 @@ impl RenderOnce for Pressable {
         if self.disabled {
             root = root.on_mouse_down(MouseButton::Left, super::block_primary_press);
         } else if let Some(click) = self.clicks.0 {
-            if self.container && window.is_a11y_active() {
-                root = accessible_container(root, click.clone());
-            }
+            let container = self.container.then_some(self.id);
             root = if self.stop_click_propagation {
-                // Stop the row from starting a click even if the pointer leaves before release.
-                root.on_mouse_down(MouseButton::Left, focus_on_press(focus))
-                    .on_click(move |event, window, cx| {
-                        window.prevent_default();
-                        cx.stop_propagation();
-                        click(event, window, cx);
-                    })
+                let root = root.on_mouse_down(MouseButton::Left, focus_on_press(focus));
+                bind_click(root, container, window, move |event, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    click(event, window, cx);
+                })
             } else {
-                root.on_click(move |event, window, cx| click(event, window, cx))
+                bind_click(root, container, window, move |event, window, cx| {
+                    click(event, window, cx)
+                })
             };
         }
-        super::control_root(root, self.disabled)
+        control_with_tooltip(root, self.disabled, tooltip)
     }
 }
 
@@ -290,23 +298,78 @@ fn focus_tooltip(
     .inset_0()
 }
 
-// GPUI's fallback clicks the center, which may belong to a different control.
-// Use a keyboard event so listeners can anchor popovers without simulating a pointer.
-fn accessible_container(root: Stateful<Div>, click: OnClick) -> Stateful<Div> {
-    let bounds = Rc::new(Cell::new(Bounds::default()));
-    let measured = bounds.clone();
-    root.child(
-        canvas(move |b, _, _| measured.set(b), |_, (), _, _| {})
-            .absolute()
-            .inset_0(),
-    )
-    .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
-        let event = KeyboardClickEvent {
-            button: KeyboardButton::Enter,
-            bounds: bounds.get(),
-        };
-        click(&ClickEvent::Keyboard(event), window, cx);
-    })
+fn bind_click(
+    mut root: Stateful<Div>,
+    container: Option<ElementId>,
+    window: &mut Window,
+    click: impl Fn(&ClickEvent, &mut Window, &mut App) + Clone + 'static,
+) -> Stateful<Div> {
+    let Some(id) = container else {
+        return root.on_click(click);
+    };
+    if window.is_a11y_active() {
+        // GPUI's fallback clicks the center, which may belong to a different control.
+        let activate = click.clone();
+        let bounds = Rc::new(Cell::new(Bounds::default()));
+        let measured = bounds.clone();
+        root = root
+            .child(
+                canvas(move |b, _, _| measured.set(b), |_, (), _, _| {})
+                    .absolute()
+                    .inset_0(),
+            )
+            .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
+                let event = KeyboardClickEvent {
+                    button: KeyboardButton::Enter,
+                    bounds: bounds.get(),
+                };
+                activate(&ClickEvent::Keyboard(event), window, cx);
+            });
+    }
+    let press = window.with_global_id(id, ChildPress::stored);
+    press.on_click(press.bind(root), click)
+}
+
+// Custom children can prevent the default action without stopping propagation.
+// GPUI has already armed the row by the time its parent sees the press. Remember
+// that decision across redraws with one flag shared by the entire container.
+#[derive(Clone, Default)]
+pub(crate) struct ChildPress(Rc<Cell<bool>>);
+
+impl ChildPress {
+    fn stored(id: &GlobalElementId, window: &mut Window) -> Self {
+        window.with_element_state(id, |previous: Option<Self>, _| {
+            let press = previous.unwrap_or_default();
+            (press.clone(), press)
+        })
+    }
+
+    pub(crate) fn bind(&self, root: Stateful<Div>) -> Stateful<Div> {
+        let claimed = self.0.clone();
+        root.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            claimed.set(window.default_prevented());
+            if claimed.get() {
+                cx.stop_propagation();
+            }
+        })
+    }
+
+    pub(crate) fn on_click(
+        &self,
+        target: Stateful<Div>,
+        click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Stateful<Div> {
+        let press = self.clone();
+        target.on_click(move |event, window, cx| {
+            if !press.claimed(event) {
+                click(event, window, cx);
+            }
+        })
+    }
+
+    pub(crate) fn claimed(&self, event: &ClickEvent) -> bool {
+        matches!(event, ClickEvent::Mouse(_)) && self.0.get()
+    }
 }
 
 // Consuming a primary press also skips the div's default focus handler.

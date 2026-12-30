@@ -53,12 +53,13 @@ impl Gallery {
                     .child(preview),
             )
             .child(
-                treen::clickable(("open", item as usize), cx)
+                treen::Pressable::new(("open", item as usize))
                     .absolute()
                     .inset_0()
                     .block_mouse_except_scroll()
                     .rounded(t.radius().r14)
                     .cursor_pointer()
+                    .focus_visible(|s| s.shadow(treen::focus_ring(cx)))
                     .accessibility_label(item.title())
                     .on_click(cx.listener(move |this, _, w, cx| this.open(Some(item), w, cx))),
             )

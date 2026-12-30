@@ -151,7 +151,7 @@ mod tests {
                     dismiss_on_backdrop: true,
                 }
                 .host("dialog", div(), move |_, _| dismissals.set(dismissals.get() + 1))
-                .child(crate::Clickable::new("first").size(px(40.)).tooltip(move |w, cx| {
+                .child(crate::Pressable::new("first").size(px(40.)).tooltip(move |w, cx| {
                     builds.set(builds.get() + 1);
                     let renders = renders.clone();
                     Tooltip::element(move |_, _| {

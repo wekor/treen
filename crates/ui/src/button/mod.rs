@@ -4,7 +4,7 @@ mod copy;
 mod variant;
 mod view;
 
-use crate::{Clickable, Icon, Sizable, Size};
+use crate::{Icon, Pressable, Sizable, Size};
 use gpui::*;
 pub use variant::{ButtonColors, ButtonVariant, ButtonVariants, LinkColor};
 
@@ -12,7 +12,7 @@ pub use variant::{ButtonColors, ButtonVariant, ButtonVariants, LinkColor};
 #[derive(IntoElement)]
 #[must_use]
 pub struct Button {
-    base: Clickable,
+    base: Pressable,
     variant: ButtonVariant,
     colors: variant::ColorSource,
     outline: bool,
@@ -34,7 +34,7 @@ impl Button {
     /// Create a button with a stable interaction ID.
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
-            base: Clickable::new(id),
+            base: Pressable::new(id),
             variant: ButtonVariant::Default,
             colors: variant::ColorSource::Variant,
             outline: false,
