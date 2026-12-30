@@ -10,13 +10,32 @@ pub(crate) use toggle::toggle_phase;
 
 use gpui::*;
 
+/// GPUI applies opacity to each primitive. A translucent surface would reveal
+/// the filled shadows beneath it, including a zero-blur outline. Fade the
+/// surface first, then its outer shadows, reversing the order on exit.
+pub(crate) fn fade<E: Styled>(mut element: E, t: f32) -> E {
+    let t = t.clamp(0., 1.);
+    if t < 1.
+        && let Some(layers) = element.style().box_shadow.as_mut()
+        && layers.iter().any(|layer| !layer.inset)
+    {
+        let phase = AnimationPhase(t);
+        let strength = phase.interpolate_between_clamped(0.5..=1., 0., 1.);
+        layers.retain_mut(|layer| {
+            if layer.inset {
+                return true;
+            }
+            layer.color = layer.color.opacity(strength);
+            strength > 0.
+        });
+        return element.opacity(phase.interpolate_between_clamped(0.0..=0.5, 0., 1.));
+    }
+    element.opacity(t)
+}
+
 /// Allow overshoot in the vertical offset while keeping opacity in range.
 pub(crate) fn fade_slide<E: Styled>(from: Pixels) -> impl Fn(E, f32) -> E {
-    move |element, t| {
-        element
-            .opacity(t.clamp(0., 1.))
-            .top(AnimationPhase(t).interpolate(from, Pixels::ZERO))
-    }
+    move |element, t| fade(element, t).top(AnimationPhase(t).interpolate(from, Pixels::ZERO))
 }
 
 /// Show just the final frame when reduced motion is enabled, including for looping animations.

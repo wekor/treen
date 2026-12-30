@@ -17,62 +17,34 @@ fn binding_count(cx: &App) -> usize {
 }
 
 #[test]
-fn theme_metrics_and_fonts_are_local_to_each_application() {
-    let mut first = app();
-    let mut second = app();
-    let check = |cx: &App, gap, radius, height, mono: &str| {
-        let theme = cx.theme();
-        assert_eq!(theme.space().s8, px(gap));
-        assert_eq!(theme.radius().r8, px(radius));
-        assert_eq!(crate::Size::Medium.control_height(theme), px(height));
-        assert_eq!(theme.font().mono.as_ref(), mono);
-    };
-    let install = |cx: &mut App, gap, radius, height, mono: &'static str| {
+fn window_units_follow_the_theme_during_construction_and_after_a_theme_change() {
+    let mut app = app();
+    let set_size = |cx: &mut App, size| {
         let mut config = ThemeConfig::default();
-        config.tokens.spacing.s8 = px(gap);
-        config.tokens.radius.r8 = px(radius);
-        config.tokens.control.md.height = px(height);
-        config.tokens.font.mono = mono.into();
+        config.tokens.font.size = px(size);
         config.resolve().unwrap().install(cx);
     };
-    first.update(|cx| {
-        assert!(!cx.has_global::<treen_theme::Theme>());
-        assert_eq!(cx.theme().space().s8, px(8.));
-        assert!(!cx.has_global::<treen_theme::Theme>());
-        install(cx, 9., 7., 36., "Mono A");
-    });
-    second.update(|cx| {
-        assert_eq!(cx.theme().controls().md.height, px(32.));
-        install(cx, 11., 3., 42., "Mono B");
-    });
-    first.update(|cx| {
-        check(cx, 9., 7., 36., "Mono A");
-        treen_theme::init(cx);
-        assert_eq!(cx.theme().controls().md.height, px(32.));
-    });
-    second.update(|cx| check(cx, 11., 3., 42., "Mono B"));
-}
-
-#[test]
-fn the_window_builder_initializes_the_app_before_constructing_content() {
-    let mut app = app();
-    let original = app.update(|cx| binding_count(cx));
-    let builder = init(move |window, cx| {
-        assert!(!cx.theme().is_dark());
-        assert!(binding_count(cx) > original);
-        Page::new(window, cx)
-    });
-    app.update(|cx| {
-        assert!(!cx.has_global::<treen_theme::Theme>());
-        assert_eq!(binding_count(cx), original);
-    });
-    let handle: crate::WindowHandle<Page> = app.open_window(size(px(480.), px(180.)), builder).unwrap();
-    let view = app.update(|cx| handle.read(cx).unwrap().content().clone());
-    app.update_window(handle.into(), |_, window, cx| {
-        enter_window("tab", window, cx);
-        assert!(view.read(cx).first.is_focused(window));
-    })
-    .unwrap();
+    app.update(|cx| set_size(cx, 18.));
+    let open = |app: &mut HeadlessAppContext, expected| {
+        app.open_window(
+            size(px(480.), px(180.)),
+            init(move |w, cx| {
+                assert_eq!(w.rem_size(), px(expected));
+                Page::new(w, cx)
+            }),
+        )
+        .unwrap()
+    };
+    let first = open(&mut app, 18.);
+    app.update(|cx| set_size(cx, 14.));
+    let second = open(&mut app, 14.);
+    for window in [first, second] {
+        app.update_window(window.into(), |_, w, cx| {
+            w.draw(cx).clear(cx);
+            assert_eq!(w.rem_size(), px(14.));
+        })
+        .unwrap();
+    }
 }
 
 #[test]
@@ -94,6 +66,34 @@ fn shortcuts_follow_the_app_keymap_across_opening_and_resetting_windows() {
     let mut second = app();
     second.open_window(bounds, init(Page::new)).unwrap();
     second.update(|cx| assert_eq!(binding_count(cx), count));
+}
+
+#[test]
+fn base_and_window_defaults_can_be_installed_in_either_order() {
+    use treen_base::input::ClipboardAction;
+
+    for base_first in [true, false] {
+        let mut app = app();
+        for _ in 0..2 {
+            if base_first {
+                app.update(treen_base::bind_keys);
+            }
+            app.open_window(size(px(480.), px(180.)), init(Page::new)).unwrap();
+            app.update(|cx| {
+                let count = binding_count(cx);
+                treen_base::bind_keys(cx);
+                assert_eq!(
+                    cx.key_bindings()
+                        .borrow()
+                        .bindings_for_action(&ClipboardAction::Copy)
+                        .count(),
+                    1
+                );
+                assert_eq!(binding_count(cx), count);
+                cx.clear_key_bindings();
+            });
+        }
+    }
 }
 
 #[test]
@@ -267,6 +267,29 @@ fn press(key: &str, window: &mut Window, cx: &mut App) {
 }
 
 #[test]
+fn dismissing_the_last_notification_returns_to_the_control_that_entered_the_stack() {
+    for reduced in [true, false] {
+        let mut app = app();
+        let window = app.open_window(size(px(620.), px(360.)), init(Page::new)).unwrap();
+        let page = window.read_with(&app, |root, _| root.content().clone()).unwrap();
+        app.update_window(window.into(), |_, w, cx| {
+            cx.set_reduce_motion(reduced);
+            let first = page.read(cx).first.clone();
+            let last = page.read(cx).last.clone();
+            first.focus(w, cx);
+            crate::push_notification(w, crate::Notification::info("Saved"), cx);
+            press("tab", w, cx);
+            assert!(last.is_focused(w));
+            press("tab", w, cx);
+            assert!(!first.is_focused(w) && !last.is_focused(w));
+            press("escape", w, cx);
+            assert!(last.is_focused(w));
+        })
+        .unwrap();
+    }
+}
+
+#[test]
 fn new_windows_preserve_the_host_theme_and_keep_focus_and_overlays_local() {
     let mut app = app();
     app.update(|cx| {
@@ -302,7 +325,7 @@ fn new_windows_preserve_the_host_theme_and_keep_focus_and_overlays_local() {
             crate::overlay::WindowLayers::get(window, cx)
                 .unwrap()
                 .toasts
-                .as_ref()
+                .first()
                 .unwrap()
                 .downgrade()
         })
@@ -326,6 +349,98 @@ fn new_windows_preserve_the_host_theme_and_keep_focus_and_overlays_local() {
         assert!(page.read(cx).first.is_focused(window));
     })
     .unwrap();
+}
+
+#[test]
+fn replacing_the_root_discards_its_modals_but_keeps_window_notifications() {
+    struct Replacement;
+    impl Render for Replacement {
+        fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .children(crate::modal_layers(w, cx))
+                .children(crate::notification_list(w, cx))
+        }
+    }
+
+    let mut app = app();
+    let handle = app.open_window(size(px(600.), px(400.)), init(Page::new)).unwrap();
+    let page = handle.read_with(&app, |root, _| root.content().clone()).unwrap();
+    let weak = page.downgrade();
+    let window = handle.into();
+    app.update_window(window, |_, w, cx| {
+        crate::open_dialog(w, cx, move |dialog, _, _| {
+            let _page = &page;
+            dialog.title("Old page")
+        });
+        crate::push_notification(w, crate::Notification::info("Saved"), cx);
+        w.draw(cx).clear(cx);
+        assert!(crate::has_dialog(w, cx));
+        w.replace_root(cx, |_, _| Replacement);
+        assert!(!crate::has_dialog(w, cx));
+        w.draw(cx).clear(cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    assert!(weak.upgrade().is_none());
+    app.update_window(window, |_, w, cx| {
+        assert!(crate::notification_list(w, cx).is_some());
+        crate::clear_overlays(w, cx);
+        assert!(crate::notification_list(w, cx).is_none());
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_sheet_opened_during_construction_and_a_context_menu_belong_to_the_root() {
+    use crate::menu::{PopupMenu, PopupMenuItem, context_menus, open_context_menu};
+
+    let mut app = app();
+    let handle = app
+        .open_window(
+            size(px(600.), px(400.)),
+            init(|w, cx| {
+                crate::open_sheet(w, cx, |sheet, _, _| sheet.title("Details"));
+                Page::new(w, cx)
+            }),
+        )
+        .unwrap();
+    let retained = handle.entity(&app).unwrap();
+    app.update_window(handle.into(), |_, w, cx| {
+        assert!(crate::overlay::active_sheet(w, cx).is_some());
+        let menu = PopupMenu::build(w, cx, |menu, _, _| menu.item(PopupMenuItem::new("Copy")));
+        open_context_menu(Default::default(), menu, w, cx);
+        assert!(context_menus(w, cx).is_some());
+        w.replace_root(cx, Page::new);
+        assert!(crate::overlay::active_sheet(w, cx).is_none());
+        assert!(context_menus(w, cx).is_none());
+    })
+    .unwrap();
+    drop(retained);
+}
+
+#[test]
+fn releasing_an_old_root_cannot_close_a_new_dialog_or_run_old_callbacks() {
+    let mut app = app();
+    let handle = app.open_window(size(px(600.), px(400.)), init(Page::new)).unwrap();
+    let retained = handle.entity(&app).unwrap();
+    let window = handle.into();
+    app.update_window(window, |_, w, cx| {
+        crate::Overlay::dialog(|d, _, _| d)
+            .on_close(|_, _| panic!("old callback ran after root replacement"))
+            .open(w, cx)
+            .close(w, cx);
+        w.replace_root(cx, Page::new);
+    })
+    .unwrap();
+    app.run_until_parked();
+    app.update_window(window, |_, w, cx| {
+        crate::open_dialog(w, cx, |dialog, _, _| dialog.title("New page"));
+    })
+    .unwrap();
+    drop(retained);
+    app.run_until_parked();
+    app.update_window(window, |_, w, cx| assert!(crate::has_dialog(w, cx)))
+        .unwrap();
 }
 
 #[test]

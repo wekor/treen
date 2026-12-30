@@ -1,9 +1,11 @@
 //! A panel attached to one edge of the window with a scrolling body.
 
+mod slide;
+
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 
-use crate::overlay::{active_sheet, close, close_mark, dismiss, narrow_window, plain_text};
+use crate::overlay::{ModalTitle, active_sheet, close, close_mark, dismiss, narrow_window};
 use crate::style::{drop_shadow_color, theme_shadow};
 use crate::{ActiveTheme as _, Overlay, OverlayId, Typography};
 
@@ -52,8 +54,7 @@ pub enum SheetSide {
 /// The heading reserves room for the close button even with zero padding.
 pub struct Sheet {
     side: SheetSide,
-    title: Option<AnyElement>,
-    pub(super) name: Option<SharedString>,
+    pub(super) title: ModalTitle,
     children: Vec<AnyElement>,
     footer: Option<AnyElement>,
     pub(super) overlay_closable: bool,
@@ -64,8 +65,7 @@ impl Sheet {
     pub(super) fn new() -> Self {
         Self {
             side: SheetSide::default(),
-            title: None,
-            name: None,
+            title: ModalTitle::default(),
             children: Vec::new(),
             footer: None,
             overlay_closable: true,
@@ -81,14 +81,13 @@ impl Sheet {
 
     /// Supply a name when the heading contains more than plain text.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
-        self.name = Some(label.into());
+        self.title.set_label(label.into());
         self
     }
 
     /// Set the heading at the top of the sheet.
     pub fn title(mut self, title: impl IntoElement + 'static) -> Self {
-        self.name = self.name.or_else(|| plain_text(&title));
-        self.title = Some(title.into_any_element());
+        self.title.set(title);
         self
     }
 
@@ -119,11 +118,20 @@ impl Styled for Sheet {
     }
 }
 
-pub(super) fn draw(s: Sheet, id: usize, shown: f32, window: &Window, cx: &App) -> Div {
+pub(super) fn draw(s: Sheet, id: usize, shown: f32, window: &Window, cx: &App) -> AnyElement {
+    let side = s.side;
+    let panel = panel(s, id, shown, window, cx).into_any_element();
+    if shown >= 1. {
+        return panel;
+    }
+    slide::Slide { panel, side, shown }.into_any()
+}
+
+pub(super) fn panel(s: Sheet, id: usize, shown: f32, window: &Window, cx: &App) -> Div {
     let theme = cx.theme();
     let space = theme.space();
     let full_width = matches!(s.side, SheetSide::Top | SheetSide::Bottom);
-    let titled = s.title.is_some();
+    let titled = s.title.element.is_some();
     let footed = s.footer.is_some();
     let has_body = !s.children.is_empty();
     let room = window.viewport_size();
@@ -163,7 +171,7 @@ pub(super) fn draw(s: Sheet, id: usize, shown: f32, window: &Window, cx: &App) -
     .bg(theme.popover)
     .text_color(theme.popover_foreground)
     .shadow_lg()
-    .map(|panel| theme_shadow(panel, drop_shadow_color(theme)))
+    .map(|panel| theme_shadow(panel, drop_shadow_color(theme).opacity(shown)))
     .when_some(s.style, |mut panel, style| {
         panel.style().refine(&style);
         panel
@@ -171,7 +179,7 @@ pub(super) fn draw(s: Sheet, id: usize, shown: f32, window: &Window, cx: &App) -
 
     // Move the resolved insets into the sections so the body can scroll to the panel edge.
     let padding = Edges::<DefiniteLength>::from(std::mem::take(&mut panel.style().padding));
-    let close = if let Some(title) = s.title {
+    let close = if let Some(title) = s.title.element {
         let first_line = rems(1.5).to_pixels(window.rem_size());
         let button_size = theme.controls().sm.height.min(first_line);
         let heading = Typography::h4(title)
@@ -237,13 +245,11 @@ pub(super) fn draw(s: Sheet, id: usize, shown: f32, window: &Window, cx: &App) -
         }))
         // Keep the close button after the form controls in the tab order.
         .child(close)
-        .occlude()
-        .opacity(shown);
-    let travel = rems(2.5 * (1. - shown));
+        .occlude();
     match s.side {
-        SheetSide::Left => panel.mt(top).mr_auto().right(travel),
-        SheetSide::Right => panel.mt(top).ml_auto().left(travel),
-        SheetSide::Top => panel.mt(top).bottom(travel),
-        SheetSide::Bottom => panel.mt_auto().top(travel),
+        SheetSide::Left => panel.mt(top).mr_auto(),
+        SheetSide::Right => panel.mt(top).ml_auto(),
+        SheetSide::Top => panel.mt(top),
+        SheetSide::Bottom => panel.mt_auto(),
     }
 }

@@ -7,10 +7,14 @@ use super::{Button, ButtonVariant, variant::Palette};
 use crate::{ActiveTheme as _, Icon, IconName, Sizable as _, Size, Spinner, Tooltip};
 
 impl RenderOnce for Button {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // Links follow the surrounding text's line height.
         let bare = matches!(self.variant, ButtonVariant::Link);
         let alone = self.label.is_none() && self.children.is_empty() && !self.dropdown_caret;
+        let disabled = self.is_disabled();
+        // GPUI refreshes on focus and input modality changes. Only the
+        // keyboard-focused button needs the ring's style and shadow.
+        let show_ring = !disabled && crate::style::focus_visible(self.base.focus_handle(window, cx), window);
         let theme = cx.theme();
         let control = self.size.control(theme);
         let height = control.height;
@@ -28,18 +32,8 @@ impl RenderOnce for Button {
             pressed,
             selected,
         } = self.palette(cx);
-        let disabled = self.is_disabled();
         let interactive = !disabled && !self.selected;
         let (same_edge, clear) = (rest.border == rest.bg, gpui::transparent_black());
-        let (focus_edge, ring) = if self.variant == ButtonVariant::Destructive {
-            (
-                theme.destructive.opacity(0.4),
-                theme.destructive.opacity(if theme.is_dark() { 0.4 } else { 0.2 }),
-            )
-        } else {
-            (theme.ring, theme.ring.opacity(0.5))
-        };
-        let halo = crate::style::halo_with_color(theme, ring);
         let loading = self.loading;
         let icon = if loading {
             Some(Spinner::new().with_size(icon_size).into_any_element())
@@ -97,18 +91,23 @@ impl RenderOnce for Button {
             });
         button.style().refine(&page);
         let button = button
-            .when(!disabled, |b| {
-                b.focus_visible(move |s| s.border_color(focus_edge).shadow(vec![halo]))
+            .when(show_ring, |b| {
+                let (edge, ring) = if self.variant == ButtonVariant::Destructive {
+                    (
+                        theme.destructive.opacity(0.4),
+                        theme.destructive.opacity(if theme.is_dark() { 0.4 } else { 0.2 }),
+                    )
+                } else {
+                    (theme.ring, theme.ring.opacity(0.5))
+                };
+                let halo = crate::style::halo_with_color(theme, ring);
+                b.focus_visible(move |s| s.border_color(edge).shadow(vec![halo]))
             })
-            // Pointer presses leave focus in the field being edited.
-            .on_any_mouse_down(|_, window, _| window.prevent_default())
             .when_some(self.tooltip, |b, t| {
                 b.tooltip_with_key(t.clone(), move |window, cx| Tooltip::new(t.clone()).build(window, cx))
             })
             .children(icon)
-            .when_some(self.label, |b, label| {
-                b.child(div().min_w_0().overflow_hidden().text_ellipsis().child(label))
-            })
+            .when_some(self.label, |b, label| b.child(crate::typography::button_label(label)))
             .children(self.children)
             .when(self.dropdown_caret, |b| {
                 b.child(

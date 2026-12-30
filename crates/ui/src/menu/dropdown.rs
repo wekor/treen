@@ -5,7 +5,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use treen_base::Step;
 
-use super::{MenuBuilder, PopupMenu, view::coming_in};
+use super::{MenuBuilder, PopupMenu, Presentation};
 use crate::{Button, overlay::popup};
 
 /// A button's menu, rebuilt from live page state each time it opens.
@@ -85,6 +85,7 @@ impl Dropdown {
             return;
         }
         menu.update(cx, |m, cx| {
+            m.presentation = Presentation::Dropdown;
             if let Some(step) = first {
                 m.step(step, cx);
             }
@@ -132,15 +133,9 @@ impl<T: DropdownMenu> RenderOnce for DropdownMenuPopover<T> {
             let keyboard = toggle.clone();
             button
                 .on_key_down(move |event, window, cx| {
-                    if event.keystroke.modifiers.modified() || event.is_held {
-                        return;
+                    if let Some(step) = treen_base::menu_open_step(event, window) {
+                        keyboard(Some(step), window, cx);
                     }
-                    let step = match event.keystroke.key.as_str() {
-                        "down" => Step::First,
-                        "up" => Step::Last,
-                        _ => return,
-                    };
-                    keyboard(Some(step), window, cx);
                 })
                 .on_click(move |event, window, cx| {
                     let first = matches!(event, ClickEvent::Keyboard(_)).then_some(Step::First);
@@ -158,7 +153,7 @@ impl<T: DropdownMenu> RenderOnce for DropdownMenuPopover<T> {
                         .child(treen_base::dismiss_on_outside_press(Some(bounds), move |window, cx| {
                             dismiss.update(cx, |m, cx| m.dismiss(window, cx));
                         }))
-                        .child(coming_in(menu.clone(), "dropdown-in", px(-8.), cx));
+                        .child(menu.clone());
                     popup::show(bounds, Anchor::TopLeft, cx.theme().space().s4, panel, window, cx);
                 })
             })

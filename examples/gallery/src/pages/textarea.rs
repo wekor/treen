@@ -6,7 +6,13 @@ use crate::{Gallery, tr};
 
 pub(crate) const USAGE: Variant = variant(
     "usage",
-    |p, _| treen::Textarea::new(&p.examples.usage_area).into_any_element(),
+    |p, cx| {
+        let field = p
+            .examples
+            .usage_area
+            .get_or_init(|| cx.new(|cx| TextareaState::new(p.window, cx)));
+        treen::Textarea::new(field).into_any_element()
+    },
     |_| {
         r#"use treen::{Textarea, TextareaState};
 
@@ -42,23 +48,20 @@ Textarea::new(&field).disabled(true)"#
     }),
 ];
 
-fn render(preview: Preview, _: &mut Context<Gallery>) -> AnyElement {
+fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     let i = preview.index;
-    treen::Textarea::new(&preview.examples.areas[i])
-        .invalid(i == 2)
-        .disabled(i == 3)
-        .into_any_element()
-}
-
-pub(super) fn fields(window: &mut Window, cx: &mut Context<Gallery>) -> [Entity<TextareaState>; 4] {
-    std::array::from_fn(|i| {
+    let field = preview.examples.areas[i].get_or_init(|| {
         cx.new(|cx| {
-            let field = TextareaState::new(window, cx).placeholder(tr("notes"));
+            let field = TextareaState::new(preview.window, cx).placeholder(tr("notes"));
             if i == 1 {
                 field.default_value(format!("{}\n{}", tr("report"), tr("report_detail")))
             } else {
                 field
             }
         })
-    })
+    });
+    treen::Textarea::new(field)
+        .invalid(i == 2)
+        .disabled(i == 3)
+        .into_any_element()
 }

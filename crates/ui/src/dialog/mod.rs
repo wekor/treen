@@ -3,7 +3,7 @@
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 
-use crate::overlay::{active_dialog, close, close_mark, dismiss, narrow_window, plain_text};
+use crate::overlay::{ModalTitle, active_dialog, close, close_mark, dismiss, narrow_window};
 use crate::{ActiveTheme as _, Overlay, OverlayId, Typography};
 
 /// Open a dialog and retain its ID to close it after an asynchronous action.
@@ -38,8 +38,7 @@ pub fn has_dialog(window: &Window, cx: &App) -> bool {
 /// Defaults to 24 rem. Below 40 rem it fills the window with 1 rem on each side.
 /// Override the preferred width with `.w(...)`.
 pub struct Dialog {
-    title: Option<AnyElement>,
-    pub(super) name: Option<SharedString>,
+    pub(super) title: ModalTitle,
     children: Vec<AnyElement>,
     footer: Option<AnyElement>,
     close_button: bool,
@@ -50,8 +49,7 @@ pub struct Dialog {
 impl Dialog {
     pub(super) fn new() -> Self {
         Self {
-            title: None,
-            name: None,
+            title: ModalTitle::default(),
             children: Vec::new(),
             footer: None,
             close_button: true,
@@ -62,14 +60,13 @@ impl Dialog {
 
     /// Supply a name when the heading contains more than plain text.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
-        self.name = Some(label.into());
+        self.title.set_label(label.into());
         self
     }
 
     /// Set the heading above the dialog content.
     pub fn title(mut self, title: impl IntoElement + 'static) -> Self {
-        self.name = self.name.or_else(|| plain_text(&title));
-        self.title = Some(title.into_any_element());
+        self.title.set(title);
         self
     }
 
@@ -195,7 +192,7 @@ pub(super) fn draw(d: Dialog, id: usize, window: &Window, cx: &App) -> Div {
     panel(
         Panel {
             width,
-            heading: d.title.map(|title| {
+            heading: d.title.element.map(|title| {
                 Typography::h4(title)
                     .when(d.close_button, |h| h.pr(cx.theme().space().s24))
                     .into_any_element()

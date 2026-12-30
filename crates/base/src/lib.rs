@@ -26,6 +26,7 @@ mod choice;
 pub mod command;
 pub mod date_picker;
 mod disclosure;
+pub mod feedback;
 pub mod field;
 pub mod input;
 mod interaction;
@@ -44,29 +45,62 @@ pub mod tree;
 pub use choice::{OnToggle, RadioOption, checkbox, radio_group, switch};
 pub use disclosure::{AccordionEntry, AccordionOptions, OnAccordionChange, accordion, disclosure};
 pub use interaction::{ClickHandlers, ControlState, LayoutDirection, Pressable, Step, control_root, pointer_tooltip};
-pub use menu::{MenuArrow, MenuEffect, MenuLevel, MenuPanel, MenuRow, MenuState, menu};
+pub use menu::{MenuArrow, MenuEffect, MenuLevel, MenuPanel, MenuRow, MenuState, menu, menu_open_step};
 pub use motion::Transition;
 pub use navigation::{
     NavigationBranch, NavigationItem, NavigationLayout, NavigationLevel, NavigationRow, NavigationTree, PageItem,
     Pagination, Typeahead, navigation_list, tab_list, tab_list_with_ids, virtual_navigation,
 };
 pub use overlay::{
-    Modal, POPUP_PRIORITY, PopoverChange, PopoverState, PopupAction, anchored_popover, anchored_popup,
-    anchored_submenu, combo_box, dismiss_on_outside_press, focus_within,
+    Modal, ModalFocus, ModalScope, POPUP_PRIORITY, PopoverChange, PopoverState, PopupAction, anchored_popover,
+    anchored_popup, anchored_submenu, combo_box, dismiss_on_outside_press, focus_within,
 };
 pub use resize::{OnPanelResize, OnResize, PanelGroup, PanelSize, Splitter, resize_handle};
 pub use scroll::{ScrollTarget, ScrollThumb, Scrollbar, VirtualList, scroll_bounce};
 pub use slider::{OnSlide, SliderInput, SliderScale};
-pub use toast::{Toast, ToastQueue};
+pub use toast::{Toast, ToastFocus, ToastQueue};
 pub use tree::{TreeEntry, TreeEvent, TreeItem, TreeState};
 
-/// Register Treen keyboard shortcuts once when the application starts.
+/// Install the default shortcuts when using Base on its own. Treen UI does this automatically.
 pub fn bind_keys(cx: &mut gpui::App) {
-    calendar::bind_keys(cx);
-    date_picker::bind_keys(cx);
-    input::bind_keys(cx);
-    menu::bind_keys(cx);
-    overlay::bind_keys(cx);
-    table::bind_keys(cx);
-    tree::bind_keys(cx);
+    install_keys(cx, None);
+}
+
+/// Install Base and a view layer's defaults below the host's existing shortcuts.
+/// Call once per keymap from the view layer. Existing Base shortcuts are preserved.
+pub fn bind_keys_with(cx: &mut gpui::App, defaults: fn(&mut gpui::App)) {
+    install_keys(cx, Some(defaults));
+}
+
+fn install_keys(cx: &mut gpui::App, defaults: Option<fn(&mut gpui::App)>) {
+    // Check an internal action in the raw map. A host Unbind hides the effective
+    // binding but only clearing the map should make us install defaults again.
+    let map = cx.key_bindings();
+    let installed = map
+        .borrow()
+        .bindings()
+        .any(|b| b.action().as_any().is::<date_picker::TraverseDates>());
+    if installed && defaults.is_none() {
+        return;
+    }
+    // GPUI resolves equal-depth bindings in reverse insertion order.
+    let host: Vec<_> = map.borrow().bindings().cloned().collect();
+    if !host.is_empty() {
+        cx.clear_key_bindings();
+    }
+    if let Some(bind) = defaults {
+        bind(cx);
+    }
+    if !installed {
+        calendar::bind_keys(cx);
+        date_picker::bind_keys(cx);
+        input::bind_keys(cx);
+        menu::bind_keys(cx);
+        overlay::bind_keys(cx);
+        table::bind_keys(cx);
+        tree::bind_keys(cx);
+    }
+    if !host.is_empty() {
+        cx.bind_keys(host);
+    }
 }

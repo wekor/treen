@@ -37,7 +37,9 @@ impl Catalog {
         let query = cx.new(|cx| InputState::new(window, cx).placeholder(tr("find_icon")));
         cx.subscribe(&query, |this, field, event, cx| {
             if matches!(event, InputEvent::Change) {
-                let icons = &mut this.examples.icons;
+                let Some(icons) = this.examples.icons.get_mut() else {
+                    return;
+                };
                 icons.matches = search(&field.read(cx).value());
                 icons.selected = 0;
                 cx.notify();
@@ -87,13 +89,16 @@ fn catalog(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
             .into_any_element();
     }
 
-    let icons = &preview.examples.icons;
+    let icons = preview.examples.icons.get_or_init(|| Catalog::new(preview.window, cx));
     let total = icons.matches.len();
     let start = icons.selected / PAGE_SIZE * PAGE_SIZE;
     let end = (start + PAGE_SIZE).min(total);
     let choose = |index| {
         cx.listener(move |this, _, _, cx| {
-            this.examples.icons.selected = index;
+            let Some(icons) = this.examples.icons.get_mut() else {
+                return;
+            };
+            icons.selected = index;
             cx.notify();
         })
     };

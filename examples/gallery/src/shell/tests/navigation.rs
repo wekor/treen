@@ -176,7 +176,7 @@ fn dark_mode_switch_keeps_the_open_page_and_example_state() {
     app.update_window(handle, |_, window, cx| {
         view.update(cx, |gallery, cx| gallery.open(Some(Component::Input), window, cx));
         redraw(window, cx);
-        let input = view.read(cx).examples.inputs[0].clone();
+        let input = view.read(cx).examples.inputs[0].get().unwrap().clone();
         let original = cx.theme().background;
         // The switch is right-aligned in the fixed sidebar footer.
         let position = point(
@@ -191,7 +191,7 @@ fn dark_mode_switch_keeps_the_open_page_and_example_state() {
             let brand = theme::ColorName::Violet.scale(if dark { 300 } else { 700 });
             assert_eq!(cx.theme().color("brand"), Some(brand));
             assert_eq!(view.read(cx).page, Some(Component::Input));
-            assert_eq!(view.read(cx).examples.inputs[0], input);
+            assert_eq!(view.read(cx).examples.inputs[0].get().unwrap(), &input);
         }
     })
     .unwrap();

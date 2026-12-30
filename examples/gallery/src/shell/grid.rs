@@ -1,22 +1,20 @@
 //! Overview thumbnails and interactive examples share the same page renderers.
 
-use treen::gpui::prelude::FluentBuilder as _;
 use treen::gpui::*;
 use treen::theme::ActiveTheme as _;
-use treen::{Icon, IconName, ScrollableElement as _, Sizable as _};
+use treen::{Icon, IconName, Pressable, ScrollableElement as _, Sizable as _};
 
 use super::{Component, Gallery};
 use crate::tr;
 
 impl Gallery {
-    fn thumbnail(&self, item: Component, cx: &mut Context<Self>) -> Stateful<Div> {
-        let preview = self.examples.render(item, &item.variants()[0], 0, true, cx);
+    fn thumbnail(&self, item: Component, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let preview = self.examples.render(item, &item.variants()[0], 0, true, window, cx);
         let t = cx.theme();
         let edge = t.strong_border();
         div()
             .id(("thumbnail", item as usize))
             .relative()
-            .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
@@ -53,7 +51,7 @@ impl Gallery {
                     .child(preview),
             )
             .child(
-                treen::Pressable::new(("open", item as usize))
+                Pressable::new(("open", item as usize))
                     .absolute()
                     .inset_0()
                     .block_mouse_except_scroll()
@@ -65,30 +63,22 @@ impl Gallery {
             )
     }
 
-    pub(super) fn content(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn content(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let space = cx.theme().space();
         if let Some(page) = self.page {
-            return self.detail(page, cx);
+            return self.detail(page, window, cx);
         }
         let width = f32::from(window.viewport_size().width - self.sidebar_width(window, cx) - space.s32 * 2.);
-        let columns = ((width + 16.) / 260.).floor().clamp(2., 5.) as usize;
-        let grid = div()
-            .flex()
-            .flex_col()
-            .gap(space.s16)
-            .pb(space.s32)
-            .children(self.filtered.chunks(columns).map(|row| {
-                div()
-                    .w_full()
-                    .flex()
-                    .gap(space.s16)
-                    .flex_none()
-                    .children(row.iter().map(|&item| self.thumbnail(item, cx)))
-                    .children((row.len()..columns).map(|_| div().flex_1().min_w_0()))
-            }))
-            .when(self.filtered.is_empty(), |grid| {
-                grid.child(div().pt(space.s32).child(treen::Empty::new(tr("no_results"))))
-            });
+        let grid = if self.filtered.is_empty() {
+            div().pt(space.s32).child(treen::Empty::new(tr("no_results")))
+        } else {
+            let columns = ((width + space.s16.as_f32()) / 260.).floor().clamp(2., 5.) as u16;
+            div()
+                .grid()
+                .grid_cols(columns)
+                .gap(space.s16)
+                .children(self.filtered.iter().map(|&item| self.thumbnail(item, window, cx)))
+        };
         div()
             .flex()
             .flex_col()
@@ -106,7 +96,7 @@ impl Gallery {
                     .overflow_y_scroll()
                     .restrict_scroll_to_axis()
                     .track_scroll(&self.overview)
-                    .child(grid)
+                    .child(grid.pb(space.s32))
                     .vertical_scrollbar(&self.overview),
             )
     }

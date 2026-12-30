@@ -17,6 +17,18 @@ pub(crate) const VARIANTS: &[Variant] = &[
             .child(Avatar::new().name("Mira"))
             .child(Avatar::new().name("Alex Lee").fallback("AL"))
     }),
+    example!("examples.pressable_avatar", |cx| {
+        use treen::{Avatar, Notification, Pressable, prelude::*, push_notification};
+
+        let name = "Ada Lovelace";
+        Pressable::new("profile")
+            .accessibility_label(name)
+            .rounded_full()
+            .cursor_pointer()
+            .focus_visible(|s| s.shadow(treen::halo(cx)))
+            .child(Avatar::new().src("dawn.png").name(name))
+            .on_click(move |_, window, cx| push_notification(window, Notification::info(name), cx))
+    }),
     example!("examples.initial", treen::Avatar::new().name("Mira")),
     example!(
         "examples.fallback",

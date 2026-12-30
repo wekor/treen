@@ -2,6 +2,31 @@ use super::*;
 use treen::theme::StatusColor;
 
 #[test]
+fn pressable_avatar_opens_a_notification_on_click_and_keyboard_activation() {
+    let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
+    app.update_window(handle, |_, w, cx| {
+        view.update(cx, |gallery, cx| gallery.open(Some(Component::Avatar), w, cx));
+        redraw(w, cx);
+        let variants = Component::Avatar.variants();
+        let index = variants
+            .iter()
+            .position(|v| v.title == "examples.pressable_avatar")
+            .unwrap();
+        let center = preview(&view, index, w, cx);
+        assert!(treen::notification_list(w, cx).is_none());
+        click(center, w, cx);
+        redraw(w, cx);
+        assert!(treen::notification_list(w, cx).is_some());
+        treen::clear_overlays(w, cx);
+        redraw(w, cx);
+        assert!(treen::notification_list(w, cx).is_none());
+        press("enter", w, cx);
+        assert!(treen::notification_list(w, cx).is_some());
+    })
+    .unwrap();
+}
+
+#[test]
 fn status_buttons_show_all_three_treatments_in_both_themes() {
     use theme::{ActiveTheme as _, ThemeAppearance, ThemeConfig};
 
@@ -138,6 +163,39 @@ fn status_badges_follow_the_installed_theme() {
 }
 
 #[test]
+fn notification_position_buttons_show_the_corresponding_code_and_stack() {
+    let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
+    app.update_window(handle, |_, w, cx| {
+        cx.set_reduce_motion(true);
+        view.update(cx, |gallery, cx| gallery.open(Some(Component::Notification), w, cx));
+        redraw(w, cx);
+        let variants = Component::Notification.variants();
+        let index = variants.iter().position(|v| v.title == "examples.positions").unwrap();
+        let center = preview(&view, index, w, cx);
+        let x = px(120.) + cx.theme().space().s8;
+        let y = cx.theme().controls().sm.height + cx.theme().space().s8;
+        for (column, row, name) in [
+            (-1., -1., "TopLeft"),
+            (0., -1., "TopCenter"),
+            (1., -1., "TopRight"),
+            (0., 0., "Center"),
+            (-1., 1., "BottomLeft"),
+            (0., 1., "BottomCenter"),
+            (1., 1., "BottomRight"),
+        ] {
+            click(center + point(x * column, y * row), w, cx);
+            redraw(w, cx);
+            let code = (variants[index].code)(&view.read(cx).examples);
+            assert!(code.contains(&format!("NotificationPosition::{name}")), "{code}");
+            assert!(treen::notification_list(w, cx).is_some());
+            treen::clear_overlays(w, cx);
+            redraw(w, cx);
+        }
+    })
+    .unwrap();
+}
+
+#[test]
 fn checkbox_and_switch_previews_keep_independent_state_and_ignore_disabled_clicks() {
     let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
     for page in [Component::Checkbox, Component::Switch] {
@@ -256,14 +314,14 @@ fn icon_search_resets_the_selection_and_does_not_filter_components() {
         ("", IconName::ALL.first().copied()),
     ] {
         app.update_window(handle, |_, w, cx| {
-            let search = view.read(cx).examples.icons.query.clone();
+            let search = view.read(cx).examples.icons.get().unwrap().query.clone();
             search.update(cx, |input, cx| input.replace_all(query, w, cx));
         })
         .unwrap();
         app.update_window(handle, |_, w, cx| {
             redraw(w, cx);
             let gallery = view.read(cx);
-            assert_eq!(gallery.examples.icons.selected(), selected);
+            assert_eq!(gallery.examples.icons.get().unwrap().selected(), selected);
             assert_eq!(gallery.page, Some(Component::Icon));
             assert_eq!(gallery.filtered, Component::ALL);
         })

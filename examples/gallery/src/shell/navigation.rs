@@ -174,7 +174,7 @@ impl Gallery {
                 treen::set_locale(if en { "zh-CN" } else { "en" }, cx);
                 this.search
                     .update(cx, |input, cx| input.set_placeholder(tr("search"), w, cx));
-                this.examples = Examples::new(w, cx);
+                this.examples = Examples::new();
                 cx.notify();
             }));
         div()

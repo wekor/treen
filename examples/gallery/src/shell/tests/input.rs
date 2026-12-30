@@ -1,6 +1,57 @@
 use super::*;
 
 #[test]
+fn editors_are_created_for_live_examples_and_keep_drafts_across_navigation() {
+    let mut app =
+        HeadlessAppContext::with_asset_source(Arc::new(NoopTextSystem::new()), Arc::new(crate::assets::source()));
+    let handle = app
+        .open_window(
+            size(px(1140.), px(780.)),
+            treen::init(|w, cx| Gallery::new(Some(Component::Button), w, cx)),
+        )
+        .unwrap();
+    let view = handle.read_with(&app, |root, _| root.content().clone()).unwrap();
+    app.update_window(handle.into(), |_, w, cx| {
+        redraw(w, cx);
+        let examples = &view.read(cx).examples;
+        assert!(examples.inputs.iter().all(|field| field.get().is_none()));
+        assert!(examples.numbers.iter().all(|field| field.get().is_none()));
+        assert!(examples.areas.iter().all(|field| field.get().is_none()));
+        assert!(examples.select.iter().all(|field| field.get().is_none()));
+        assert!(examples.icons.get().is_none());
+        assert!(examples.inline_command.get().is_none());
+        view.update(cx, |gallery, cx| {
+            gallery.open(Some(Component::Input), w, cx);
+            gallery.code_sections.insert(0);
+        });
+        redraw(w, cx);
+        let fields = &view.read(cx).examples.inputs;
+        assert!(fields[0].get().is_none());
+        assert!(fields[1].get().is_some());
+        view.update(cx, |gallery, cx| {
+            gallery.code_sections.remove(&0);
+            cx.notify();
+        });
+        redraw(w, cx);
+        let field = view.read(cx).examples.inputs[0].get().unwrap().clone();
+        field.update(cx, |s, cx| s.replace_all("draft", w, cx));
+        view.update(cx, |gallery, cx| {
+            gallery.code_sections.insert(0);
+            cx.notify();
+        });
+        redraw(w, cx);
+        for page in [Component::Button, Component::Input] {
+            view.update(cx, |gallery, cx| gallery.open(Some(page), w, cx));
+            redraw(w, cx);
+        }
+        let restored = view.read(cx).examples.inputs[0].get().unwrap();
+        assert_eq!(restored, &field);
+        assert_eq!(restored.read(cx).value(), "draft");
+    })
+    .unwrap();
+}
+
+#[test]
 fn mounted_input_handles_typing_selection_undo_and_composition_before_search() {
     use treen::gpui::EntityInputHandler as _;
     let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
@@ -9,7 +60,12 @@ fn mounted_input_handles_typing_selection_undo_and_composition_before_search() {
         redraw(w, cx);
         click(preview(&view, 0, w, cx), w, cx);
         redraw(w, cx);
-        let fields = view.read(cx).examples.inputs.clone();
+        let fields = view
+            .read(cx)
+            .examples
+            .inputs
+            .each_ref()
+            .map(|slot| slot.get().unwrap().clone());
         let input = &fields[0];
         assert!(!fields[3].read(cx).is_editable());
         assert!(fields[4].read(cx).is_masked());
@@ -61,7 +117,12 @@ fn textarea_handles_line_breaks_navigation_and_native_selection_geometry() {
         redraw(w, cx);
         click(preview(&view, 0, w, cx), w, cx);
         redraw(w, cx);
-        let areas = view.read(cx).examples.areas.clone();
+        let areas = view
+            .read(cx)
+            .examples
+            .areas
+            .each_ref()
+            .map(|slot| slot.get().unwrap().clone());
         assert!(!areas[3].read(cx).is_editable());
         let input = &areas[0];
         press("a", w, cx);
@@ -93,7 +154,16 @@ fn number_input_shares_limits_between_buttons_keyboard_and_blur() {
         assert!(w.is_window_active());
         view.update(cx, |gallery, cx| gallery.open(Some(Component::NumberInput), w, cx));
         redraw(w, cx);
-        let numbers = view.read(cx).examples.numbers.clone();
+    })
+    .unwrap();
+    // GPUI activates a newly mounted editor's focus listeners after the update.
+    app.update_window(handle, |_, w, cx| {
+        let numbers = view
+            .read(cx)
+            .examples
+            .numbers
+            .each_ref()
+            .map(|slot| slot.get().unwrap().clone());
         let first = preview(&view, 0, w, cx);
         let button_offset = px(336. / 2. - 14.);
         click(first + point(button_offset, px(0.)), w, cx);
@@ -116,5 +186,5 @@ fn number_input_shares_limits_between_buttons_keyboard_and_blur() {
         assert!(!numbers[3].read(cx).is_editable());
     })
     .unwrap();
-    app.update(|cx| assert_eq!(view.read(cx).examples.numbers[2].read(cx).value(), "10"));
+    app.update(|cx| assert_eq!(view.read(cx).examples.numbers[2].get().unwrap().read(cx).value(), "10"));
 }

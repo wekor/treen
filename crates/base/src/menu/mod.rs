@@ -9,14 +9,14 @@ use std::time::Duration;
 
 use gpui::*;
 
-use crate::{PopupAction, Step, Typeahead};
-pub use keys::MenuArrow;
+use crate::{PopupAction, Step, Typeahead, overlay::FocusReturn};
 pub(super) use keys::bind_keys;
+pub use keys::{MenuArrow, menu_open_step};
 use pointer::Pointer;
 
 const CONTEXT: &str = "TreenMenu";
 
-/// The information navigation needs about an enabled row.
+/// The name and submenu state shared by navigation and accessibility.
 pub struct MenuRow<'a> {
     /// The accessible name used for prefix matching, if available.
     pub label: Option<&'a SharedString>,
@@ -101,7 +101,7 @@ pub struct MenuState<P> {
     levels: Vec<MenuLevel<P>>,
     active: usize,
     focus: FocusHandle,
-    restore: Option<WeakFocusHandle>,
+    restore: Option<FocusReturn>,
     dismissed: bool,
     pointer: Pointer,
 }
@@ -146,12 +146,12 @@ impl<P: MenuPanel> MenuState<P> {
 
     /// Original focus for command dispatch and shortcut resolution.
     pub fn target(&self) -> Option<FocusHandle> {
-        self.restore.as_ref().and_then(WeakFocusHandle::upgrade)
+        self.restore.as_ref().and_then(FocusReturn::target)
     }
 
     /// Capture the return target before focusing the menu.
     pub fn focus_from(&mut self, trigger: Option<&FocusHandle>, window: &mut Window, cx: &mut App) {
-        self.restore = trigger.map(FocusHandle::downgrade);
+        self.restore = trigger.map(|handle| FocusReturn::capture(handle, window));
         self.focus.focus(window, cx);
     }
 
@@ -168,12 +168,14 @@ impl<P: MenuPanel> MenuState<P> {
         }
         self.dismissed = true;
         self.pointer = Pointer::default();
-        if self.focus.is_focused(window)
-            && let Some(target) = self.target()
-        {
-            target.focus(window, cx);
+        let restore = self.restore.take();
+        if self.focus.is_focused(window) {
+            if let Some(target) = restore.and_then(|target| target.resolve(window)) {
+                target.focus(window, cx);
+            } else {
+                window.blur(cx);
+            }
         }
-        self.restore = None;
         true
     }
 
@@ -244,6 +246,33 @@ impl<P: MenuPanel> MenuState<P> {
             self.levels[self.active].selected = None;
             let _ = self.step(Step::First);
         }
+    }
+
+    /// Attach menu item semantics to a visible row, including disabled entries.
+    /// The owner dispatches the activation against the current panel.
+    pub fn bind_row(
+        &self,
+        row: Div,
+        depth: usize,
+        index: usize,
+        item: MenuRow<'_>,
+        activate: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Stateful<Div> {
+        let level = self.levels.get(depth);
+        let mut row = row.id(("menu-item", index)).role(Role::MenuItem);
+        if let Some(label) = item.label {
+            row = row.aria_label(label.clone());
+        }
+        if item.submenu {
+            row = row.aria_expanded(level.is_some_and(|level| level.open == Some(index)));
+        }
+        let Some(level) = level.filter(|level| level.panel.row(index).is_some()) else {
+            return row.a11y_synthetic_children(|t| t.parent_node().set_disabled());
+        };
+        if self.active == depth && level.selected == Some(index) {
+            row = row.aria_active_descendant();
+        }
+        row.on_a11y_action(AccessibleAction::Click, move |_, w, cx| activate(w, cx))
     }
 
     /// Resolve activation from the keyboard, pointer or assistive technology.

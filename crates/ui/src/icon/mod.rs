@@ -10,6 +10,16 @@ use gpui::*;
 pub use treen_assets::{IconName, IconNamed};
 
 use crate::{ActiveTheme as _, LayoutDirection, Sizable, Size};
+use treen_theme::StatusColor;
+
+pub(crate) fn status_icon(status: StatusColor) -> IconName {
+    match status {
+        StatusColor::Info => IconName::Info,
+        StatusColor::Success => IconName::CircleCheck,
+        StatusColor::Warning => IconName::TriangleAlert,
+        StatusColor::Destructive => IconName::CircleX,
+    }
+}
 
 pub(crate) trait DirectionIcons {
     fn forward(self) -> IconName;

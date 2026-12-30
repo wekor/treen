@@ -22,6 +22,18 @@ impl MenuArrow {
     }
 }
 
+/// Open a menu at the first or last enabled item on a fresh vertical arrow press.
+pub fn menu_open_step(event: &KeyDownEvent, window: &Window) -> Option<Step> {
+    if event.is_held {
+        return None;
+    }
+    match crate::interaction::ArrowKeys::Vertical.step(event, window)? {
+        Step::Next => Some(Step::First),
+        Step::Previous => Some(Step::Last),
+        Step::First | Step::Last => None,
+    }
+}
+
 pub(crate) fn bind_keys(cx: &mut App) {
     bind_popup_keys(cx, CONTEXT, CONTEXT);
     cx.bind_keys([

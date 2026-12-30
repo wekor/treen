@@ -1,4 +1,4 @@
-//! Per-window notifications. GPUI redraws motion, while a single timer owns the next queue deadline.
+//! Per-window notifications. Each position shares one timer across its stack.
 
 mod view;
 
@@ -8,7 +8,7 @@ use std::{
 };
 
 use gpui::*;
-use treen_base::{PopupAction, ToastQueue};
+use treen_base::{PopupAction, ToastFocus, ToastQueue};
 
 use treen_theme::StatusColor;
 
@@ -22,10 +22,31 @@ pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("escape", PopupAction::Dismiss, Some(CONTEXT))]);
 }
 
+/// A physical position in the window, independent of open dialogs and sheets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NotificationPosition {
+    /// At the top left, expanding downward.
+    TopLeft,
+    /// Centered along the top edge.
+    TopCenter,
+    /// At the top right, expanding downward.
+    TopRight,
+    /// Centered on both axes.
+    Center,
+    /// At the bottom left, expanding upward.
+    BottomLeft,
+    /// Centered along the bottom edge.
+    BottomCenter,
+    /// At the bottom right, expanding upward.
+    #[default]
+    BottomRight,
+}
+
 /// A message with a severity and an optional heading.
 #[derive(Clone)]
 pub struct Notification {
     kind: StatusColor,
+    position: Option<NotificationPosition>,
     title: Option<SharedString>,
     message: SharedString,
 }
@@ -34,6 +55,7 @@ impl Notification {
     fn of(kind: StatusColor, message: impl Into<SharedString>) -> Self {
         Self {
             kind,
+            position: None,
             title: None,
             message: message.into(),
         }
@@ -65,6 +87,12 @@ impl Notification {
         self.title = (!title.is_empty()).then_some(title);
         self
     }
+
+    /// Override the window default for this message only.
+    pub fn position(mut self, position: NotificationPosition) -> Self {
+        self.position = Some(position);
+        self
+    }
 }
 
 struct Card {
@@ -73,29 +101,36 @@ struct Card {
 }
 
 pub(crate) struct NotificationList {
+    position: NotificationPosition,
     list: ToastQueue<Card>,
-    focus: FocusHandle,
-    restore: Option<WeakFocusHandle>,
+    focus: ToastFocus,
     hovered: bool,
     focused: bool,
     timer: Option<(Instant, Task<()>)>,
 }
 
-/// Show a notification at the bottom right, centered in narrow windows.
-pub fn push_notification(window: &mut Window, note: Notification, cx: &mut App) {
-    let toasts = match WindowLayers::get(window, cx).and_then(|l| l.toasts.clone()) {
-        Some(toasts) => toasts,
-        None => {
-            let toasts = cx.new(NotificationList::new);
-            WindowLayers::for_window(window, cx).toasts = Some(toasts.clone());
+/// Set the position for future notifications in this window. Pass `None` to restore
+/// the adaptive default. Existing messages keep their position.
+pub fn set_notification_position(window: &Window, position: impl Into<Option<NotificationPosition>>, cx: &mut App) {
+    WindowLayers::for_window(window, cx).notification_position = position.into();
+}
+
+/// Show a notification above the window's overlays. The default is bottom right,
+/// or bottom center in a narrow window. Each position has its own stack.
+pub fn push_notification(window: &mut Window, mut note: Notification, cx: &mut App) {
+    let layers = WindowLayers::get(window, cx);
+    note.position = note.position.or_else(|| layers?.notification_position);
+    let position = note.position.unwrap_or_default();
+    let toasts = layers
+        .and_then(|layers| layers.toasts.iter().find(|list| list.read(cx).position == position))
+        .cloned()
+        .unwrap_or_else(|| {
+            let toasts = cx.new(|cx| NotificationList::new(position, cx));
+            WindowLayers::for_window(window, cx).toasts.push(toasts.clone());
             window.refresh();
             toasts
-        }
-    };
+        });
     toasts.update(cx, |t, cx| {
-        if !t.focus.contains_focused(window, cx) {
-            t.restore = window.focused(cx).map(|handle| handle.downgrade());
-        }
         let now = cx.background_executor().now();
         t.list.advance(now, exit_duration(cx));
         t.list.push(
@@ -110,9 +145,19 @@ pub fn push_notification(window: &mut Window, note: Notification, cx: &mut App) 
     });
 }
 
-/// Keep the list mounted even when empty so future messages only invalidate the list.
+/// Keep each stack mounted so subsequent messages only invalidate their own view.
 pub fn notification_list(window: &Window, cx: &App) -> Option<AnyElement> {
-    Some(WindowLayers::get(window, cx)?.toasts.clone()?.into_any_element())
+    match WindowLayers::get(window, cx)?.toasts.as_slice() {
+        [] => None,
+        [list] => Some(list.clone().into_any_element()),
+        lists => Some(
+            div()
+                .absolute()
+                .inset_0()
+                .children(lists.iter().cloned())
+                .into_any_element(),
+        ),
+    }
 }
 
 fn exit_duration(cx: &App) -> Duration {
@@ -124,12 +169,11 @@ fn exit_duration(cx: &App) -> Duration {
 }
 
 impl NotificationList {
-    fn new(cx: &mut Context<Self>) -> Self {
-        let focus = cx.focus_handle().tab_stop(true);
+    fn new(position: NotificationPosition, cx: &mut Context<Self>) -> Self {
         Self {
+            position,
             list: ToastQueue::new(MOST, STAY),
-            focus,
-            restore: None,
+            focus: ToastFocus::new(cx),
             hovered: false,
             focused: false,
             timer: None,
@@ -138,8 +182,8 @@ impl NotificationList {
 
     fn interaction_changed(&mut self, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
-        self.list.advance(now, exit_duration(cx));
-        self.list.set_paused(self.hovered || self.focused, now);
+        self.list
+            .update_interaction(self.hovered, self.focused, now, exit_duration(cx));
         self.schedule(cx);
     }
 
@@ -148,13 +192,14 @@ impl NotificationList {
             self.hovered = false;
             self.focused = false;
             self.list.set_paused(false, cx.background_executor().now());
-            self.restore = None;
         }
         let Some(deadline) = self.list.next_deadline() else {
             self.timer = None;
             return;
         };
-        if self.timer.as_ref().is_some_and(|(at, _)| *at == deadline) {
+        // Evicting the oldest card can move the deadline later. Keep the earlier
+        // wakeup and check the remaining cards then.
+        if self.timer.as_ref().is_some_and(|(at, _)| *at <= deadline) {
             return;
         }
         let delay = deadline.saturating_duration_since(cx.background_executor().now());
@@ -163,9 +208,12 @@ impl NotificationList {
             timer.await;
             _ = this.update(cx, |t, cx| {
                 t.timer = None;
-                t.list.advance(cx.background_executor().now(), exit_duration(cx));
+                let now = cx.background_executor().now();
+                if t.list.next_deadline().is_some_and(|at| at <= now) {
+                    t.list.advance(now, exit_duration(cx));
+                    cx.notify();
+                }
                 t.schedule(cx);
-                cx.notify();
             });
         });
         self.timer = Some((deadline, task));
@@ -175,15 +223,8 @@ impl NotificationList {
         if !self.list.dismiss(id, cx.background_executor().now(), exit_duration(cx)) {
             return;
         }
-        if self.focus.contains_focused(window, cx) {
-            if self.list.items().any(|item| !item.is_exiting()) {
-                self.focus.focus(window, cx);
-            } else if let Some(handle) = self.restore.take().and_then(|f| f.upgrade()) {
-                handle.focus(window, cx);
-            } else {
-                window.blur(cx);
-            }
-        }
+        self.focus
+            .after_dismiss(self.list.latest_active().is_some(), window, cx);
         self.schedule(cx);
         cx.notify();
     }
@@ -191,6 +232,9 @@ impl NotificationList {
 
 #[cfg(test)]
 mod tests {
+    mod positions;
+    mod timers;
+
     use super::{MOST, Notification, NotificationList, STAY, WindowLayers, notification_list, push_notification};
     use gpui::{
         App, EmptyView, Entity, HeadlessAppContext, InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent,
@@ -205,26 +249,41 @@ mod tests {
     }
 
     fn toasts(window: &Window, cx: &App) -> Entity<NotificationList> {
-        WindowLayers::get(window, cx).unwrap().toasts.clone().unwrap()
+        WindowLayers::get(window, cx).unwrap().toasts.first().unwrap().clone()
+    }
+
+    struct Host;
+    impl gpui::Render for Host {
+        fn render(&mut self, w: &mut Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+            use gpui::{ParentElement as _, Styled as _, div};
+            div()
+                .size_full()
+                .children(crate::modal_layers(w, cx))
+                .children(notification_list(w, cx))
+        }
     }
 
     #[test]
     fn notifications_have_one_complete_name_after_late_accessibility_activation() {
         use crate::tests::{accessibility_nodes, themed_app};
-        use gpui::{Context, IntoElement, ParentElement as _, Render, div};
-        struct Host;
-        impl Render for Host {
-            fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-                div().children(notification_list(w, cx))
-            }
-        }
         let mut app = themed_app();
         let (_, cx) = app.add_window_view(|_, _| Host);
         cx.update(|w, cx| {
             cx.set_reduce_motion(true);
             push_notification(w, Notification::success("Saved").title("Project"), cx);
-            push_notification(w, Notification::info("Ready").title("Old").title(""), cx);
+            push_notification(
+                w,
+                Notification::info("Ready")
+                    .title("Old")
+                    .title("")
+                    .position(crate::NotificationPosition::TopLeft),
+                cx,
+            );
             push_notification(w, Notification::warning("").title("Warning"), cx);
+            // The first message is now behind the three visible cards.
+            push_notification(w, Notification::info("Uploaded"), cx);
+            push_notification(w, Notification::info("Synced"), cx);
+            render(w, cx);
             render(w, cx);
         });
         cx.simulate_accessibility_activation();
@@ -238,7 +297,7 @@ mod tests {
                 .map(|a| a["label"].as_str().expect("notification name"))
                 .collect::<Vec<_>>();
             names.sort_unstable();
-            assert_eq!(names, ["Project\nSaved", "Ready", "Warning"]);
+            assert_eq!(names, ["Project\nSaved", "Ready", "Synced", "Uploaded", "Warning"]);
             assert!(!nodes.values().any(|n| {
                 let a = &n["aria"];
                 a["role"] == "Alert" || a["label"] == "Project" || a["label"] == "Saved"
@@ -248,6 +307,11 @@ mod tests {
                     .values()
                     .any(|n| n["aria"]["role"] == "Region" && n["aria"]["label"] == crate::tr("common.notifications"))
             );
+            crate::open_sheet(w, cx, |sheet, _, _| sheet.title("Details"));
+            render(w, cx);
+            let nodes = accessibility_nodes(w);
+            assert!(nodes.values().any(|n| n["aria"]["role"] == "Dialog"));
+            assert_eq!(nodes.values().filter(|n| n["aria"]["role"] == "Status").count(), 5);
         });
     }
 
@@ -289,6 +353,68 @@ mod tests {
         (app, handle.into())
     }
 
+    fn click(w: &mut Window, button: MouseButton, position: gpui::Point<gpui::Pixels>, cx: &mut App) {
+        w.dispatch_event(
+            MouseDownEvent {
+                position,
+                button,
+                click_count: 1,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.dispatch_event(
+            MouseUpEvent {
+                position,
+                button,
+                click_count: 1,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+    }
+
+    #[test]
+    fn notifications_paint_and_receive_clicks_above_an_open_sheet() {
+        use crate::ActiveTheme as _;
+        use gpui::{Styled as _, div};
+
+        let (mut app, handle) = window();
+        app.update_window(handle, |_, w, cx| {
+            cx.set_reduce_motion(true);
+            crate::open_sheet(w, cx, |sheet, _, _| {
+                sheet.w(px(480.)).title("Project").footer(div().h(px(64.)))
+            });
+            render(w, cx);
+            push_notification(w, Notification::success("Saved"), cx);
+            render(w, cx);
+            render(w, cx);
+
+            let quads = w.painted_quads();
+            let surface = |width| {
+                quads
+                    .iter()
+                    .find(|q| {
+                        q.background.as_solid() == Some(cx.theme().popover)
+                            && px(q.bounds.size.width.as_f32() / w.scale_factor()) == width
+                    })
+                    .expect("painted surface")
+            };
+            let card = surface(cx.theme().metrics().notification_width);
+            let sheet = surface(px(480.));
+            assert!(card.order > sheet.order);
+            assert_eq!(card.bounds.bottom().as_f32() / w.scale_factor(), 600. - 16.);
+            assert_eq!(card.bounds.right().as_f32() / w.scale_factor(), 800. - 16.);
+            let center = card.bounds.center().map(|p| px(p.as_f32() / w.scale_factor()));
+            click(w, MouseButton::Middle, center, cx);
+            assert!(toasts(w, cx).read(cx).list.is_empty());
+            assert!(crate::overlay::active_sheet(w, cx).is_some());
+        })
+        .unwrap();
+    }
+
     #[test]
     fn keyboard_and_middle_click_dismiss_one_card_at_a_time_with_reduced_motion() {
         let (mut app, handle) = window();
@@ -300,7 +426,7 @@ mod tests {
                 render(w, cx);
                 render(w, cx);
                 let list = toasts(w, cx);
-                list.read(cx).focus.clone().focus(w, cx);
+                list.read(cx).focus.handle.clone().focus(w, cx);
                 render(w, cx);
                 list
             })
@@ -315,37 +441,23 @@ mod tests {
             assert_eq!(list.read(cx).list.items().len(), 1);
             assert_eq!(list.read(cx).list.items().next().unwrap().id, 0);
             let position = point(px(600.), w.viewport_size().height - px(36.));
-            let button = MouseButton::Middle;
-            w.dispatch_event(
-                MouseDownEvent {
-                    position,
-                    button,
-                    click_count: 1,
-                    ..Default::default()
-                }
-                .to_platform_input(),
-                cx,
-            );
-            w.dispatch_event(
-                MouseUpEvent {
-                    position,
-                    button,
-                    click_count: 1,
-                    ..Default::default()
-                }
-                .to_platform_input(),
-                cx,
-            );
+            click(w, MouseButton::Middle, position, cx);
             render(w, cx);
             assert!(list.read(cx).list.is_empty());
             assert!(list.read(cx).timer.is_none());
-            assert!(!list.read(cx).focus.is_focused(w));
+            assert!(!list.read(cx).focus.handle.is_focused(w));
         })
         .unwrap();
     }
 
     #[test]
     fn escape_during_entry_starts_the_exit_at_the_visible_position() {
+        // Reverse once during the surface fade and once during the shadow fade.
+        check_entry_reversal(Duration::from_millis(60), false);
+        check_entry_reversal(Duration::from_millis(120), true);
+    }
+
+    fn check_entry_reversal(elapsed: Duration, opaque: bool) {
         use crate::ActiveTheme as _;
 
         let (mut app, handle) = window();
@@ -353,12 +465,12 @@ mod tests {
             cx.set_reduce_motion(false);
             push_notification(w, Notification::success("Saved").title("Project"), cx);
             render(w, cx);
-            toasts(w, cx).read(cx).focus.clone().focus(w, cx);
+            toasts(w, cx).read(cx).focus.handle.clone().focus(w, cx);
             render(w, cx);
         })
         .unwrap();
         app.run_until_parked();
-        app.advance_clock(Duration::from_millis(120));
+        app.advance_clock(elapsed);
         app.update_window(handle, |_, w, cx| {
             let card = |w: &Window, cx: &App| {
                 let width = f32::from(cx.theme().metrics().notification_width);
@@ -374,7 +486,8 @@ mod tests {
             };
             render(w, cx);
             let before = card(w, cx);
-            assert!(before.1 > 0. && before.1 < 1.);
+            assert!(before.1 > 0.);
+            assert_eq!(before.1 == 1., opaque);
             w.dispatch_keystroke(gpui::Keystroke::parse("escape").unwrap(), cx);
             render(w, cx);
             assert!(toasts(w, cx).read(cx).list.items().next().unwrap().is_exiting());
@@ -449,7 +562,7 @@ mod tests {
                 let position = point(px(600.), w.viewport_size().height - px(36.));
                 for focused in [true, false] {
                     if focused {
-                        list.read(cx).focus.clone().focus(w, cx);
+                        list.read(cx).focus.handle.clone().focus(w, cx);
                     } else {
                         w.blur(cx);
                     }
@@ -495,7 +608,7 @@ mod tests {
             }
             render(w, cx);
             let stack = toasts(w, cx);
-            stack.read(cx).focus.clone().focus(w, cx);
+            stack.read(cx).focus.handle.clone().focus(w, cx);
             render(w, cx);
             render(w, cx);
 

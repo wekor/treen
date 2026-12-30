@@ -8,39 +8,6 @@ use treen_theme::StatusColor;
 use crate::style::LabelMetrics;
 use crate::{ActiveTheme as _, Icon, IconName};
 
-pub(crate) fn status_icon(status: StatusColor) -> IconName {
-    match status {
-        StatusColor::Info => IconName::Info,
-        StatusColor::Success => IconName::CircleCheck,
-        StatusColor::Warning => IconName::TriangleAlert,
-        StatusColor::Destructive => IconName::CircleX,
-    }
-}
-
-/// Keep the message on one node and leave its action independently focusable.
-pub(crate) fn message_root(
-    id: impl Into<ElementId>,
-    title: Option<&SharedString>,
-    message: &SharedString,
-    live: accesskit::Live,
-    window: &Window,
-) -> Stateful<Div> {
-    let role = if live == accesskit::Live::Assertive {
-        Role::Alert
-    } else {
-        Role::Status
-    };
-    div().id(id).role(role).when(window.is_a11y_active(), |root| {
-        let label = match title {
-            Some(title) if message.is_empty() => title.clone(),
-            Some(title) => format!("{title}\n{message}").into(),
-            None => message.clone(),
-        };
-        root.aria_label(label)
-            .a11y_synthetic_children(move |tree| tree.parent_node().set_live(live))
-    })
-}
-
 /// An inline status message with an optional title and action.
 #[derive(IntoElement)]
 #[must_use]
@@ -74,7 +41,7 @@ impl Alert {
 
     fn with(mut self, status: StatusColor) -> Self {
         self.status = Some(status);
-        self.icon(status_icon(status))
+        self.icon(crate::icon::status_icon(status))
     }
 
     /// Replace the status glyph while keeping the alert's colors and announcement behavior.
@@ -159,7 +126,7 @@ impl RenderOnce for Alert {
         } else {
             accesskit::Live::Off
         };
-        let mut root = message_root(self.id, self.title.as_ref(), &self.message, live, window)
+        let mut root = treen_base::feedback::message(self.id, self.title.as_ref(), &self.message, live, window)
             .w_full()
             .flex()
             .items_start()

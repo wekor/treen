@@ -34,7 +34,7 @@ fn the_wide_command_example_sets_the_dialog_width() {
         redraw(w, cx);
         click(preview(&view, 2, w, cx), w, cx);
         redraw(w, cx);
-        let command = &view.read(cx).examples.commands[1];
+        let command = view.read(cx).examples.dialog_command.get().unwrap();
         let rows = command.read(cx).scroll().bounds();
         assert_eq!(rows.size.width + cx.theme().space().s4 * 2., px(520.));
     })
@@ -55,7 +55,7 @@ fn the_command_dialog_filters_runs_a_command_and_closes() {
     let command = app
         .update_window(handle, |_, w, cx| {
             redraw(w, cx);
-            let command = view.read(cx).examples.commands[1].clone();
+            let command = view.read(cx).examples.dialog_command.get().unwrap().clone();
             let input = command.read(cx).input().clone();
             assert!(input.read(cx).focus_handle(cx).is_focused(w));
             input.update(cx, |input, cx| input.replace_all("docs", w, cx));

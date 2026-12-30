@@ -175,11 +175,7 @@ impl RenderOnce for Popover {
                 Anchor::TopLeft | Anchor::TopCenter | Anchor::TopRight => -TRAVEL,
                 Anchor::LeftCenter | Anchor::RightCenter => Pixels::ZERO,
             };
-            let panel = panel.with_animation(
-                "popover-in",
-                Animation::new(cx.theme().motion_tokens().duration_popup),
-                crate::animation::fade_slide(travel),
-            );
+            let panel = popup::enter(panel, "popover-in", travel, cx);
             popup::show(bounds, anchor, gap, panel, window, cx);
         })
         .relative()

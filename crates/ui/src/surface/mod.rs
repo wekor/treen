@@ -8,6 +8,7 @@ use gpui::*;
 use crate::ActiveTheme as _;
 pub(crate) use keyboard::traverse;
 use keyboard::{CONTEXT, Traverse};
+pub(crate) use registration::registered_root;
 
 /// The GPUI handle returned when opening a window with [`init()`].
 /// Use `handle.read(cx)?.content().clone()` to access the application's `Entity<V>`.
@@ -52,6 +53,8 @@ pub fn init<V: Render + 'static>(
 ) -> impl FnOnce(&mut Window, &mut App) -> Entity<Root<V>> + 'static {
     move |window, cx| {
         ensure_app(cx);
+        // Constructors may resolve rem lengths before the root's first render.
+        window.set_rem_size(cx.theme().font().size);
         cx.new(|cx| {
             registration::attach(window, cx);
             let content = cx.new(|cx| build(window, cx));
@@ -60,10 +63,14 @@ pub fn init<V: Render + 'static>(
     }
 }
 
-pub(super) fn ensure_app(cx: &mut App) {
+fn ensure_theme(cx: &mut App) {
     if !cx.has_global::<treen_theme::Theme>() {
         treen_theme::init(cx);
     }
+}
+
+pub(super) fn ensure_app(cx: &mut App) {
+    ensure_theme(cx);
     keyboard::ensure_bindings(cx);
 }
 

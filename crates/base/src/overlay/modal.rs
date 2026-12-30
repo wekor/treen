@@ -1,5 +1,6 @@
 //! Keyboard focus and pointer isolation for a window's active modal.
 
+use super::FocusReturn;
 use gpui::*;
 use std::rc::Rc;
 
@@ -43,6 +44,111 @@ pub fn focus_within(scope: &FocusHandle, backwards: bool, window: &mut Window, c
         if first.is_none() {
             first = current;
         }
+    }
+}
+
+/// One layer's focus handle and the control to return to when it closes.
+pub struct ModalScope {
+    /// Track this handle on the modal host.
+    pub handle: FocusHandle,
+    back: Option<FocusReturn>,
+}
+
+/// Focus transfers shared by all modal layers in one window.
+#[derive(Default)]
+pub struct ModalFocus {
+    pending: Option<(usize, FocusReturn)>,
+}
+
+impl ModalFocus {
+    /// Insert a scope below its immediate neighbor or inherit a pending return at the top.
+    pub fn open(
+        &mut self,
+        handle: FocusHandle,
+        focused: Option<FocusHandle>,
+        above: Option<&mut ModalScope>,
+    ) -> ModalScope {
+        self.insert(handle, focused, above, None)
+    }
+
+    /// Track whether the previous control is mounted so a removed control
+    /// cannot reclaim focus, including during a deferred exit.
+    pub fn open_in(
+        &mut self,
+        handle: FocusHandle,
+        focused: Option<FocusHandle>,
+        above: Option<&mut ModalScope>,
+        window: &Window,
+    ) -> ModalScope {
+        self.insert(handle, focused, above, Some(window))
+    }
+
+    fn insert(
+        &mut self,
+        handle: FocusHandle,
+        focused: Option<FocusHandle>,
+        above: Option<&mut ModalScope>,
+        window: Option<&Window>,
+    ) -> ModalScope {
+        let capture = |handle: &FocusHandle| match window {
+            Some(window) => FocusReturn::capture(handle, window),
+            None => FocusReturn {
+                handle: handle.downgrade(),
+                require_rendered: false,
+            },
+        };
+        let back = if let Some(above) = above {
+            above.back.replace(capture(&handle))
+        } else {
+            let pending = self.pending.take();
+            focused
+                .as_ref()
+                .map(capture)
+                .or_else(|| pending.map(|(_, target)| target))
+        };
+        ModalScope { handle, back }
+    }
+
+    /// Splice out a covered scope. Return whether the caller should blur the window now.
+    pub fn close(
+        &mut self,
+        id: usize,
+        scope: &mut ModalScope,
+        above: Option<&mut ModalScope>,
+        focused: Option<&FocusHandle>,
+        window: &Window,
+    ) -> bool {
+        if let Some(above) = above {
+            above.back = scope.back.take();
+            return false;
+        }
+        if focused.is_some_and(|f| f != &scope.handle && !scope.handle.contains(f, window)) {
+            return false;
+        }
+        self.pending = scope.back.take().map(|target| (id, target));
+        true
+    }
+
+    /// Consume only this exit's pending return. An explicit focus change always wins.
+    pub fn take_return(&mut self, id: usize, focused: bool) -> Option<WeakFocusHandle> {
+        self.take_pending(id, focused).map(|target| target.handle)
+    }
+
+    /// Resolve the current exit's return after the last frame. A remaining
+    /// modal provides the fallback when the trigger has disappeared.
+    pub fn return_target(
+        &mut self,
+        id: usize,
+        focused: bool,
+        window: &Window,
+        fallback: Option<FocusHandle>,
+    ) -> Option<FocusHandle> {
+        self.take_pending(id, focused)?.resolve(window).or(fallback)
+    }
+
+    fn take_pending(&mut self, id: usize, focused: bool) -> Option<FocusReturn> {
+        let (_, target) = self.pending.take_if(|(owner, _)| *owner == id)?;
+        (!focused).then_some(target)
     }
 }
 

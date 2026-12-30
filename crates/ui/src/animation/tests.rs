@@ -101,6 +101,31 @@ fn fade_slide_preserves_direction_and_limits_only_the_opacity() {
 }
 
 #[test]
+fn translucent_panels_never_show_their_own_drop_shadow_or_outline() {
+    use gpui::{BoxShadow, Styled as _, black};
+
+    let shadow = BoxShadow::new(px(0.), px(4.), black().opacity(0.12)).blur_radius(px(3.));
+    let outline = BoxShadow::new(px(0.), px(0.), black().opacity(0.1)).spread_radius(px(1.));
+    let inset = outline.clone().inset();
+    let draw = |t| {
+        let mut panel = div().shadow(vec![shadow.clone(), inset.clone(), outline.clone()]);
+        panel = super::fade_slide(px(-8.))(panel, t);
+        (panel.style().opacity.unwrap(), panel.style().box_shadow.take().unwrap())
+    };
+    for (t, opacity) in [(0., 0.), (0.25, 0.5), (0.5, 1.)] {
+        let (alpha, layers) = draw(t);
+        assert_eq!(alpha, opacity);
+        assert_eq!(layers.as_slice(), std::slice::from_ref(&inset));
+    }
+    let (alpha, layers) = draw(0.75);
+    assert_eq!(alpha, 1.);
+    assert_eq!(layers[0].color, shadow.color.opacity(0.5));
+    assert_eq!(layers[1], inset);
+    assert_eq!(layers[2].color, outline.color.opacity(0.5));
+    assert_eq!(draw(1.), (1., vec![shadow, inset, outline]));
+}
+
+#[test]
 fn reduced_motion_uses_the_promised_endpoint_even_for_a_custom_easing() {
     use gpui::{Animation, AnimationExt as _, ParentElement as _};
     use std::{cell::Cell, rc::Rc};
