@@ -118,7 +118,7 @@ impl Gallery {
                 Component::Resizable if variant.standalone => 264.,
                 Component::DatePicker if variant.standalone => 196.,
                 Component::Command if section == 0 => 300.,
-                Component::VirtualList | Component::Table => 332.,
+                Component::VirtualList | Component::Table | Component::Chart => 332.,
                 Component::Icon if section == 0 => 246.,
                 Component::Sidebar if section == 0 => 294.,
                 Component::Sidebar if index == 4 => 336.,
@@ -171,6 +171,9 @@ impl Gallery {
             .mb(px(32.))
             .child(toolbar)
             .child(panel)
+            .when(page == Component::Chart && section == 0, |section| {
+                section.child(crate::pages::chart::reference(&self.examples, cx))
+            })
     }
 }
 

@@ -150,6 +150,11 @@ impl Theme {
         self.appearance() == ThemeAppearance::Dark
     }
 
+    /// Choose a legible foreground for text drawn over a custom fill.
+    pub fn foreground_on(&self, fill: Hsla) -> Hsla {
+        colors::readable(self.foreground, self.background.blend(fill))
+    }
+
     /// Badges and icons share a tinted background and a contrasting foreground.
     pub fn tint_background(&self, color: ColorName) -> Hsla {
         color.scale(if self.is_dark() { 950 } else { 50 })

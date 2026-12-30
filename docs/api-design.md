@@ -591,6 +591,421 @@ let command = cx.new(|cx| CommandState::new(groups, window, cx));
 
 对话框先关闭，将焦点还给打开面板前的控件，再调用命令的 `on_select`。因此回调可以用 `window.dispatch_action` 向原来的编辑器发送操作。Esc 和点击遮罩只关闭面板。内嵌时可以用 `Command::on_select` 在执行命令前收起外层弹层。
 
+### 图表
+
+九种按行构造的图表接收宿主自己的行数据，用闭包从每一行读取标签和数值。闭包在构造时执行一次，绘制时使用已提取的标识、标签、数值和填充样式。可以直接传入数组、迭代器或借用的切片，如 `&self.days`。构造器暂存行或行引用，转成 GPUI 元素时释放它们，只保留绘图需要的数据。见[图表示例](../examples/gallery/src/pages/chart.rs)。
+
+内置整数和浮点数都可以直接传入，包括 `usize` 和 `u64`。布局使用 `f64`，大整数和定点数可先在源类型中作差，再用 `number_format` 读取还原后的值。自定义数值类型可以实现 `ChartValue`，也可以在取值闭包里转成 `f64`。之前只实现了 `Into<f64>` 的自定义类型需要选择其中一种写法。
+
+对于按有限横坐标非递减排序的切片，柱图、折线、面积、散点和 K 线可以用 `new_visible(id, &rows, (lo, hi), x)`。区间两端都包含在内，重复坐标保留原始顺序。组件用二分查找定位区间，横坐标闭包可能多次读取同一个样本，应返回稳定的值。构造器只提取可见行和两侧各至多两个邻点，曲线可以延伸到裁剪边界。原始行号继续用于选中、点击、提示、刻度下标和柱子回调。数据无序或有无效横坐标时使用 `new(...).x_value(...)`。
+
+```rust
+use treen::BarChart;
+
+let chart = BarChart::new_visible("hours", &rows, viewport.range(cx), |r| r.day)
+    .viewport(&viewport)
+    .row_id(|r| r.id)
+    .label(|r| r.name.clone())
+    .series("时长", |r| r.hours)
+    .bar_label_by_row(|r| r.is_peak, |peak, _, v| {
+        if *peak { format!("{v} h") } else { String::new() }
+    });
+```
+
+联动时让构造器跟随视口重建。固定范围直接传入两个端点即可。自定义的取值范围如需变化，请用新范围重新构造，已裁掉的行不会留在组件中。行式移动平均沿用当前视口内的计算方式。需要把区间外的历史也计入均线时，使用 `ChartLayer::moving_average`。
+
+封装图表时建议返回 `impl IntoElement`。如果数据在函数内创建，又想借用这些数据，请在返回前调用 `.into_any_element()` 或把图表放进父容器。显式声明了 `ViewElement<BarChart<Row>>` 的代码需要改用 `impl IntoElement` 或关联类型 `<BarChart<Row> as IntoElement>::Element`，因为转换后的元素已去掉原始行类型。
+
+运行 `cargo run -p treen-gallery -- Chart`，展开首张图下方的「图表 API 速查」，可以按类型查看十种图表、`ChartData`、`ChartLayer`、`ChartViewport`、`ChartView`、`ChartFill` 和 `ChartValue` 的[公开方法与提示框字段](../examples/gallery/src/pages/chart/api.rs)。每个示例的「代码」页都包含示例数据。
+
+#### 图表标识和表格小图
+
+固定位置的图表可用 `BarChart::auto(rows)`、`LayerChart::auto()` 等构造器，以调用处的文件、行号和列号生成标识。循环里同一处调用的图按作用域和出现次序区分。行会重排时，建议为每行设置稳定的 GPUI 父标识或显式传入图表标识。自定义构造函数也要传递调用位置时，给它加上 `#[track_caller]`。
+
+`new(id, data)` 的标识在 GPUI 父元素的作用域内有效。不同表格行已有独立的父标识时，可以复用相同的局部名称。同一作用域内重复的图表标识按出现次序分开，调试构建会在发现冲突时提示。需要在排序、插入后保留交互状态时，给每张图稳定的业务标识。图表标识决定使用哪份焦点和光标，`.row_id(...)` 决定光标跟随哪条数据。
+
+九种按行构造的图都可以用 `new_static(data)` 省去标识，例如 `LineChart::new_static(data)` 和 `SegmentedBar::new_static(data)`。静态图不保留光标、动画或路径，也不参与 Tab 遍历、悬停和激活。静态直角坐标图默认关闭坐标轴、网格和图例，仍可逐项开启。表格已读出文字时，小图可以只作装饰。独立使用时可传入 `.accessibility_label(...)`，同名图片请放在各自有标识的父元素下。
+
+```rust
+use treen::{SegmentedBar, gpui::{Styled, px}};
+
+let track = SegmentedBar::new_static([6.4, 0.0])
+    .value(|v| *v)
+    .capacity(7000.)
+    .min_length(px(2.))
+    .segment_gap(px(2.))
+    .target_tick(5600.)
+    .h(px(12.));
+```
+
+一组分段条共用同一个 `.capacity(...)` 即可对齐刻度。容量要覆盖各行合计和目标值，超出容量的行会单独扩展。分段条只为正的有限值分配长度。`.min_length(...)` 默认是零，开启后尽量在原有填充范围内重新分配长度，空间不足时会增加填充范围，最多占满轨道。间隙优先缩小，点击间隙或未使用的轨道不会触发激活。柱图的最小长度同样适用于堆叠，正负方向分别处理。饼图可以用 `.min_angle(2.)` 给正值扇区至少两度的空间。默认不调整比例。设置下限后，点击范围跟随可见图形，提示中的数值和百分比仍根据原始数据计算。
+
+用 `SegmentScale` 从一组行计算共同上限。已有各行总量时可调用 `from_totals`。有目标线时用 `.include(...)` 把目标也计入上限。数据不变时可以复用这份刻度。
+
+```rust
+use treen::{SegmentScale, SegmentedBar};
+
+let rows = [[6.4, 0.0], [5000.0, 2000.0]];
+let scale = SegmentScale::from_rows(&rows).include(5600.);
+let bars = rows.into_iter().map(|row| {
+    SegmentedBar::new_static(row).value(|v| *v).capacity(scale).target_tick(5600.)
+});
+```
+
+#### 稳定标识和显隐
+
+图表、行、系列各自有独立的标识。给可排序表格里的交互图传入稳定的图表 ID，用 `.row_id(|r| r.id)` 跟踪行，受控选择可用 `.selected_id(id)`。当前数据里找不到该行时不显示选中。用 `.selected(None)` 清空受控选择。位置和 ID 同时设置时最后一次生效。
+
+动态系列用 `ChartSeries::new("显示名").id("稳定键")`，再传给 `.series_with_style(...)`、叠加线或图层。给同一张图中的不同系列使用不同的键。对应图例的显隐和键盘焦点会跟随这个键，更新过渡也按键匹配。重新排列仍在图中的系列时，自动配色保留该系列的主题色序号。移除后再次加入的系列可能获得新颜色，需要固定配色时显式设置 `.fill(...)` 或 `.stroke(...)`。
+
+图例默认按唯一名称识别项目，重名按出现次序区分。饼图和分段条优先使用 `.row_id(...)`。可通过 `.hidden_series_ids(["pending"])` 控制显隐并通过 `.on_legend_toggle(|id, visible, window, cx| ...)` 接受切换请求。自定义图例从 `ChartLegendItem.id` 读取相同的键。原有的 `.hidden_series(...)` 和 `.on_legend_change(...)` 仍使用未过滤的图例序号。
+
+#### 独立数据源和组合图层
+
+一组对齐的行继续用 `BarChart`、`LineChart` 等构造器。不同采样频率、持续追加或需要自定绘制顺序时，给每个序列保留一份 `ChartData`，用 `LayerChart` 将它们放在同一组坐标轴上。完整示例见[联动图表](../examples/gallery/src/pages/chart/live.rs)，从仓库根目录运行 `cargo run -p treen-gallery --example chart_live`。
+
+```rust
+use treen::{ChartData, ChartLayer, ChartSeries, ChartViewport, LayerChart};
+
+// Initialize these handles once in the host.
+let visits = ChartData::bounded(100_000, [(0, 3), (1, 8), (2, 6)], cx);
+let rates = ChartData::new([(0, Some(0.20)), (2, Some(0.35))], cx);
+let view = ChartViewport::new(0., 4., cx);
+
+// Reuse the same handles across renders and panels.
+let chart = LayerChart::new("activity")
+    .accessibility_label("访问量和转化率")
+    .viewport(&view)
+    .layer(ChartLayer::bars(ChartSeries::new("访问量").id("visits"), &visits))
+    .layer(ChartLayer::line(ChartSeries::new("转化率").id("rate"), &rates).secondary())
+    .secondary_domain(0, 1)
+    .secondary_format(|v| format!("{:.1}%", v * 100.))
+    .interactive_legend(true);
+
+// Append in the incoming data handler.
+visits.extend([(3, 7), (4, 12)], cx);
+rates.push(4, 0.41, cx);
+```
+
+- `ChartLayer::bars`、`line`、`area`、`scatter`、`candles` 和 `custom` 共享布局。普通图层按添加顺序绘制，后添加的图层在上面。多组柱子默认并排。每层可以单独调用 `.secondary()`。主轴支持对数，次轴为线性。图层沿用已有的刻度、图例、路径缓存、悬停提示和无障碍描述。静态组合图用 `LayerChart::new_static().layer(...)`。
+- 输入是数值对 `(x, y)`，按 x 稳定排序。非有限 x 被忽略。时间使用 Unix 毫秒，打开 `.time_axis(true)` 后默认显示 UTC。日期类型可以先用 `ChartTime::unix_millis` 转换。取值器和数据源都接受 `Option<V>`。`None` 或非有限值在折线、面积中留下断点，零保留为有效值。某层在另一层的时间点没有采样时保持本层连线，提示中仅出现该位置有值的层。
+- 交互按可见层的横坐标并集导航，相同 x 的重复点按出现次序配对。`.on_activate(...)` 的 `index` 和 `.selected(...)` 对应当前展示的并集位置，过滤、缩放和抽样都可能改变它。业务联动优先用 `.on_point_activate(...)` 的 `ChartPoint.x`、`occurrence` 和 `series_id`。点击具体图形时返回层标识，按键激活整个横坐标时 `series_id` 为空。
+- `ChartData::new` 保留所有点。`bounded` 只保留横坐标最新的一定数量，容量零不保留点。`push` 和 `extend` 按时间追加的均摊开销为每点常数，迟到样本会触发稳定排序和索引重建。定长数据源分批处理乱序数据，限制排序时的暂存量。整体换源可调用 `replace`。`point(i, cx)` 按当前有序缓冲区下标查询，`nearest(x, cx)` 查最近的原始点。缺失值的 y 为 `f64::NAN`。复制句柄共享历史。带标识的图会订阅数据源，在不同的 `ChartView` 内只让相关面板失效。静态图由宿主刷新。
+- 二分截取可见范围后，组合图按分类轴每两个物理像素分一组，向上取整到 32 的倍数，范围在 64 到 16,384 之间。读屏时下限为 1,024 组。首帧用显式尺寸、面板或窗口估计，挂载的图下一次构建时使用上一次布局的绘图区长度。用 `.sample_buckets(n)` 固定组数，`.sample_buckets(0)` 逐点展示。
+- 普通信号在可见记录不超过组数两倍时逐点展示，超过后按顺序保留首尾、极值和真实断点。完整分组复用索引，顺序追加不会让历史分组全部失效。相同时间轴直接共用行号，稀疏时间轴按序合并。散点按屏幕位置查找附近标记。提示、键盘和框选读数对应展示点，聚合与导出应使用原始数据。
+- 连续线和面积保留视口外相邻点，平滑曲线额外保留切线所需的邻点。线段跨过整个视口时仍会裁剪绘制。外部点不进入导航、提示和标记，缺失值仍会断开路径。
+
+#### 组合、标识和自定义图形
+
+- `ChartData::keyed([(id, x, y)], cx)` 和 `bounded_keyed` 让键随记录一起排序、淘汰。用 `push_keyed`、`extend_keyed`、`replace_keyed` 更新，用 `point_id` 查询。未配置键的数据源不分配逐点键列。每个数据源的键应唯一。不同图层共享的键应代表同一行。
+- `ChartPoint.occurrence` 取保留历史内同一 x 的原始序号，抽样跳过的点也计入。滚动淘汰可能改变序号，长期跟踪用 `point_id`。选择键通过 `selected_id` 指定，抽样时会为选中点保留位置。多个源在同一横坐标有不同键时，键盘按行导航，默认使用首个带键的可见层。点击标记时按命中图层返回键。图层的 `ChartSeries::id` 同时用于图例、颜色、过渡、激活和提示。
+- 折线与面积图层支持 `.step()`、`.linear()`、`.smooth()` 和 `.dots()`。同一线性轴上的堆叠柱按正负分开累加，面积图单独成组。抽样同时保留累计边界的极值。堆叠和 `.tooltip_total(...)` 会按横坐标及重复序号回查该行的原始观测，真实缺项留空。合计适用于单位相同的系列。
+- 组合图支持 `.horizontal()`、`.target("目标", &goals)` 和 `.moving_average("均线", &data, 7)`。需要单独指定次轴、线型或抽样方式时，用 `ChartLayer::target` 和 `ChartLayer::moving_average`。均线先按保留历史计算，再裁剪和抽样，窗口内有缺失或不足完整周期就留空。每个源缓存最近使用的一种周期，按序追加时复用重叠部分。目标与均线不加入合计。
+- `ChartLayer::validate` 和 `LayerChart::validate` 返回 `Result<(), ChartLayerError>`。折线堆叠、主对数轴堆叠、柱图曲线、零周期均线、横置或反向 K 线等配置会返回具体错误。直接挂载无效配置时显示带有本地化说明的警报。
+- `ChartLayer::candles(style, &open, &high, &low, &close)` 以收盘序列为准，按横坐标和重复序号顺序匹配四列。任一字段缺失就跳过该周期。分组时取首根开盘、最高、最低和末根收盘，使用末根完整周期的坐标与标识。精确模式、按键选中数据或启用提示合计时保留每个完整周期。合计只计入收盘值。
+- 自定义图层实现 `Shape::paint`，通过 `ChartLayer::custom` 加入组合图。`Plot` 提供可见样本、原始下标、点键、系列标识、动画进度和光标。`plot.point(i)` 返回窗口坐标，`plot.x`、`plot.y` 可正向或反向映射。用 `plot.hit`、`hit_rect`、`hit_polygon`、`hit_test` 注册点、矩形、多边形或自定义区域。`Shape::prepaint` 可用 `plot.child_at` 测量和定位 GPUI 子元素，`Shape::hover` 在图形和子元素上方绘制选中态。参见[峰值标记](../examples/gallery/src/pages/chart/live.rs)。
+- 独立图形实现 `PlotRenderer`，用 `PlotView::new(id, len, plot)` 挂载，或用 `PlotView::new_static(plot)` 绘制无状态图形。`update` 接收光标和入场进度，`describe` 描述当前项，`prepaint` 准备布局和提示，`paint` 返回命中函数。`cursor_marks` 可返回细分到系列的命中结果。`row_ids`、`selected_id`、`on_selection_change` 和 `on_activate` 沿用图表的行级交互。用 `ChartTooltip::place` 放置提示，`PathScope::with` 和 `PathCache::paint` 按几何与数据键复用路径。
+- `ChartScale<T>` 的 `project` 可以返回像素、颜色或其他输出。内置 `LinearScale`、`PointScale`、`BandScale`、`OrdinalScale` 和 `Scale::logarithmic`。`ChartAxis` 使用任意像素比例尺绘制网格与刻度，`ChartPath` 可独立构建路径。自定义图形可以用 `LinearScale::normalize` 或 `project` 在原始类型中求差。启用 `decimal` 特性可使用 `Decimal`。
+- 连续横轴、普通柱图、折线、面积、散点和 K 线支持在原始数值中扣除坐标原点。大整数和 `Decimal` 的线性纵轴用同类型的 `y_domain`、`secondary_domain` 或一组明确的主轴刻度指定狭窄范围。先设置系列或先给范围都可以。连续横轴和自动适配价格的 K 线也能自行选择原点。相近的大整数和小数位数相同的定点数共用一个原点。差值过大或小数位数混合时会暂存原值。行式图表在构建完毕后释放临时列。
+- 例如 `let p = u128::MAX;` 后使用 `BarChart::new("counter", [p - 2, p - 1, p]).series("读数", |v| *v).y_domain(p - 3, p)` 能画出高度比 1、2、3。`number_format` 接收还原后的 `ChartNumber`，可直接用 `format!("{v}")` 格式化。整数原点下的非整数读数可用 `Float` 无损表达时直接返回浮点值，大整数旁的小数部分由 `Fractional { negative, whole, fraction }` 单独保存，符号作用于整个值。已有穷举匹配需要覆盖该变体。数值提示的 `formatted` 保留格式化文本，原有的 `value_format` 和 `ChartTooltipRow::value` 仍然通过 `f64` 表达原始单位，超出精度时会舍入。已有的自动零基线、堆叠和对数计算仍用 `f64`。
+- 连续追加很大的坐标时，先用 `ChartData::relative((起始横坐标, 起始纵坐标), Some(容量), cx)` 创建空数据源。无限历史用 `None`，无需平移的轴传 0。随后直接追加原值。原点仅用于存储。柱图和面积图仍从原始单位的零开始，零在可见纵轴外时取最近的轴端。历史保留两个 `f64` 差值，`point`、`nearest`、视口、`ChartPoint::x` 和自定义绘制使用相对坐标。`point_value`、默认刻度和提示会还原原始单位。`LayerChart` 的轴范围和参考线接收原值。同轴数据源应共享原点，堆叠和对数轴要求纵轴原点为零，`validate` 可检查冲突。请让原点靠近工作区间，差值本身超出 `f64` 精度时仍会舍入。
+
+#### 共享视口和框选
+
+行式图表的视口、框选和联动光标使用传给 `x_value` 的原始单位。纵轴启用联动时同理。显式选择 `ChartData::relative` 的图层仍使用差值视口。共享同一视口的图表应保持相同的坐标约定。`ChartViewport` 的边界类型为 `f64`，超出可分辨范围的相邻大整数建议使用共同的固定原点和差值视口。
+
+柱、线、面积、散点、K 线和组合图都能使用 `.viewport(&view)`。视口控制横轴数据范围，横向柱图沿竖直的分类轴操作。数值图共用同一数值单位，时间图共用 Unix 毫秒，类目图用从零开始的原始行号。视口优先于 `.x_domain(...)`。将同一视口传给多张图，可以同步范围、光标和框选区间，图表宽度或采样频率可以不同。当前操作的图负责提示和读屏，其他图按数据坐标画联动线。放大到两次采样之间的空白区间时，视口仍响应缩放、平移和重置。
+
+| 操作 | 效果 |
+| --- | --- |
+| Ctrl 或 ⌘ 加滚轮、触控板捏合 | 围绕指针缩放，普通滚轮继续滚动页面 |
+| 拖动绘图区 | 平移当前范围，不能移出完整范围 |
+| Shift 加拖动 | 框选横轴区间，向反方向拖动也可以。拖动结束不激活图形 |
+| 聚焦后按加号、减号 | 围绕中心缩放 |
+| Page Up、Page Down | 向前或向后移动半个窗口 |
+| `[`、`]` | 在光标位置设置选区起点、终点 |
+| 数字 0 | 恢复完整范围并清除框选 |
+
+宿主用 `range(cx)`、`selection(cx)`、`cursor(cx)` 读取数据坐标，在 GPUI 中用 `cx.observe(view.entity(), ...)` 观察变化。可通过 `set_range`、`set_selection`、`zoom`、`pan` 和 `reset` 控制视口。框选是一个横轴区间，宿主可以将它用于筛选或调用 `set_range` 放大选区。实时窗口使用 `set_domain` 推进完整范围。当前视口停在最右端时跟随新增数据，查看历史时尽量保留原范围。首次构造传入无效范围时回退到 0 至 1，后续无效范围更新忽略。
+
+默认只操作分类轴。`set_min_span(6., cx)` 限制最小显示跨度。已知主数值轴单位一致时，可用 `set_value_domain(Some((0., 100.)), cx)` 开启双轴平移和缩放，传入 `None` 恢复独立数值轴。对数轴要求正下界。`ranges` 读取两个范围，`set_value_range`、`set_min_value_span`、`pan_values`、`zoom_values` 单独操作数值轴。按住 Alt 再用 Ctrl 或 ⌘ 加滚轮可以只缩放数值轴。
+
+宿主可在 `TreenChartViewport` 上下文中绑定 `ChartAction`。例如在初始化时调用 `cx.bind_keys([gpui::KeyBinding::new("ctrl-u", ChartAction::ZoomValuesIn, Some("TreenChartViewport"))])`。动作还包括重置、翻页、设置框选边界、清空框选和缩放到选区。方向键和首尾导航分别绑定 `PreviousPoint`、`NextPoint`、`FirstPoint`、`LastPoint`。`TreenChartHorizontal` 使用左右键，`TreenChartVertical` 使用上下键。GPUI 的 JSON 键位配置可用 `["treen::ChartAction", "NextPoint"]` 构造动作。
+
+#### 仪表盘局部重绘
+
+单图可以直接使用构造器。同一页面有多张数据量较大的图时，可以为每个面板保存一个 [`ChartView<T>`](../crates/ui/src/chart/view.rs)。宿主初始化时创建一次，渲染时复制句柄。把标签、系列和样式的构造放进闭包，GPUI 复用其他面板时便能跳过它们的数据读取。
+
+```rust
+use treen::{ChartView, LineChart, prelude::*};
+
+let visits = ChartView::new(vec![("一月", 186), ("二月", 305)], |rows, _| {
+    LineChart::new("visits", rows)
+        .label(|row| row.0)
+        .series("访问量", |row| row.1)
+        .size_full()
+        .into_any_element()
+}, cx);
+
+let page = div().child(visits.clone().h(px(180.)));
+visits.set_data(vec![("一月", 186), ("二月", 318)], cx);
+```
+
+`set_data` 在新数据到达时调用，只通知对应面板。将会变化的输入一起放进 `T`，包括会影响取值的筛选条件。主题颜色和翻译应在闭包内读取，Treen 切换主题或语言时会刷新窗口。需要在更新后跟踪同一行时可继续使用 `.row_id(...)`。
+
+`ChartView` 中的内置组合图可将光标、框选色带和标准提示绘制在面板缓存外。移动指针只需更新读数与标记，数据、布局和视口范围变化时重建相关面板。自定义图形或提示、受控选择、选择监听、附加参考线和动画等需要读取当前状态的配置继续走完整绘制流程。浮层遮挡或移开时，即使鼠标没动也会重新判断悬停。可穿透的浮层不会打断悬停。
+
+面板的默认尺寸为全宽、高 240 px。GPUI 直接按面板的布局尺寸分配空间。改变高度时给内部图表加上 `.size_full()`，颜色等视觉样式仍设置在图表上。尺寸、裁剪或文本样式变化时 GPUI 会重新绘制。GPUI 0.3.0 的缓存回放不会重新生成无障碍节点。窗口正在构建无障碍树或使用检查器拾取元素时，面板保留原来的实体并逐帧渲染。参见[双图示例](../examples/gallery/src/pages/chart/example.rs)，可用 `cargo run -p treen-gallery --example chart` 独立运行。
+
+#### 图表构造与样式
+
+- 坐标轴可用 `.grid_columns(n)` 增加等宽网格列，`.grid_dashed(true)` 显示虚线，`.y_axis_inside(true)` 把数值刻度移到绘图区内，`.y_padding(high, low)` 在两端额外留白。柱组的占宽比例用 `.bar_ratio(...)`，组内像素间距用 `.bar_gap(...)`，类目轴两端额外留白用 `.bar_outer_padding(...)`。用 `.bar_corners(...)` 分别设置四角，堆叠内部交界保持直角。普通柱图和组合图可用 `.direction(BarDirection::Up)` 选择正值方向，另有 `Down`、`Right`、`Left`。`.horizontal()` 等同于 `Right`。`.bar_fill(|mark| ...)` 可读取 `BarGeometry` 的实际边界、绘图区边界、系列、行号、正负、方向和原填充。普通柱图的 `.label_color(|row| ...)` 可以逐行指定数值标签颜色。K 线实体宽度用 `.body_width_ratio(...)` 和 `.max_candle_width(...)`。
+- `.bar_fill_by_row(|r| r.rate, |rate, mark| ...)` 在构建时提取每行需要的字段，绘制时按原始行号取回，排序和筛选都不会改变对应关系。传入自有行时可用 `Clone::clone` 提取整行。两种填充回调由最后一次设置生效。普通离散柱图的类目或分组小于一个物理像素时，相邻柱默认按像素合并，保留基线两侧的极值。自定义填充接收实际画出的代表行和几何，点击命中对应行，键盘和数值提示仍可访问原始样本。堆叠或依赖逐柱描边时保留单柱几何。回调需要逐根柱执行时使用 `.aggregate_bars(false)`。
+- `.category_count(n)` 为离散轴保留至少 n 个位置，空位在末尾，不加入键盘或指针导航。柱图和 K 线按槽居中，折线、面积和散点按等距点放置。显式连续坐标和联动视口优先使用自身范围。控制刻度数量仍用 `.x_tick_count(n)`。
+- `.bar_label(|row, series, value| ...)` 自定义柱端文字，参数依次为行号、未隐藏前的系列序号和原始单位的 `ChartNumber`。堆叠柱的两端各传入对应累计值。使用 `.bar_label_by_row(read, label)` 时第一个参数改为提取出的行上下文。空字符串隐藏该标注。两个接口会打开数值标签，后续可用 `.value_labels(false)` 关闭。提示、坐标轴与无障碍读数保持原格式。
+- `series_with_fill`、`ChartSeries::fill` 和填充回调直接接收 GPUI `Background`。非纯色背景会保留原始渐变色域、角度、色标或纹理。面积图的轮廓等需要单一颜色时可用 `ChartFill::native(background, ink)` 指定代表色，或单独设置 `stroke`。
+- `mark.gradient(base, tip)` 从柱底向柱顶渐变，自动跟随横竖、反向与正负。`mark.gradient_between((0., pale), (mark.data_range.1, ink))` 按整张图的数值范围共用色带。`domain` 含刻度取整或指定的上下限，`span` 为本段起止值，堆叠时为累计位置。`gradient_position(v)` 返回从柱底到柱顶的位置，允许超出 0 到 1。使用高精度原点时，`mark.coordinate(value)` 将原始阈值转换到上述坐标系。
+- 密集柱图中，`gradient_between` 的两个色标都在可见轴域内且未设置最小柱长时，组件按柱边缘对齐后的物理像素位置从共用色带取色。相邻柱只有在像素边缘一致、颜色与色标一致、合并方向不改变渐变时才能共用矩形。斜向渐变、纹理和原生非纯色背景保留各自的绘制边界。合并只影响绘制，回调中的 `span`、点击命中、键盘导航和提示仍使用原始数据。
+- 饼图的 `.pad_angle(degrees)` 设置扇区间隙，`.slice_radii(|row| (inner, outer))` 逐行读取半径比例，点击时排除间隙和内孔。`.slice_label(|row| ...)` 用外侧引线文字替代自动数值标签，不改变图例或提示，空间不足时省略。`.label_line_color(...)` 按行设置引导线颜色。饼图和雷达图都支持 `.outer_radius(...)`、`.label_gap(...)`、`.label_color(...)`。雷达图用 `.label_element(|row| ...)` 返回 GPUI 元素，`.label(...)` 保留提示和读屏所需的文本。
+- 桑基图使用 `.node_align(SankeyAlign::Justify)`、`.iterations(6)` 和 `.value_scale(SankeyValueScale::Linear)` 作为默认布局。节点还可左对齐、右对齐或居中。平方根映射只改变几何权重，提示保留原值。可用 `.node_color(...)`、`.node_corner_radius(...)`、`.link_opacity(...)`、`.min_link_width(...)` 和 `.label_gap(...)` 控制样式。`.node_labels(|id, value| ...)` 返回多行 `SankeyLabel`，可以分别设置颜色和字号。传入的是原始流量，提示和读屏仍使用 `.node_label(...)` 指定的名称。
+
+十种图表都可用 `.appear(true)` 开启入场动画，默认关闭。柱图从基线展开，折线、面积、组合图和 K 线从左向右显示，饼图和环图按角度展开，分段条沿轨道填充，雷达图从中心展开，桑基图的节点与连线淡入。动画使用主题的 `duration_enter` 和 `easing_out`。同一图表更新数据时默认不会重新播放。设置 `.appear_key(key)` 可在键改变时重新播放，同时保留图例和键盘位置。开启减少动态效果，或用鼠标、键盘选中数据时，会立即显示完整图表。
+
+`.animate_changes(true)` 让后续更新按主题时长插值。带 `.row_id(...)` 的行按标识匹配，其他行按显示位置匹配。新行直接显示，过渡中再次更新会从当前进度继续。桑基图按连线两端匹配。开启减少动态效果或查看数据时直接使用最新值。默认关闭，静态图不保留动画状态。
+
+`.status(ChartStatus::Auto)` 在没有有效数据时显示本地化空态。`Loading` 显示骨架和提示，`Error(message)` 显示宿主提供的错误，空字符串使用组件译文。`Empty` 可以主动隐藏旧数据。省略 `.status(...)` 时沿用原来的空绘图区。
+
+默认提示框按窗口大小排版，空间不足时优先保留数值，缩略标题和系列名。读屏描述保留完整文本。自定义提示框内容只构建一次，超出窗口的部分会被裁剪。
+
+`BarChart`、`LineChart`、`AreaChart` 和 `ScatterChart` 共用一套取值方式。用 `.label(...)` 读取分类标签，每调用一次 `.series(...)` 增加一个序列。
+
+```rust
+use treen::{BarChart, gpui::IntoElement};
+
+struct Month {
+    number: usize,
+    name: &'static str,
+    desktop: usize,
+    mobile: u64,
+}
+
+fn visits(months: &[Month]) -> impl IntoElement {
+    BarChart::new("visits", months)
+        .accessibility_label("访问量")
+        .row_id(|month| month.number)
+        .label(|month| month.name)
+        .series("桌面端", |month| month.desktop)
+        .series("移动端", |month| month.mobile)
+}
+```
+
+序列依次使用主题的 `chart-1` 到 `chart-5`，超过五个时循环使用。浅色和深色预设都采用 [shadcn/ui 的 Blue 色阶](https://github.com/shadcn-ui/ui/blob/7d685c2bd1f478c9227ccf762c5724d98d15bbcd/apps/v4/app/legacy-themes.css#L1-L8)，依次为 300、500、600、700、800。
+
+可以在[主题 JSON](#主题颜色) 的 `colors` 中单独覆盖任意一项。例如，`{"colors":{"chart-2":"#0a9384"}}` 将第二个序列改为青绿，其余四种颜色沿用预设。省略 `mode` 时使用浅色预设，深色主题在顶层设置 `"mode": "dark"`。只想改变某张图中的一个序列时，使用 `.series_with_color(...)`。
+
+默认有两个及以上图例项时，图表下方自动显示图例，可用 `.legend(...)` 强制显示或隐藏。`.legend_position(ChartLegendPosition::Top)` 把图例移到上方，`Bottom` 放在下方，`Right` 放在右侧。`.legend_align(gpui::JustifyContent::Start)` 控制沿行或列的对齐。这两个设置都会显式显示图例，后续仍可用 `.legend(false)` 隐藏。并排报表可隐藏内置图例，在标题栏用 `fill.legend_item("已通过", cx)` 组合共享图例，也可以用 `fill.swatch(px(8.))` 单独取出色块。非有限数值视为缺失，折线和面积在该处断开，柱状图不绘制该柱。
+
+用 `.legend_height(px(44.))` 为并排图的上、下图例预留相同高度，多出的内容会裁剪。`.legend_content(|item, window, cx| ...)` 可以为每个图例项返回自定义元素。`.interactive_legend(true)` 为带标识的图添加可点击、可聚焦的图例，按 Enter 或空格切换显示。点击图例不会激活数据。隐藏的序列不参与堆叠、定轴或自动合计，原来的配色和系列编号保留。全部隐藏后仍可用图例恢复。
+
+宿主需要保存显隐时，用 `.hidden_series(indices)` 传入隐藏项，用 `.on_legend_change(...)` 接收 `ChartLegendChange { index, visible }`。索引对应未隐藏时的图例顺序，包含有名字的目标、叠加线和参考项。仅使用回调时组件仍会自行切换显示。
+
+`.horizontal()` 把柱状图的分类从上到下排列，正值从基线向右延伸，负值向左。`.x_axis(...)` 仍控制分类标签，`.y_axis(...)` 仍控制数值标签。`.y_domain(...)` 和 `.y_ticks(...)` 始终作用于数值轴。分组、堆叠和每行目标可照常使用。
+
+柱状图、折线图、面积图、散点图和 K 线图都支持 `.reference_line(225)`。每次调用添加一条贯穿绘图区的虚线，横向柱状图中显示为竖线。参考线独立于网格，不改变数值范围。超出范围或非有限的值会被忽略。
+
+并排柱状图过密时，先去掉组间空隙。如果每根柱子仍分不到一个物理像素，绘制时会合并相邻分类，按序列分别保留基线上下的极值和对应填充。鼠标提示和方向键仍按原始数据逐行取值。
+
+| 组件 | 专有选项 |
+| --- | --- |
+| `BarChart` | 默认各序列并排，`.horizontal()` 改为横向，`.stacked()` 改为堆叠，`.target(...)` 标出每个分类的目标 |
+| `ScatterChart` | 独立绘制各点，指针根据横纵距离选择最近的点，同一横坐标可以有多个值 |
+| `LineChart` | 默认平滑曲线，`.linear()` 改为直线，`.step()` 改为阶梯线，`.dots()` 标出每个数据点 |
+| `AreaChart` | 默认各序列互相重叠，`.stacked()` 改为堆叠，同样支持 `.linear()` 和 `.step()` |
+
+只画趋势时，`LineChart::new("trend", data).series("访问量", |v| *v).sparkline().h(px(48.))` 会隐藏两条轴、网格和图例，同时关闭交互。高度仍由 `.h(...)` 决定。需要提示框时可在 `.sparkline()` 后调用 `.interactive(true)`。
+
+图表默认使用纯色。需要为某个序列添加斜纹时，单独调用 `.series_with_fill(...)` 并传入 `ChartFill::striped(background, stripe)`。图例和提示框沿用该序列的填充。
+
+`ChartFill::stripes(base, ink, width, interval)` 可以设置斜纹的粗细和间距，`checkerboard(base, ink, size)` 绘制方格，`gradient(from, to, degrees)` 绘制双色线性渐变。柱、线、面积、散点和雷达图共用 `.series_with_fill(...)` 和 `.series_with_style(ChartSeries::new(name).fill(fill).stroke(stroke), read)`。折线和雷达轮廓的 `ChartStroke` 可用 `.dashed(on, off)` 指定虚线段长和间隔，柱子边框使用 GPUI 的实线或虚线。饼图和分段条也能通过 `.series_by_row(...)` 一次读取名称、数值和填充。
+
+Gallery 的「可选斜纹填充」示例在[浅色主题](../examples/gallery/themes/light.json)和[深色主题](../examples/gallery/themes/dark.json)里自定义了 `chart-stripe`，只给第六个序列使用，前五个序列保留默认色。
+
+```rust
+use treen::{BarChart, ChartFill, theme::ActiveTheme as _};
+
+let theme = cx.theme();
+let ink = theme.color("chart-stripe").unwrap_or(theme.warning);
+let stripe = ChartFill::striped(theme.background, ink);
+let months = [("一月", 36, 52, 65, 44, 31, 24), ("二月", 58, 80, 68, 36, 46, 34)];
+BarChart::new("region-orders", months)
+    .label(|r| r.0)
+    .series("华北", |r| r.1)
+    .series("华东", |r| r.2)
+    .series("华南", |r| r.3)
+    .series("华中", |r| r.4)
+    .series("西南", |r| r.5)
+    .series_with_fill("待分配", stripe, |r| r.6)
+```
+
+若同一序列内每根柱子的状态不同，用 `.series_by_row(|row| (row.status, row.amount, row.fill))` 逐行返回名称、数值和填充。纯色可以直接传入颜色。该序列的图例只收录有效数值，按首次出现的顺序列出不同的名称和填充组合。
+
+柱状图有两项及以上图例时默认显示图例。图例和间距合计超过图表高度的一半时，自动隐藏整组图例，提示框和键盘导航仍保留每根柱子的信息。用 `.legend(true)` 强制显示完整图例时，请为换行预留高度。只想用不同深浅的颜色突出最近几天时，可以用 `.legend(false)` 始终隐藏图例。
+
+`.target(name, read)` 给每个分类画一条短线，横跨该组柱子或整根堆叠柱。目标参与自动定轴，堆叠时只累加各序列的数值。非有限目标会被跳过。固定坐标范围时，越界目标只保留在提示框和读屏文本中。目标线默认使用主题前景色，可用 `.target_color(...)` 更改。柱图的 `.target_tick(read)` 和分段条的 `.target_tick(amount)` 只画目标线，省去图例和提示中的目标项。
+
+平滑曲线使用单调三次插值，相邻两点之间不会高过较大值或低过较小值，全为正数的序列不会画到零线以下。堆叠时正值从零向上累加，负值从零向下累加。缺失值不参与累加，所属面积在这里断开。数值为零时保留数据点。
+
+平滑折线的某一连续段如果拐点多于该段覆盖的物理像素列，绘制时会按横坐标分组。每组宽度取一个物理像素和线宽一半中的较大值，保留组内最高点和最低点的原坐标及先后顺序，并保留整段首尾。极密集的相邻转折可能合并，缺失值两侧仍分开绘制。面积图不做这种合并。鼠标、键盘和读屏仍按原始数据定位。
+
+柱状图、饼图、环图和分段条用 `.value_labels(true)` 直接显示数值。竖向柱图按当前柱端位置居中绘制每个可见柱子的数值，首尾标签靠近绘图区边缘时向内移动。相邻标签可以重叠，组件不会因为类目窄或标签相交而省略数值。堆叠柱分别标注正向和负向的合计。较小的扇区会尝试在两侧空白处用引线标出数值。扇区和条内标签放不下时会省略，原始数值仍可从交互图的提示中读取。环图可以用 `.center_label("950")` 显示宿主计算的合计。分段条默认高度为 12 px，显示段内文字时需给文字和图例预留高度。
+
+主题 `tokens.metrics` 中的 `chart_height`、`chart_bar_max_width`、`chart_bar_radius`、`chart_bar_ratio`、`chart_line_width`、`chart_area_opacity`、`chart_legend_swatch` 控制默认高度、最大柱宽、圆角、组宽比例、线宽、面积透明度和图例标记尺寸。单张柱图可以用 `.max_bar_width(px(30.)).bar_radius(px(3.))` 覆盖主题。
+
+刻度、数值、图例和提示框以 `tokens.typography.small` 的字号、字重和行高为基础，提示框标题和数值另用中等字重。提示框的最小宽度为 8 rem，受窗口宽度限制。柱端数值默认用 `foreground`，刻度用 `muted-foreground`。`.text_color(...)` 同时设置这两处颜色，`.label_color(...)` 可以按行单独指定数值颜色。横向柱的数值移到柱内时，默认按背景色选择对比色。
+
+分组柱默认使用 `tokens.spacing.s2` 作为组内间距，间距达到每根柱子可用宽度的三分之一时取消默认间距。桑基图的同列节点间距默认使用 `tokens.spacing.s12`。单图设置 `.bar_gap(...)` 或 `.node_gap(...)` 时优先采用指定值，包括零。键盘焦点框的宽度使用 `tokens.metrics.focus_ring_width`，与图表的距离使用 `tokens.spacing.s2`。
+
+图表的外观参照 [shadcn/ui Base Nova 的图表](https://ui.shadcn.com/r/styles/base-nova/chart.json)：文字为 12 px，刻度用 `muted-foreground`，网格线用半透明的 `border`，光标线用 `border`，柱状图的光标带用 `muted`。提示框用 `background` 底色和半透明边框，标题和数值沿用正文字体并使用中等字重。每行依次是 10 px 色块、弱化的名称和数值。图例的色块为 8 px，条目间隔 16 px。并排的柱子四角都是 4 px 圆角，堆叠时只有整根柱子的两端有圆角。面积的填充不透明度为 0.4，雷达图为 0.6。数值默认按千位分组，例如 `1,234.5`。绝对值小于 `1e-6` 的非零数用科学计数法显示，以免与零混淆。
+
+图表默认占满父容器宽度。除横向分段条外，高度默认为 240 px，图例计入这个高度。用 `.w(...)` 和 `.h(...)` 调整。数值轴默认包含零和全部数据，两端落在取整的刻度上，约分为四段，可用 `.y_ticks(...)` 调整段数，上限为 1,000 段。`.y_domain(min, max)` 固定两端，超出范围的部分被裁掉。落在边界上的数据点显示完整圆点，越界的点只在提示框和读屏文本中保留原值。`.value_format(...)` 默认作用于数值标签、刻度、提示框和读屏文本，`.y_tick_format(...)` 仅覆盖数值轴。竖向柱图、折线图、面积图和 K 线图的数值轴宽度按最长的刻度文字确定。横向柱图根据可用高度挑选分类标签，左侧最多占一半宽度，过长的名称用省略号截断，提示框和读屏保留完整名称。其他图表的水平分类轴根据首尾和较长标签的实测宽度选择候选刻度，容器变宽或变窄时重新计算间隔。绘制时再检查每个候选标签的实际宽度，省略放不下或与上一项过近的标签。省略标签不影响鼠标或键盘选中该分类。`.grid(false)`、`.x_axis(false)` 和 `.y_axis(false)` 分别隐藏网格线和两条轴的标签。
+
+#### 连续横轴、混合图和次轴
+
+`.x_value(...)` 按数值间隔定位。`.x_time(...)` 接受 `chrono` 的日期、日期时间和 `i64` Unix 毫秒，按实际经过的时间留出缺口。默认标签用 UTC。可以用 `.x_tick_format(...)` 格式化坐标，或用 `.label(...)` 提供每行标签。数据按横坐标稳定排序，跳过无效坐标和 `.x_domain(min, max)` 以外的行。事件和自定义提示仍返回输入行号。相同横坐标的点最好用稳定的 `.row_id(...)` 区分。
+
+`.y_log(true)` 使用以 10 为底的对数轴，只绘制正值，非正数形成断点。自动刻度优先用 10 的整数次幂。需要固定范围时给出两个正数。`.x_axis_title(...)`、`.y_axis_title(...)` 和 `.y_unit(...)` 分别设置轴标题和数值单位。
+
+```rust
+use treen::{BarChart, ChartSeries, ChartStroke, gpui::px, theme::ActiveTheme as _};
+
+let t = cx.theme();
+let daily = [(1, 180, 0.38), (2, 200, 0.41), (4, 240, 0.47)];
+let mean = ChartSeries::new("三次均值")
+    .stroke(ChartStroke::new(t.chart_4, px(2.)).dashed(px(5.), px(3.)));
+BarChart::new("mixed", daily)
+    .x_value(|row| row.0)
+    .series("用时", |row| row.1)
+    .y_unit("h")
+    .moving_average(mean, 3, |row| row.1)
+    .secondary_series("转化率", |row| row.2)
+    .secondary_domain(0, 1)
+    .secondary_format(|v| format!("{:.0}%", v * 100.))
+    .reference_band("达标区间", 180, 220, t.chart_2.opacity(0.12))
+    .named_reference_line("目标", 200, t.chart_3)
+    .interactive_legend(true)
+```
+
+`.line_series(...)` 叠加主轴折线。`.moving_average(..., 7, ...)` 取显示顺序中最近七条有效且连续的记录，不足七条或窗口内有缺失值时断开。计算七个自然日的均值时应先按日补齐输入。`.secondary_series(...)` 使用独立刻度，`.secondary_title(...)` 设置该轴标题。叠加线、区间和命名参考线进入图例与提示，不参与堆叠或合计。参考项不改变数据范围。
+
+#### 报表刻度和提示
+
+```rust
+use treen::{BarChart, ChartTooltipPosition};
+
+let daily = BarChart::new("daily", [("12/1", "12月1日 周二", 620.), ("12/4", "12月4日 周五", 1039.)])
+    .label(|row| row.0)
+    .tooltip_title(|row| row.1)
+    .series("工时", |row| row.2)
+    .y_tick_values([0, 1200, 2400])
+    .y_tick_format(|v| format!("{v:.0}"))
+    .value_format(|v| format!("{v:.1} h"))
+    .value_labels(true)
+    .x_tick_count(2)
+    .tooltip_position(ChartTooltipPosition::Above);
+```
+
+柱、线、面积、散点和 K 线共用以下设置。
+
+- `.y_tick_step(1200)` 让自动范围向两端扩展到步长的整数倍。已有 `.y_domain(min, max)` 时从下界开始，最后不足一个步长的位置不补刻度。步长无效或超过 1,000 个区间时沿用自动分段。
+- `.y_tick_values([0, 1200, 2400])` 同时指定刻度与网格线。未指定范围时，至少两个不同刻度的首尾决定上下界。显式范围会过滤越界刻度。与 `.y_ticks(...)`、`.y_tick_step(...)` 连用时，最后一次设置生效。
+- `.x_tick_count(2)` 只请求首尾，`.x_tick_indices([0, 6, 13])` 按从零开始的原始行号指定位置，`.x_keep_last(true)` 让自动抽稀优先保留末项。仍会省略放不下的标签。
+- `.tooltip_title(...)` 单独设置提示和读屏使用的分类名。`.tooltip_position(ChartTooltipPosition::Above)` 优先放在图外上方，空间不足时移到下方。`Beside` 放到侧面，还可指定 `Left`、`Right` 或 `Below`。`Auto` 沿用默认位置。
+
+饼图和分段条的 `.tooltip_total("合计")` 汇总可见部分，忽略未用容量和目标。柱、线、面积和散点图的 `.tooltip_total("合计")` 对当前分类的有效序列求和，跳过缺失值和目标。序列之间有重叠时，可以用 `.tooltip_total_by("合计", |row| row.total)` 读取业务合计。合计也会进入自定义提示和读屏文本。
+
+指针和键盘共用一个光标。指针移到图上时，光标落在最近的分类，柱状图高亮整条分类带，折线和面积图显示一条竖线和各序列的圆点，旁边的提示框列出该分类的全部数值。横向柱状图的提示框优先显示在当前行上方，其他直角坐标图优先显示在光标右侧，空间不足时改到另一侧。
+
+`.tooltip_value(|index, row| ...)` 可按原始下标、`row.series_id` 或 `row.point_id` 修改 `row.formatted` 和 `row.value_color`，读屏沿用格式化后的值。按行构造的图表还可用 `.tooltip_value_by_row(|r| r.unit.clone(), |unit, row| ...)` 提前提取所需上下文。排序、裁剪和过滤后仍取原始行，原始行可以是借用数据。桑基图按节点索引和端点标识处理，组合图使用展示时间轴的并集索引。
+
+十种图表均可用 `.tooltip_content(...)` 自定义提示框内容。闭包只在选中项有可显示的值时执行，返回任意 GPUI 元素。图表继续提供外框、定位和读屏描述。
+
+```rust
+use treen::{BarChart, gpui::{ParentElement, div}};
+
+BarChart::new("visits", [("一月", 186), ("二月", 305)])
+    .label(|row| row.0)
+    .series("桌面端", |row| row.1)
+    .tooltip_content(|tip, _, _| {
+        let row = &tip.rows[0];
+        div().child(format!("{} · {} {}", tip.label, row.name, row.formatted))
+    })
+```
+
+`ChartTooltip` 中的 `index` 是原始行号，跳过无效扇区或分段时仍可索引原数据。桑基图使用节点在有效连线中首次出现的序号。`label` 是当前显示名，`rows` 按展示顺序提供非空的 `ChartTooltipRow` 切片，包括可用的目标值。每项包含名称 `name`、原始数值 `value` 和格式化文本 `formatted`。这些数据只在闭包内借用。
+
+插入数据或重新排序后，键盘光标默认跟随非空的分类标签，标签为空时按原位置定位。标签重复、会改名或需要切换语言时，使用 `.row_id(|row| row.id)` 提供唯一且稳定的标识。柱状图、折线图、面积图、散点图、K 线图、饼图、横向分段条和雷达图都支持这个选项。桑基图按节点 ID 定位。当前项被删除或图表关闭交互时清除光标，之后追加数据不会恢复旧选择。指针仍按当前位置命中图形。
+
+页面滚动使图表移到静止的指针下方或从它下方移开时，光标也随之更新，不需要等指针移动。指针停在图表上不会把光标从键盘手里抢回来，移到另一个分类时才会。
+
+十种图表都支持 `.selected(Some(index))` 和 `.on_selection_change(...)`。受控时宿主决定显示哪一项，传入 `None` 清空。回调在指针或键盘移动光标时给出候选项，清空时给出 `None`。桑基图按节点序号和节点 ID 定位，雷达图按辐条定位。笛卡尔图可将回调中的 `Option<ChartActivation>` 传回 `.selected_mark(...)`。指针命中具体图形时，`series` 为原始系列下标，`series_id` 标识系列，`row_id` 取该系列的点键。键盘定位整行。需要在重排和隐藏后保持选中时，为每个系列和数据点提供稳定标识。
+
+十种图表都支持 `.on_activate(|item, window, cx| { ... })`。点击图形，或在已有光标时按 Enter、空格，宿主会收到 `ChartActivation`。悬停和方向键只更新光标。`index` 是从零开始的原始行号（组合图取当前展示的时间轴并集位置），过滤空扇区和空分段后仍然有效。`row_id` 是 `.row_id(...)` 提供的标识。点击柱子或散点时 `series` 为对应的序列下标，`series_id` 返回稳定系列标识，键盘按分类激活时两者为 `None`。见[点击月份查看构成](../examples/gallery/src/pages/chart/example.rs)。
+
+有数据且开启交互的绘图区是一个 Tab 停靠点。表格已有行级键盘操作时，可用 `.tab_stop(false)` 让 Tab 跳过绘图区，同时保留指针和点击。额外开启交互图例时，每个图例按钮也可以单独聚焦。聚焦后，竖直分类轴使用上下方向键，水平分类轴使用左右方向键逐个移动光标。Home 和 End 跳到两端，Esc 隐藏光标。Esc 以按键绑定的方式注册在图表自己的上下文里，所以图表放在对话框或其他绑定了 Esc 的层里时，第一次 Esc 只隐藏光标，没有光标时才继续向外传递。键盘聚焦时，图表外侧显示一圈焦点环。键盘光标在失去焦点时隐藏。当前分类会作为活动后代报告给辅助技术，内容形如「三月: 桌面端 237, 移动端 120」。`.interactive(false)` 关闭光标和提示框，此时图表是一张带名称的图片，不参与 Tab 遍历。没有数据的图表同样如此。关联视口且只有可见区间为空时，图表保留焦点以便退出该区间。
+
+`CandlestickChart` 复用同一套坐标轴和 `.label(...)`，每个分类用 `.open(...)`、`.high(...)`、`.low(...)` 和 `.close(...)` 读取四个价格。K 线实体使用直角。收盘高于开盘时用主题的 `success`，低于时用 `destructive`，可用 `.rising(...)` 和 `.falling(...)` 替换。数值轴贴合价格范围，不强制包含零。任一价格缺失时，该分类留空，四个价格都不参与定轴，也不显示价格提示框。提示框和读屏文本依次列出开盘、最高、最低和收盘，这四个词随组件语言切换。
+
+当每个分类在绘图区分到的空间不足一个物理像素时，按分类中心所在的像素列合并绘制，横向柱图则按像素行处理。单序列、统一填充、无目标线且未堆叠的柱图保留从基线到本列最小值和最大值的范围。并排的多序列柱图按每组的序列数预留像素，空间不足时按组聚合。堆叠、带目标线和单序列逐行配色的柱图仍逐项绘制。K 线按列取首个有效开盘价、最高价、最低价和最后一个有效收盘价，涨跌色由这一列的开盘价和收盘价决定。缺失的记录跳过，整列都缺失时留空。提示框、键盘和读屏仍按原始行工作，所以单行的涨跌方向可能与所在列不同。
+
+```rust
+PieChart::new("sources", sources)
+    .donut()
+    .label(|source| source.name)
+    .value(|source| source.visits)
+```
+
+`PieChart` 从十二点方向顺时针排列各行，数值不是正数的行不绘制。`.donut()` 在中间留出半径 60% 的空心，`.inner_radius(...)` 指定其他比例。图例默认显示。光标所在的扇形向外移出 4 px，提示框显示数值和占比。
+
+`PieChart` 和 `SegmentedBar` 共用 `.label(...)`、`.value(...)` 和 `.fill(...)`。纯色可以直接用 `.color(...)` 设置，和 `.fill(...)` 同时使用时由最后一次调用决定。两者只绘制有限正数，图例、指针命中、键盘导航和读屏占比都使用同一组有效行。
+
+```rust
+use treen::{ChartFill, SegmentedBar, theme::ActiveTheme as _};
+
+let theme = cx.theme();
+let usage = [
+    ("额度内", 50, ChartFill::solid(theme.chart_1)),
+    ("超额", 18, ChartFill::solid(theme.destructive)),
+];
+SegmentedBar::new("usage", usage)
+    .label(|row| row.0)
+    .value(|row| row.1)
+    .fill(|row| row.2)
+    .capacity(100)
+    .target("额度", 50)
+    .legend(true)
+```
+
+`SegmentedBar` 从左向右排列各段，默认条高 12 px，图例默认隐藏。整条的刻度上限取各段总和、`.capacity(...)` 指定的容量、`.target(...)` 指定的目标三者中的最大值。上例中，两段分别占总宽的 50% 和 18%，额度标记在中间，余下的 32% 保留轨道底色。未填充区域不触发提示框。若总量超过容量，所有分段仍然可见。
+
+`RadarChart` 的每一行是一条辐条，用 `.label(...)` 读取辐条名称，`.series(...)` 的写法与柱状图相同。所有辐条共用从圆心的零到同一个最大值的刻度，最大值默认取数据之上的整数刻度，可用 `.max(...)` 固定。`.levels(...)` 设置网格圈数，默认 4 圈，可设为 1 至 256 圈，实际绘制时半径每个逻辑像素最多一圈。`.dots()` 标出数据点。某个序列缺值时，轮廓在对应辐条处断开，该序列不填充。首尾辐条仍然相邻，孤立的有效值用圆点标出。
+
+```rust
+SankeyChart::new("funnel", links)
+    .source(|link| link.from)
+    .target(|link| link.to)
+    .value(|link| link.amount)
+```
+
+`SankeyChart` 的每一行是一条连线，用 `.source(...)` 和 `.target(...)` 读取两端的节点 ID。默认直接显示 ID，也可以用 `.node_label(|id| ...)` 指定显示名。不同 ID 可以使用相同的显示名，切换语言时保留原来的节点选择。如果任一端缺少 ID 或 ID 全为空白，图表会跳过这条连线。数值非有限、数值小于等于零、首尾相同或会形成环路的连线也会被跳过。节点按 ID 合并，按在有效连线中首次出现的顺序取色和接受键盘导航。没有有效连线时，图表不参与 Tab 遍历。节点的列数等于它到源头的最长路径，没有流出的节点放在最后一列。节点高度取流入与流出中较大的一方，同一列内的节点向与其相连的节点靠拢。光标落在节点上，与它相连的连线加深，其余变淡，提示框逐条列出流入和流出。`.node_width(...)` 和 `.node_gap(...)` 调整节点宽度和同列间距。容器过窄时节点自动收窄，为列间连线保留空间。
+
+十种图表都用 `.value_format(...)` 设置数值格式。绘图区里的轴标签、雷达图辐条名称和桑基图节点名称按单行显示，换行符显示为空格。切换到从右向左的布局时，图表保持数据顺序。横向柱状图按 ↑ 和 ↓ 移动到上一项和下一项，其他图表按 ← 和 → 移动。Home 和 End 定位到首尾。
+
+饼图和桑基图先按最大有效值缩放权重，再计算占比与带宽，避免多个大数相加溢出。提示框仍使用原始数值。桑基图在连线输入不变时复用已校验的邻接表，高度和节点间距也不变时复用布局。宽度变化只需重新计算横坐标。
+
+曲线、面积、扇形、雷达多边形和连线的路径在帧之间缓存，只有用来生成它的坐标变化时才重新生成，所以移动光标或滚动页面不会重复细分没有变化的图形。
+
+本版本不包含入场动画、散点图、横向柱状图、连线上的悬停，以及缩放和框选。
+
 ### 日期范围
 
 日历和日期框都支持 `.disabled(true)`。日历整体禁用会取消区间草稿并停止翻页。日期框的 `.read_only(true)` 保留焦点和显示值，关闭已打开的面板，禁止选择或打开快捷选项。切换状态和外部回填均不触发 `on_select`。

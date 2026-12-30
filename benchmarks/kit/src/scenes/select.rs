@@ -1,9 +1,9 @@
 use gpui::*;
 use gpui_kit::component::select::{Select, SelectState};
-use harness::{After, Host, SELECT_ITEMS, Scene};
+use harness::{After, Host, Scene, shared};
 
 pub fn new(window: &mut Window, cx: &mut Context<Host>) -> Box<dyn Scene> {
-    let items: Vec<SharedString> = (0..SELECT_ITEMS).map(|i| format!("Item {i}").into()).collect();
+    let items = shared::select_items();
     let state = cx.new(|cx| SelectState::new(items, None, window, cx));
     Box::new(Picker { state })
 }

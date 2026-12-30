@@ -25,7 +25,7 @@
 
 ## 组件内部
 
-组件默认样式主要参考 [shadcn/ui](https://ui.shadcn.com/)。配色沿用 [Neutral](https://ui.shadcn.com/r/colors/neutral.json)，按钮变体参考 [Base Nova](https://ui.shadcn.com/r/styles/base-nova/button.json)。侧边栏的悬停和选中默认共用 `sidebar-accent` 与 `sidebar-accent-foreground`。Kit 和 Zed 可用于对照桌面交互和性能。
+组件默认样式主要参考 [shadcn/ui](https://ui.shadcn.com/)。基础配色沿用 [Neutral](https://ui.shadcn.com/r/colors/neutral.json)，[图表](api-design.md#图表)默认使用 Blue 色阶，按钮变体参考 [Base Nova](https://ui.shadcn.com/r/styles/base-nova/button.json)。侧边栏的悬停和选中默认共用 `sidebar-accent` 与 `sidebar-accent-foreground`。Kit 和 Zed 可用于对照桌面交互和性能。
 
 组件默认使用主题间距。应用可以在支持 `Styled` 的元素上直接设定 GPUI 尺寸，也可以在侧边栏等复合组件上[单独调整内部区域](api-design.md#分区样式)。宿主自定义的颜色与内置颜色都写入 `colors`。更新公开接口时，同步更新应用示例和[迁移说明](api-design.md#迁移已有应用)，移除旧入口。
 
@@ -75,6 +75,7 @@ Base 从 [lib.rs](../crates/base/src/lib.rs) 注册按键并导出公共接口�
 | 指针与触摸拖动 | [拖动生命周期](../crates/base/src/interaction/drag.rs)、[面板尺寸](../crates/base/src/resize/panels.rs)、[滑块刻度](../crates/base/src/slider/scale.rs)和[输入](../crates/base/src/slider/mod.rs) | [分栏](../crates/ui/src/resizable/mod.rs)、[滑块](../crates/ui/src/slider/mod.rs) |
 | 窗口与弹层 | [窗口初始化](../crates/ui/src/surface/mod.rs)、[订阅清理](../crates/ui/src/surface/registration.rs)、[弹层顺序与焦点恢复](../crates/ui/src/overlay/) | [对话框](../crates/ui/src/dialog/)、[抽屉](../crates/ui/src/sheet/)、[通知](../crates/ui/src/notification/) |
 | 命令面板 | [查询、过滤和高亮](../crates/base/src/command/mod.rs)、[搜索框按键、列表语义和指针](../crates/base/src/command/rows.rs) | [条目与对话框入口](../crates/ui/src/command/mod.rs)、[搜索框、分组标题和行的外观](../crates/ui/src/command/view.rs) |
+| 图表 | [数值轴、分类轴、堆叠和平滑曲线](../crates/base/src/chart/axis.rs)、[可替换比例尺及精确数值归一化](../crates/base/src/chart/scale.rs)、[圆周分割](../crates/base/src/chart/polar.rs)、[桑基图布局](../crates/base/src/chart/sankey.rs)、[光标、方向键和活动后代](../crates/base/src/chart/mod.rs)、[共享视口的缩放、平移和框选](../crates/base/src/chart/viewport.rs) | [各图表的构造接口](../crates/ui/src/chart/mod.rs)、[仪表盘中的独立图表视图](../crates/ui/src/chart/view.rs)、[独立数据源和分块极值索引](../crates/ui/src/chart/data.rs)、[组合图层和稀疏时间轴](../crates/ui/src/chart/plot/layers.rs)、[跨视口线段与邻点](../crates/ui/src/chart/plot/edges.rs)、[联动光标和视口绘制](../crates/ui/src/chart/plot/link.rs)、[缓存外的提示和标记](../crates/ui/src/chart/plot/inspection.rs)、[自定义图层与区域命中](../crates/ui/src/chart/plot/custom.rs)、[独立坐标轴和路径](../crates/ui/src/chart/primitives.rs)、[纯色与斜纹](../crates/ui/src/chart/fill.rs)、[独立绘图、共用布局和指针跟踪](../crates/ui/src/chart/element.rs)、[图例、自定义提示框和路径缓存](../crates/ui/src/chart/parts.rs)、[横向与竖向柱图、折线、面积和 K 线的布局](../crates/ui/src/chart/plot.rs)与[参考线与图形绘制](../crates/ui/src/chart/plot/paint.rs)、[饼图](../crates/ui/src/chart/pie.rs)与[横向分段条](../crates/ui/src/chart/segments.rs)共用[占比、图例和选择](../crates/ui/src/chart/slices.rs)、[雷达图](../crates/ui/src/chart/radar.rs)、[桑基图的节点 ID、显示名和绘制](../crates/ui/src/chart/flow.rs) |
 | 多级菜单 | [层级和焦点恢复](../crates/base/src/menu/mod.rs)、[键盘导航](../crates/base/src/menu/keys.rs)、[悬停与指针路径](../crates/base/src/menu/pointer.rs) | [下拉菜单](../crates/ui/src/menu/dropdown.rs)、[右键菜单](../crates/ui/src/menu/context_menu.rs) |
 
 两种菜单分别处理触发方式和定位。每个打开的菜单拥有一个 `MenuState` 和一个焦点句柄。Base 通过 `MenuPanel` 直接读取各层的可用项、名称和子菜单标记，每层只保存一份条目。[UI 交互处理](../crates/ui/src/menu/interaction.rs)按需构建子菜单、调度计时器并派发命令。[共用视图](../crates/ui/src/menu/view.rs)负责绘制各层和标记当前活动项。

@@ -82,9 +82,9 @@ fn contrast(ink: Hsla, surface: Hsla) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-// shadcn/ui Neutral cssVars (https://ui.shadcn.com/r/colors/neutral.json), rounded to 8-bit sRGB.
+// The presets use shadcn/ui Neutral with the Blue chart palette.
 #[test]
-fn neutral_presets_match_the_registry() {
+fn built_in_preset_colors_and_metrics() {
     let day = ThemeConfig::default().resolve().unwrap();
     let night = ThemeConfig::for_mode(ThemeAppearance::Dark).resolve().unwrap();
     macro_rules! check {
@@ -121,11 +121,6 @@ fn neutral_presets_match_the_registry() {
     check!(destructive, 0xe7000b, 0xff6467);
     check!(destructive_foreground, 0xffffff, 0x000000);
     check!(ring, 0xa1a1a1, 0x737373);
-    check!(chart_1, 0xd4d4d4, 0xd4d4d4);
-    check!(chart_2, 0x737373, 0x737373);
-    check!(chart_3, 0x525252, 0x525252);
-    check!(chart_4, 0x404040, 0x404040);
-    check!(chart_5, 0x262626, 0x262626);
     check!(sidebar, 0xfafafa, 0x171717);
     check!(sidebar_foreground, 0x0a0a0a, 0xfafafa);
     check!(sidebar_primary, 0x171717, 0x1447e6);
@@ -138,6 +133,16 @@ fn neutral_presets_match_the_registry() {
     assert_eq!(night.border, gpui::rgba(0xffffff1a).into());
     assert_eq!(night.input, gpui::rgba(0xffffff26).into());
     for theme in [day, night] {
+        assert_eq!(
+            [
+                theme.chart_1,
+                theme.chart_2,
+                theme.chart_3,
+                theme.chart_4,
+                theme.chart_5
+            ],
+            [300, 500, 600, 700, 800].map(|shade| ColorName::Blue.scale(shade))
+        );
         let s = theme.space();
         assert_eq!(
             [s.s2, s.s4, s.s6, s.s8, s.s10, s.s12, s.s16, s.s20, s.s24, s.s32],
@@ -690,7 +695,7 @@ fn component_metrics_inherit_defaults_and_reject_invalid_dimensions() {
     let theme = ThemeConfig::from_json(
         r#"{
         "mode":"dark",
-        "tokens":{"metrics":{"table_row_height":60,"notification_gap":0},"control":{"md":{"progress_height":9}}}
+        "tokens":{"metrics":{"table_row_height":60,"notification_gap":0,"chart_bar_max_width":30,"chart_bar_radius":3},"control":{"md":{"progress_height":9}}}
     }"#,
     )
     .unwrap()
@@ -702,6 +707,9 @@ fn component_metrics_inherit_defaults_and_reject_invalid_dimensions() {
     assert_eq!(theme.metrics().table_row_height, px(60.));
     assert_eq!(theme.metrics().table_compact_row_height, px(36.));
     assert_eq!(theme.metrics().notification_gap, px(0.));
+    assert_eq!(theme.metrics().chart_bar_max_width, px(30.));
+    assert_eq!(theme.metrics().chart_bar_radius, px(3.));
+    assert_eq!(theme.metrics().chart_height, px(240.));
     assert_eq!(theme.controls().md.progress_height, px(9.));
     assert_eq!(theme.controls().md.height, px(32.));
     for invalid in [
@@ -715,6 +723,10 @@ fn component_metrics_inherit_defaults_and_reject_invalid_dimensions() {
         r#"{"tokens":{"metrics":{"scrollbar_min_thumb":0}}}"#,
         r#"{"tokens":{"metrics":{"notification_width":-1}}}"#,
         r#"{"tokens":{"metrics":{"notification_gap":-1}}}"#,
+        r#"{"tokens":{"metrics":{"chart_bar_ratio":0}}}"#,
+        r#"{"tokens":{"metrics":{"chart_area_opacity":1.1}}}"#,
+        r#"{"tokens":{"metrics":{"chart_bar_radius":-1}}}"#,
+        r#"{"tokens":{"metrics":{"chart_line_width":0}}}"#,
         r#"{"tokens":{"control":{"sm":{"progress_height":0}}}}"#,
     ] {
         assert!(ThemeConfig::from_json(invalid).unwrap().resolve().is_err(), "{invalid}");
@@ -732,6 +744,7 @@ fn sparse_themes_inherit_without_losing_explicit_values() {
         "colors": {
             "border": "#308041",
             "primary": "#1d4ed8",
+            "chart-2": "#0a9384",
             "ball.run": "#1f1f21",
             "secondary": "#fef3c7",
             "sidebar-accent-foreground": "#9f1239"
@@ -745,6 +758,9 @@ fn sparse_themes_inherit_without_losing_explicit_values() {
     assert_eq!(t.primary, t.success);
     assert_eq!(t.border, gpui::rgb(0x308041).into());
     assert_eq!(t.sidebar_border, t.border);
+    assert_eq!(t.chart_1, old.chart_1);
+    assert_eq!(t.chart_2, gpui::rgb(0x0a9384).into());
+    assert_eq!(t.chart_3, old.chart_3);
     assert_eq!(t.color("ball.run"), Some(gpui::rgb(0x1f1f21).into()));
     assert_eq!(t.secondary, gpui::rgb(0xfef3c7).into());
     assert_ne!(t.sidebar_accent_foreground, t.accent_foreground);

@@ -4801,6 +4801,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rust_decimal"
+version = "1.43.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7653272e75dcac41dc199fbea6f5797633994fafd339943c06c9af16bf29cd3a"
+dependencies = [
+ "arrayvec",
+ "num-traits",
+]
+
+[[package]]
 name = "rustc-demangle"
 version = "0.1.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5700,6 +5710,9 @@ dependencies = [
  "chrono",
  "gpui",
  "hashbrown 0.17.1",
+ "rust_decimal",
+ "schemars",
+ "serde",
  "serde_json",
  "unicode-segmentation",
 ]
@@ -5732,6 +5745,7 @@ dependencies = [
  "gpui",
  "itoa",
  "log",
+ "lyon_path",
  "rust-i18n",
  "serde_json",
  "smallvec",

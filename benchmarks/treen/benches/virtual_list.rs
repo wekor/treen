@@ -35,6 +35,8 @@ enum Action {
     Wheel,
     Offset,
     Center,
+    Append,
+    Follow,
     Resize,
 }
 
@@ -79,9 +81,9 @@ fn run(count: usize, layout: Layout, action: Action) -> Result<()> {
     })?;
     let view = handle.root(&mut app)?;
     app.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))?;
-    let max = px(count as f32 * ROW + header - HEIGHT);
+    let mut max = px(count as f32 * ROW + header - HEIGHT);
     let (warmup, frames) = match action {
-        Action::Open | Action::Resize => (8, 80),
+        Action::Open | Action::Resize | Action::Append | Action::Follow => (8, 80),
         _ => (30, 500),
     };
     let mut times = Vec::with_capacity(frames);
@@ -119,6 +121,16 @@ fn run(count: usize, layout: Layout, action: Action) -> Result<()> {
                     list.scroll_to_item(index, ScrollStrategy::Center);
                     px(header + (index - 1) as f32 * ROW + (ROW - HEIGHT) / 2.)
                 }
+                Action::Append | Action::Follow => {
+                    view.update(cx, |v, _| v.count += 1);
+                    max += px(ROW);
+                    if matches!(action, Action::Follow) {
+                        list.scroll_to_bottom();
+                        max
+                    } else {
+                        Pixels::ZERO
+                    }
+                }
                 Action::Resize => {
                     view.update(cx, |v, _| v.width = if frame % 2 == 0 { 550. } else { 800. });
                     Pixels::ZERO
@@ -154,6 +166,8 @@ fn main() -> Result<()> {
                 Action::Wheel,
                 Action::Offset,
                 Action::Center,
+                Action::Append,
+                Action::Follow,
                 Action::Resize,
             ] {
                 run(count, layout, action)?;

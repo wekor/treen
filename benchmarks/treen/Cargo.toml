@@ -11,6 +11,10 @@ path = "src/main.rs"
 bench = false
 
 [features]
+decimal = ["treen-ui/decimal"]
+hover = ["harness/hover"]
+tabs = ["harness/tabs", "window"]
+memory = ["harness/memory"]
 window = ["dep:harness", "dep:gpui_platform"]
 
 [dependencies]
@@ -20,6 +24,7 @@ gpui_platform = { optional = true, version = "=0.3.0", default-features = false,
 treen-ui = { path = "../../crates/ui" }
 
 [dev-dependencies]
+image = { version = "0.25", default-features = false }
 gpui = { workspace = true, features = ["test-support"] }
 treen-base = { path = "../../crates/base" }
 treen-theme = { path = "../../crates/theme" }
@@ -30,6 +35,10 @@ harness = false
 
 [[bench]]
 name = "card"
+harness = false
+
+[[bench]]
+name = "chart"
 harness = false
 
 [[bench]]
@@ -63,3 +72,34 @@ harness = false
 [[bench]]
 name = "virtual_list"
 harness = false
+
+[[bench]]
+name = "chart_memory"
+harness = false
+required-features = ["memory"]
+
+[[bench]]
+name = "notification_memory"
+harness = false
+required-features = ["window", "memory"]
+
+[[bench]]
+name = "chart_hover"
+harness = false
+required-features = ["hover"]
+
+[[bench]]
+name = "tabs"
+harness = false
+required-features = ["tabs"]
+
+[[bench]]
+name = "chart_scale"
+harness = false
+required-features = ["hover", "window"]
+
+
+[[bench]]
+name = "chart_interaction"
+harness = false
+required-features = ["hover", "window"]

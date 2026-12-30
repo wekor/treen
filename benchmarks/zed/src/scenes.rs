@@ -220,7 +220,10 @@ impl Scene for Page {
                         .label(format!("Option {i}"))
                 })),
             "switch" => div().flex().flex_wrap().gap_3().p_4().children((0..SWITCHES).map(|i| {
-                ui::Switch::new(("switch", i), ((i + frame).is_multiple_of(2)).into()).label(format!("Setting {i}"))
+                // Zed only draws the label when its position is explicit.
+                ui::Switch::new(("switch", i), ((i + frame).is_multiple_of(2)).into())
+                    .label(format!("Setting {i}"))
+                    .label_position(ui::SwitchLabelPosition::End)
             })),
             "separator" => column().children((0..SEPARATORS).flat_map(|i| {
                 [

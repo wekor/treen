@@ -9,6 +9,7 @@
 //! | Forms and actions | [`Button`], [`Slider`], [`Input`], [`Select`], [`Field`], [`Calendar`], [`DatePicker`] |
 //! | Layout and disclosure | [`Resizable`], [`ResizableGroup`], [`ResizablePanel`], [`Collapsible`], [`Accordion`], [`AccordionItem`] |
 //! | Content | [`Typography`], [`Icon`], [`Card`], [`Badge`] |
+//! | Charts | [`LayerChart`], [`BarChart`], [`ScatterChart`], [`SegmentedBar`], [`LineChart`], [`AreaChart`], [`PieChart`], [`RadarChart`], [`CandlestickChart`], [`SankeyChart`] |
 //! | Data and navigation | [`table`], [`Pagination`], [`TabBar`], [`Sidebar`], [`SidebarItem`], [`VirtualSidebar`] |
 //! | Menus and commands | [`DropdownMenu`], [`ContextMenu`], [`menu::PopupMenu`], [`Command`], [`open_command()`] |
 //! | Dialogs and feedback | [`open_dialog()`], [`Alert`], [`Notification`], [`Skeleton`] |
@@ -87,6 +88,7 @@ mod accordion;
 mod avatar;
 mod badge;
 mod card;
+mod chart;
 mod collapsible;
 mod description_list;
 mod icon;
@@ -139,6 +141,17 @@ pub use breadcrumb::{Breadcrumb, BreadcrumbItem};
 pub use button::{Button, ButtonColors, ButtonVariant, ButtonVariants, LinkColor};
 pub use calendar::{Calendar, DateSelection};
 pub use card::Card;
+#[cfg(feature = "decimal")]
+pub use chart::Decimal;
+pub use chart::{
+    AreaChart, BandScale, BarChart, BarDirection, BarGeometry, CandlestickChart, ChartAction, ChartActivation,
+    ChartAxis, ChartCurve, ChartData, ChartFill, ChartHitTest, ChartLayer, ChartLayerError, ChartLegendChange,
+    ChartLegendItem, ChartLegendPosition, ChartNumber, ChartPath, ChartPoint, ChartScale, ChartSeries, ChartStatus,
+    ChartStroke, ChartTime, ChartTooltip, ChartTooltipPosition, ChartTooltipRow, ChartValue, ChartView, ChartViewport,
+    LayerChart, LineChart, LinearScale, OrdinalScale, PathCache, PathScope, PieChart, Plot, PlotRenderer, PlotView,
+    PointScale, RadarChart, SankeyAlign, SankeyChart, SankeyLabel, SankeyValueScale, Scale, ScaleValue, ScatterChart,
+    SegmentScale, SegmentedBar, Shape,
+};
 pub use checkbox::Checkbox;
 pub use collapsible::Collapsible;
 pub use command::{Command, CommandGroup, CommandItem, CommandState, open_command};

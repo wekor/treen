@@ -16,18 +16,9 @@ impl Scene for Switches {
             .gap_3()
             .p_4()
             .children((0..SWITCHES).map(|i| {
-                // Treen's switch has no visible label of its own; the text sits beside it.
-                let label = SharedString::from(format!("Setting {i}"));
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        Switch::new(("switch", i))
-                            .accessibility_label(label.clone())
-                            .checked((i + frame).is_multiple_of(2)),
-                    )
-                    .child(label)
+                Switch::new(("switch", i))
+                    .label(format!("Setting {i}"))
+                    .checked((i + frame).is_multiple_of(2))
             }))
             .into_any_element()
     }

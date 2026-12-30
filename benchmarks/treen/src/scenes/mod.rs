@@ -11,6 +11,7 @@ mod badge;
 mod breadcrumb;
 mod button;
 mod calendar;
+mod chart;
 mod checkbox;
 mod date_picker;
 mod description_list;
@@ -81,7 +82,9 @@ pub fn build(name: &str, window: &mut Window, cx: &mut Context<Host>) -> Box<dyn
         "notification" => notification::new(window, cx),
         "table" => table::new(window, cx),
         "tree" => tree::new(window, cx),
-        "tabs" | "tabs_count" => tabs::new(name == "tabs_count"),
+        "tabs" => tabs::new(harness::TabWorkload::Plain),
+        "tabs_count" => tabs::new(harness::TabWorkload::Count),
+        "tabs_update" => tabs::new(harness::TabWorkload::Updating),
         "pagination" => pagination::new(window, cx),
         "breadcrumb" => breadcrumb::new(window, cx),
         "stepper" | "stepper_vertical" | "stepper_click" | "stepper_vertical_click" | "stepper_detail" => {
@@ -89,6 +92,7 @@ pub fn build(name: &str, window: &mut Window, cx: &mut Context<Host>) -> Box<dyn
         }
         "avatar" => avatar::new(window, cx),
         "badge" => badge::new(window, cx),
+        "chart" | "chart_static" => chart::new(name == "chart_static"),
         "icon" => icon::new(window, cx),
         "kbd" => kbd::new(window, cx),
         "link" | "link_active" => link::new(name == "link_active"),

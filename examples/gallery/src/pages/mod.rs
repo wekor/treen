@@ -28,6 +28,7 @@ pub(super) mod breadcrumb;
 pub(super) mod button;
 pub(super) mod calendar;
 pub(super) mod card;
+pub mod chart;
 pub(super) mod checkbox;
 pub(super) mod collapsible;
 pub(super) mod command;
@@ -155,6 +156,10 @@ fn demo<V: Render + 'static>(state: &DemoState<V>, build: fn(&mut Window, &mut C
 
 pub(super) struct Examples {
     pub(super) buttons: button::Buttons,
+    chart_api_open: bool,
+    chart_views: chart::Views,
+    chart_example: DemoState<chart::example::Dashboard>,
+    chart_live: DemoState<chart::live::Live>,
     // Only initialize editors when their preview is shown, then keep their drafts across navigation.
     pub(crate) icons: OnceCell<icon::Catalog>,
     pub(super) inputs: [OnceCell<Entity<InputState>>; 6],
@@ -228,6 +233,10 @@ impl Examples {
     pub(super) fn new() -> Self {
         Self {
             buttons: Default::default(),
+            chart_api_open: false,
+            chart_views: Default::default(),
+            chart_example: Default::default(),
+            chart_live: Default::default(),
             icons: Default::default(),
             usage_form: Default::default(),
             usage_input: Default::default(),
