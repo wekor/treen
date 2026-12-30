@@ -28,7 +28,9 @@ fn transitions_entrances_and_loading_share_one_window_callback() {
             super::begin_entrance(start, w, cx);
             let transition: treen_base::Transition = crate::Transition::new(Duration::from_millis(200));
             let _ = transition.visibility("panel", true, |time, _| time, w, cx);
-            super::rise_in(div(), w, cx).child(crate::skeleton_bar(px(60.), px(10.)))
+            super::rise_in(div(), w, cx)
+                .child(crate::skeleton_bar(px(60.), px(10.)))
+                .child(crate::Progress::new("loading").loading(true))
         }
     }
 
@@ -43,6 +45,76 @@ fn transitions_entrances_and_loading_share_one_window_callback() {
         });
         cx.update(|w, cx| assert_eq!(w.simulate_next_frame(cx), callbacks));
     }
+}
+
+#[test]
+fn loading_loops_only_request_frames_while_in_the_scroll_viewport() {
+    use crate::{Progress, Sizable as _, skeleton_bar};
+    use gpui::{
+        AnyElement, InteractiveElement as _, ParentElement as _, ScrollHandle, StatefulInteractiveElement as _,
+        Styled as _, point,
+    };
+
+    struct Viewport {
+        scroll: ScrollHandle,
+        loader: fn() -> AnyElement,
+    }
+
+    impl Render for Viewport {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let spacer = || div().h(px(100.)).flex_none();
+            div()
+                .id("viewport")
+                .size(px(100.))
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .flex()
+                .flex_col()
+                .child(spacer())
+                .child(div().h(px(12.)).flex_none().child((self.loader)()))
+                .child(spacer())
+        }
+    }
+
+    let check = |name: &str, loader: fn() -> AnyElement| {
+        let mut app = crate::tests::themed_app();
+        let scroll = ScrollHandle::new();
+        let (_, cx) = app.add_window_view(|_, _| Viewport {
+            scroll: scroll.clone(),
+            loader,
+        });
+        for reduced in [false, true] {
+            cx.update(|w, cx| {
+                cx.set_reduce_motion(reduced);
+                w.simulate_next_frame(cx);
+                // Touching either edge is fully clipped. One visible pixel must restart the loop.
+                for (offset, visible) in [
+                    (0., false),
+                    (1., true),
+                    (100., true),
+                    (112., false),
+                    (111., true),
+                    (0., false),
+                ] {
+                    scroll.set_offset(point(px(0.), px(-offset)));
+                    w.refresh();
+                    w.draw(cx).clear(cx);
+                    assert_eq!(
+                        w.simulate_next_frame(cx),
+                        usize::from(visible && !reduced),
+                        "{name} at offset {offset}, reduced motion {reduced}"
+                    );
+                }
+            });
+        }
+    };
+    check("skeleton", || skeleton_bar(px(80.), px(12.)).into_any_element());
+    check("styled skeleton", || {
+        skeleton_bar(px(80.), px(12.)).rounded(px(3.)).into_any_element()
+    });
+    check("progress", || {
+        Progress::new("bar").loading(true).with_size(px(12.)).into_any_element()
+    });
 }
 
 #[test]

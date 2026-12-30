@@ -17,6 +17,142 @@ fn binding_count(cx: &App) -> usize {
 }
 
 #[test]
+fn prewarming_resolves_only_the_tabular_font_selected_by_the_host() {
+    use gpui::{PlatformTextSystem as _, font};
+
+    for (json, enabled) in [
+        (None, true),
+        (
+            Some(r#"{"tokens":{"font":{"family":"Custom","features":{"tnum":1,"liga":0}}}}"#),
+            true,
+        ),
+        (Some(r#"{"tokens":{"font":{"features":{"tnum":0}}}}"#), false),
+        (Some(r#"{"tokens":{"font":{"features":{"liga":1}}}}"#), false),
+    ] {
+        let mut app = app();
+        app.update(|cx| {
+            if let Some(json) = json {
+                treen_theme::apply(json, cx).unwrap();
+            }
+            super::prewarm_tabular_numbers(cx);
+        });
+        app.run_until_parked();
+        app.update(|cx| {
+            let theme = cx.theme().font();
+            let mut expected = font(theme.family.clone());
+            expected.weight = theme.body().weight;
+            expected.features = crate::style::tabular_numbers(theme.features.clone());
+            // Query the backend directly so the assertion cannot warm GPUI's cache.
+            let id = NoopTextSystem::new().font_id(&expected).unwrap();
+            assert_eq!(cx.text_system().get_font_for_id(id), enabled.then_some(expected));
+        });
+    }
+}
+
+#[test]
+fn tabular_numbers_use_the_default_only_without_explicit_features() {
+    use gpui::{FontFeatures, Styled as _, canvas};
+
+    struct Sample(Rc<Cell<Option<FontFeatures>>>);
+    impl Render for Sample {
+        fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let input = w.use_keyed_state("amount", cx, crate::InputState::new);
+            let captured = self.0.clone();
+            let probe = canvas(
+                move |_, w, _| captured.set(Some(w.text_style().font_features)),
+                |_, _, _, _| {},
+            );
+            crate::NumberInput::new(&input).suffix(probe.size(px(1.)))
+        }
+    }
+
+    let mut app = app();
+    let sample = Rc::new(Cell::new(None));
+    let captured = sample.clone();
+    let window = app
+        .open_window(size(px(280.), px(60.)), init(move |_, _| Sample(captured)))
+        .unwrap();
+    for json in [
+        "{}",
+        r#"{"tokens":{"font":{"features":{"tnum":0}}}}"#,
+        r#"{"tokens":{"font":{"features":{"tnum":1,"liga":0}}}}"#,
+    ] {
+        app.update_window(window.into(), |_, w, cx| {
+            let theme = ThemeConfig::from_json(json).unwrap().resolve().unwrap();
+            theme.install(cx);
+            w.refresh();
+            w.draw(cx).clear(cx);
+            let actual = sample.take().expect("numeric control rendered");
+            if json == "{}" {
+                assert_eq!(actual.tag_value_list(), &[("tnum".to_owned(), 1)]);
+            } else {
+                assert_eq!(actual, cx.theme().font().features);
+            }
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn theme_metrics_and_fonts_are_local_to_each_application() {
+    let mut first = app();
+    let mut second = app();
+    let check = |cx: &App, gap, radius, height, mono: &str| {
+        let theme = cx.theme();
+        assert_eq!(theme.space().s8, px(gap));
+        assert_eq!(theme.radius().r8, px(radius));
+        assert_eq!(crate::Size::Medium.control_height(theme), px(height));
+        assert_eq!(theme.font().mono.as_ref(), mono);
+    };
+    let install = |cx: &mut App, gap, radius, height, mono: &'static str| {
+        let mut config = ThemeConfig::default();
+        config.tokens.spacing.s8 = px(gap);
+        config.tokens.radius.r8 = px(radius);
+        config.tokens.control.md.height = px(height);
+        config.tokens.font.mono = mono.into();
+        config.resolve().unwrap().install(cx);
+    };
+    first.update(|cx| {
+        assert!(!cx.has_global::<treen_theme::Theme>());
+        assert_eq!(cx.theme().space().s8, px(8.));
+        assert!(!cx.has_global::<treen_theme::Theme>());
+        install(cx, 9., 7., 36., "Mono A");
+    });
+    second.update(|cx| {
+        assert_eq!(cx.theme().controls().md.height, px(32.));
+        install(cx, 11., 3., 42., "Mono B");
+    });
+    first.update(|cx| {
+        check(cx, 9., 7., 36., "Mono A");
+        treen_theme::init(cx);
+        assert_eq!(cx.theme().controls().md.height, px(32.));
+    });
+    second.update(|cx| check(cx, 11., 3., 42., "Mono B"));
+}
+
+#[test]
+fn the_window_builder_initializes_the_app_before_constructing_content() {
+    let mut app = app();
+    let original = app.update(|cx| binding_count(cx));
+    let builder = init(move |window, cx| {
+        assert!(!cx.theme().is_dark());
+        assert!(binding_count(cx) > original);
+        Page::new(window, cx)
+    });
+    app.update(|cx| {
+        assert!(!cx.has_global::<treen_theme::Theme>());
+        assert_eq!(binding_count(cx), original);
+    });
+    let handle: crate::WindowHandle<Page> = app.open_window(size(px(480.), px(180.)), builder).unwrap();
+    let view = app.update(|cx| handle.read(cx).unwrap().content().clone());
+    app.update_window(handle.into(), |_, window, cx| {
+        enter_window("tab", window, cx);
+        assert!(view.read(cx).first.is_focused(window));
+    })
+    .unwrap();
+}
+
+#[test]
 fn window_units_follow_the_theme_during_construction_and_after_a_theme_change() {
     let mut app = app();
     let set_size = |cx: &mut App, size| {

@@ -15,7 +15,9 @@
 | `gpui::prelude::*` | 提供 `Context`、`Render`、`IntoElement`、`Styled`、`ParentElement`、`FluentBuilder` 等，支持 `.child(...)`、`.when(...)` 等写法 |
 | `ActiveTheme`、`ButtonVariants`、`Sizable`、`ScrollableElement` | 使用 `cx.theme()`、`.secondary()`、`.small()`、`.overflow_y_scrollbar()` |
 
-其他原生类型从 `treen::gpui` 导入。自行绘制控件时可按需导入 `treen::base::Pressable`。
+其他原生类型从 `treen::gpui` 导入。让头像等已有内容可点击时，直接用 `treen::Pressable::new(id).accessibility_label(name).child(avatar).on_click(handler)`。它处理鼠标、键盘和辅助技术的激活操作，外观由调用方设置。需要手形光标和键盘焦点环时，可参考 [Gallery 的头像示例](../examples/gallery/src/pages/avatar.rs)。圆形头像用 `treen::halo(cx)` 绘制外圈，卡片和列表行可用 `treen::focus_ring(cx)` 绘制内圈。
+
+打开外部网址用 `Link::new("docs").label("GPUI 文档").href("https://docs.rs/gpui")`。应用内跳转用 `.on_click(...)`。同时设置时，激活链接会先执行回调，再由系统打开网址。多次设置 `.href(...)` 时以最后一次为准。设置 `.disabled(true)` 后，Tab 会跳过链接，点击也不会执行回调或打开网址。见 [Gallery 的链接示例](../examples/gallery/src/pages/link.rs)。
 
 ```rust
 use treen::{Button, Sidebar, SidebarItem, prelude::*};
@@ -82,6 +84,12 @@ impl RenderOnce for Toolbar {
 | 每个窗口 | 设置字体、背景和焦点导航，读取系统的减少动效偏好，重新激活时同步偏好 |
 | 业务视图 | 管理导航、页面布局、标题栏和应用状态 |
 | 内部根视图 | 依次渲染业务视图、模态层、通知和右键菜单 |
+
+GPUI 默认按需加载字体。宿主若希望缩短首屏文字的等待时间，可以在应用主题后、调用 `cx.open_window` 前预热一次。[Gallery 入口](../examples/gallery/src/main.rs) 对首页和数字输入框页调用 `treen::prewarm_tabular_numbers(cx)`，其余页面用 GPUI 的 `TextSystem::prewarm_fonts` 准备当前主题的正文字体。后台任务与开窗并行，不阻塞开窗请求。切换页面时不重复预热。预热仍消耗 CPU，宿主可以根据首屏测量结果决定是否启用。
+
+表格和标签计数沿用宿主字体特性，默认无需预热。表格列宽由布局决定。要对齐金额末位，可用 `TableCell::text_right()` 或 `Column::right()`。需要逐位对齐时，仍可通过 GPUI 或主题显式启用 `tnum`。
+
+预热沿用主题的字体族、正文字重和字体特性。尚未设置主题时会安装默认主题。显式关闭 `tnum` 或配置了不含 `tnum` 的其他字体特性时跳过预热。组件的布局、无障碍名称和调用方式保持不变。
 
 ### 窗口和弹层的生命周期
 
@@ -388,6 +396,10 @@ Switch 的 `label` 可点击，显式 `accessibility_label` 优先。Popover、P
 
 ### 卡片分区
 
+`Card` 参考 [shadcn Card](https://ui.shadcn.com/docs/components/base/card#size)，提供默认和小号两档。默认主题下，`Card::new()` 的内边距、分区间距和标题字号均为 16 像素。`.small()` 将内边距和分区间距改为 12 像素，标题字号改为 14 像素。正文、说明和操作按钮的字号保持不变。
+
+用 `.spacing(px(24.))` 同时调整内边距和分区间距，保留所选尺寸的标题字号。它可以和 `.small()` 按任意顺序组合。显式设置的 `.p(...)` 和 `.gap(...)` 分别优先于这两项间距。
+
 `Card` 的 `.title(...)`、`.description(...)` 和 `.action(...)` 共用标题栏，所有 `.child(...)` 共用正文，`.footer(...)` 单独占一行。用 `.header_style(...)`、`.content_style(...)` 和 `.footer_style(...)` 分别覆盖这些区域的 GPUI 样式。卡片上的 `.p(...)` 设置整体留白，分区样式优先。多次设置同一区域时，后一次只覆盖改动的属性。
 
 卡片默认保留自身尺寸，放进纵向滚动列表时不会被压扁。需要允许父容器压缩卡片时，显式设置 `.flex_shrink_1()`。给卡片指定高度后，正文自动占用标题栏、页脚和分区间距以外的可用空间。
@@ -494,21 +506,9 @@ DropdownMenu、Select、Popover 和 DatePicker 使用本帧的触发器边界定
 
 树的 `active_index()` 指向当前可见的活动项，`selected_index()` 表示业务选择。折叠父项后两者可能不同。按 Shift+F10 打开当前活动行的上下文菜单。键盘打开菜单时高亮首个可用项，可直接按 Enter 确认。右键打开时由指针位置决定高亮项。
 
+`Input`、`NumberInput` 和 `Textarea` 获得焦点后，可用 Shift+F10 在插入点打开编辑菜单。只读字段允许复制和全选。密码字段即使已显示明文也禁止复制和剪切。输入法正在组词时，Shift+F10 不会打开编辑器或外层容器的菜单。
+
 ### 动态标签页
-
-会前插、删除或重排的标签页使用稳定的 `Tab::new().id(project_id).label(name)`，同一标签栏内每个 ID 唯一。不要用翻译后的名称或当前位置作键。焦点跟随原标签，当前标签消失或禁用后，焦点优先回到可用的选中项，再选第一项可用的标签。静态标签仍可省略 ID。宿主可提供 `selected_id` 或按当前顺序提供 `selected_index`，激活时收到当前索引。见[标签页示例](../examples/gallery/src/pages/tabs.rs)。
-
-### 自定义选项和异步刷新
-
-`Select` 关闭时，如果焦点还在选项列表或搜索框中，就把焦点交还给触发器。用户已移到其他控件时，焦点保持原位。禁用打开的选择器会收起列表，跳过焦点恢复。
-
-为选项实现 `SelectableItem`，用稳定且唯一的值标识它。单选用 `SelectState::with_selected_value(items, Some(&id), cx)`，多选用 `SelectState::with_selected_values(items, &ids, cx)`。初始化只选中能在列表中找到的值。只有已保存的选项时，可以先用这些选项初始化，再加载其余数据。见[异步回填](../examples/gallery/src/pages/select/example.rs)。
-
-搜索首次输入非空查询时准备小写标签，后续查询复用。标签或语言变更后通过 `set_items` 刷新。大量多选值已经存为 `HashSet` 时可用 `with_selected_set` 或 `set_selected_set`，结果仍遵循菜单顺序。普通切片接口继续支持只实现 `PartialEq` 的值。
-
-单选模式下，`selected_indices`、`set_selected_values` 和从多选切回 `multiple(false)` 都只保留菜单顺序中的第一项匹配值。保留的缺失项排在菜单项之后。批量预选多个索引时应先调用 `.multiple(true)`。
-
-在原有状态上调用 `set_items` 会保留搜索内容和已有的高亮，尽量保留滚动位置。高亮项按值匹配，消失时选取邻近行。菜单关闭且尚无高亮时，刷新不会自动高亮第一项。打开菜单时，按菜单顺序高亮第一个已选项。菜单中没有已选项时，高亮首行。刷新和主动回填不会触发用户选择事件。`.missing_selection(...)` 控制已选值缺失时的行为。
 
 固定顺序的纯文字标签可以直接传字符串。需要图标、计数、禁用或稳定 ID 时，再传 `Tab`。单个标签可以用 `.child("通用")`，也可以继续追加 `.child(Tab::new().label("权限").disabled(true))`。
 
@@ -543,6 +543,24 @@ TabBar::new("settings")
 在横向工具栏里，标签默认按内容取宽，空间不足时可横向滚动。`Tab::count(12)` 只添加计数，`count(None)` 表示尚未加载。数字不预留位数，内容变宽时后续标签会随之移动。切换选中项不会改变标签宽度。缩窗、计数返回和普通重绘保留滚动位置，当前选中项可能暂时移出视口。进入标签栏或切换目标时，由 GPUI 将焦点项或选中项滚入视口。
 
 需要等宽标签时，用 GPUI 的 `.w_full()` 占满整行，或用 `.w(px(360.))` 指定整栏宽度。每个标签在自己的空间内居中，计数变化时相邻标签和尾部控件的位置保持稳定。空间不足时文字会省略，读屏仍能读到完整计数。
+
+会前插、删除或重排的标签页使用稳定的 `Tab::new().id(project_id).label(name)`，同一标签栏内每个 ID 唯一。不要用翻译后的名称或当前位置作键。焦点跟随原标签，当前标签消失或禁用后，焦点优先回到可用的选中项，再选第一项可用的标签。静态标签仍可省略 ID。宿主可提供 `selected_id` 或按当前顺序提供 `selected_index`，激活时收到当前索引。见[标签页示例](../examples/gallery/src/pages/tabs.rs)。
+
+### 虚拟列表定位
+
+每个视口持有一个 [`VirtualList`](../crates/base/src/scroll/virtual_list.rs)。行高相同时使用 `VirtualList::uniform()`，行高可变时传入预估行高，例如 `VirtualList::measured(px(44.))`。调用 `scroll_to_item`、`reveal` 或 `scroll_to_bottom` 后，列表在下一次预绘制时根据实际行数处理最后一个请求，索引从 0 开始。无效索引会被忽略。单独构造或测量后丢弃的列表不会消耗请求，也不会改变原视口的位置。
+
+### 自定义选项和异步刷新
+
+`Select` 关闭时，如果焦点还在选项列表或搜索框中，就把焦点交还给触发器。用户已移到其他控件时，焦点保持原位。禁用打开的选择器会收起列表，跳过焦点恢复。
+
+为选项实现 `SelectableItem`，用稳定且唯一的值标识它。单选用 `SelectState::with_selected_value(items, Some(&id), cx)`，多选用 `SelectState::with_selected_values(items, &ids, cx)`。初始化只选中能在列表中找到的值。只有已保存的选项时，可以先用这些选项初始化，再加载其余数据。见[异步回填](../examples/gallery/src/pages/select/example.rs)。
+
+搜索首次输入非空查询时准备小写标签，后续查询复用。标签或语言变更后通过 `set_items` 刷新。大量多选值已经存为 `HashSet` 时可用 `with_selected_set` 或 `set_selected_set`，结果仍遵循菜单顺序。普通切片接口继续支持只实现 `PartialEq` 的值。
+
+单选模式下，`selected_indices`、`set_selected_values` 和从多选切回 `multiple(false)` 都只保留菜单顺序中的第一项匹配值。保留的缺失项排在菜单项之后。批量预选多个索引时应先调用 `.multiple(true)`。
+
+在原有状态上调用 `set_items` 会保留搜索内容和已有的高亮，尽量保留滚动位置。高亮项按值匹配，消失时选取邻近行。菜单关闭且尚无高亮时，刷新不会自动高亮第一项。打开菜单时，按菜单顺序高亮第一个已选项。菜单中没有已选项时，高亮首行。刷新和主动回填不会触发用户选择事件。`.missing_selection(...)` 控制已选值缺失时的行为。
 
 | 策略 | 刷新结果缺少已选项时 |
 | --- | --- |
@@ -580,12 +598,8 @@ let command = cx.new(|cx| CommandState::new(groups, window, cx));
 `DatePicker` 和 `Calendar` 都支持 `.max_span_days(31)`，起止日计入天数，同一天计为一天。开始日期之后的第 31 个自然日已超限。选择早于起点的日期会重新开始选择。`.disabled_date(|day| ...)` 返回 `true` 时禁用当天，区间中间也不能包含禁用日。日历点击、键盘确认和快捷范围共用这些限制。页面在 `.on_select(...)` 中保存确认的日期并刷新视图。见[报表日期示例](../examples/gallery/src/pages/date_picker/example.rs)。
 
 ### 侧边栏导航
-### 虚拟列表定位
 
-每个视口持有一个 [`VirtualList`](../crates/base/src/scroll/virtual_list.rs)。行高相同时使用 `VirtualList::uniform()`，行高可变时传入预估行高，例如 `VirtualList::measured(px(44.))`。调用 `scroll_to_item`、`reveal` 或 `scroll_to_bottom` 后，列表在下一次预绘制时根据实际行数处理最后一个请求，索引从 0 开始。无效索引会被忽略。单独构造或测量后丢弃的列表不会消耗请求，也不会改变原视口的位置。
-
-
-侧边栏默认沿用 [shadcn/ui 的菜单配色](https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/new-york-v4/ui/sidebar.tsx#L447-L455)。悬停、按下和选中时，背景使用 `sidebar-accent`，文字与图标使用 `sidebar-accent-foreground`。
+侧边栏默认沿用 [shadcn/ui 的菜单配色](https://github.com/shadcn-ui/ui/blob/7d685c2bd1f478c9227ccf762c5724d98d15bbcd/apps/v4/registry/new-york-v4/ui/sidebar.tsx#L476-L481)。悬停、按下和选中时，背景使用 `sidebar-accent`，文字与图标使用 `sidebar-accent-foreground`。
 
 要单独设置悬停配色，可以在[主题颜色](#主题颜色)中添加 `sidebar-hover` 和 `sidebar-hover-foreground`。它们只作用于可用且未选中的菜单项，适用于多级菜单、图标栏和虚拟列表。下面的配置让选中项显示深底白字，悬停项显示浅底深色字。
 

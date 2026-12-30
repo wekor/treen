@@ -1,6 +1,6 @@
 # Treen 架构与贡献指南
 
-[各库职责](#各库职责) · [组件内部](#组件内部) · [共享行为](#共享行为) · [动画](#动画) · [添加一个组件](#添加一个组件) · [测试与基准](#测试与基准)
+[各库职责](#各库职责) · [生命周期](#生命周期) · [组件内部](#组件内部) · [共享行为](#共享行为) · [动画](#动画) · [添加一个组件](#添加一个组件) · [逐个验收组件](#逐个验收组件) · [测试与基准](#测试与基准)
 
 ## 各库职责
 
@@ -16,6 +16,13 @@
 
 宿主负责选择平台、语言、[主题](../README.md#customize-the-theme)和[应用资源](../README.md#icons-and-images)，保存业务数据与用户偏好。库代码不依赖 Gallery。工作区成员通过 [Cargo.toml](../Cargo.toml) 中的 `[workspace.dependencies]` 共享内部依赖。
 
+## 生命周期
+
+- 应用只注册一次共享服务。先确定主题和语言，再由宿主选择是否预热首屏字体。窗口的根字号应在业务构造器执行前就位，后续渲染时仍需跟随主题变化。
+- 在需要某项功能时创建它的状态。需要跨渲染保留的编辑内容由所属视图持有。[Gallery](../examples/gallery/src/pages/mod.rs) 在首次显示预览时创建编辑器，切换到代码和返回时沿用同一个实体。
+- 元素可能只被测量或被父组件丢弃。不要在构造时消耗定位请求或改写已显示内容的状态。[虚拟列表](../crates/base/src/scroll/virtual_list.rs) 等视口确定后才同步行数并处理跳转。
+- 确定状态归属时一并确定释放时机。[弹层](../crates/ui/src/overlay/layers.rs) 按根视图隔离，通知跟随窗口。根视图替换、旧实体延迟释放和窗口关闭都应有测试，尤其要检查延迟回调能否影响新页面。
+
 ## 组件内部
 
 组件默认样式主要参考 [shadcn/ui](https://ui.shadcn.com/)。配色沿用 [Neutral](https://ui.shadcn.com/r/colors/neutral.json)，按钮变体参考 [Base Nova](https://ui.shadcn.com/r/styles/base-nova/button.json)。侧边栏的悬停和选中默认共用 `sidebar-accent` 与 `sidebar-accent-foreground`。Kit 和 Zed 可用于对照桌面交互和性能。
@@ -26,19 +33,12 @@ UI 组件从 `crates/ui/src/<name>/mod.rs` 进入。小组件只需一个文件�
 
 Base 从 [lib.rs](../crates/base/src/lib.rs) 注册按键并导出公共接口。独立控件直接放在 `crates/base/src/` 下。职责单一时保留同名单文件，例如 [field.rs](../crates/base/src/field.rs)。拆分后使用同名目录，由 `mod.rs` 定义状态和公开接口。
 
+独立接入 Base 和通过 [UI 初始化窗口](../crates/ui/src/surface/keyboard.rs) 共用默认键位的安装逻辑。两层分别检查 GPUI 原始键表里的内部动作，避免把宿主屏蔽的按键当成尚未注册的默认键。UI 负责窗口遍历、上下文菜单和通知的默认键位。宿主规则保留原顺序，在相同上下文深度优先。
+
 模块内按职责拆分文件。数据模型放在 `model.rs`，独立的键盘和指针逻辑分别放在 `keys.rs` 和 `pointer.rs`。多种输入方式共同控制焦点和弹层时，可以像 [Select](../crates/base/src/select/interaction.rs) 一样把相关逻辑放在 `interaction.rs`。
 
 多个控件共用的逻辑留在对应的共享模块里。例如 [menu](../crates/base/src/menu/) 管理菜单层级和选择，[overlay](../crates/base/src/overlay/) 处理弹层的锚点与翻转。[navigation/tree.rs](../crates/base/src/navigation/tree.rs) 管理侧边栏导航分支，[tree/model.rs](../crates/base/src/tree/model.rs) 管理树控件的节点与可见行。
 
-以 Button 为例，修改按钮的外观和行为时按下表定位。
-
-| 修改内容 | 文件 |
-独立接入 Base 和通过 [UI 初始化窗口](../crates/ui/src/surface/keyboard.rs) 共用默认键位的安装逻辑。两层分别检查 GPUI 原始键表里的内部动作，避免把宿主屏蔽的按键当成尚未注册的默认键。UI 负责窗口遍历、上下文菜单和通知的默认键位。宿主规则保留原顺序，在相同上下文深度优先。
-
-| --- | --- |
-| 构造参数、标签、图标和事件接口 | [button/mod.rs](../crates/ui/src/button/mod.rs) |
-| 图标与文字的排列、加载状态和焦点环的绘制 | [button/view.rs](../crates/ui/src/button/view.rs) |
-| 主按钮、危险按钮等变体在悬停、按下和选中时的配色 | [button/variant.rs](../crates/ui/src/button/variant.rs) |
 普通树直接用 `TreeState::new(cx).items(items)`。同步全量更新用 `set_items(items, cx)`，每次重建节点和 ID 索引，复用容量合适的缓冲区。清空树时释放全部模型存储。可见行单独分配，换成大部分目录折叠的树时也能释放多余的行索引。
 
 添加子节点时，非空目录累计子树的节点数和初始可见行数。安装时只需汇总根目录的计数，就能为整个模型预留空间。按前序写入节点时同时建立 ID 索引，记录每个分支的结束位置。生成可见行时直接跳过折叠分支，按 ID 定位隐藏节点时仍可沿父链展开。节点 ID 应在整棵树中唯一。
@@ -47,6 +47,13 @@ Base 从 [lib.rs](../crates/base/src/lib.rs) 注册按键并导出公共接口�
 
 [设备树示例](../examples/gallery/src/pages/tree/devices.rs) 只加载一次，任务通过弱引用更新原来的树。需要反复刷新的宿主应在新请求开始时取消旧的回写任务，或在结果返回时检查请求版本。请求次序和加载提示由宿主管理。
 
+以 Button 为例，修改按钮的外观和行为时按下表定位。
+
+| 修改内容 | 文件 |
+| --- | --- |
+| 构造参数、标签、图标和事件接口 | [button/mod.rs](../crates/ui/src/button/mod.rs) |
+| 图标与文字的排列、加载状态和焦点环的绘制 | [button/view.rs](../crates/ui/src/button/view.rs) |
+| 主按钮、危险按钮等变体在悬停、按下和选中时的配色 | [button/variant.rs](../crates/ui/src/button/variant.rs) |
 | 复制到剪贴板和复制后的短暂反馈 | [button/copy.rs](../crates/ui/src/button/copy.rs) |
 | 按钮渲染和交互测试 | [button/tests.rs](../crates/ui/src/button/tests.rs) |
 | 按钮、链接和可点击行的键盘激活与无障碍行为 | [base/src/interaction/pressable.rs](../crates/base/src/interaction/pressable.rs) 和[行为测试](../crates/base/src/interaction/tests/pressable.rs) |
@@ -102,6 +109,19 @@ Base 从 [lib.rs](../crates/base/src/lib.rs) 注册按键并导出公共接口�
 4. 在 [catalog.rs](../examples/gallery/src/catalog.rs) 按英文标题登记页面，更新数量测试。简单示例使用 `example!`，需要分别生成预览和代码时使用 `variant`。
 5. 如需完整程序，参照 [Table](../examples/gallery/src/pages/table/mod.rs) 将同一份 `example.rs` 用于预览、复制和独立运行，并在 [Gallery 清单](../examples/gallery/Cargo.toml) 注册 `[[example]]`。
 6. 补充行为测试和 [Gallery 交互测试](../examples/gallery/src/shell/tests/)，在仓库根目录运行 [README 中的检查](../README.md#verification)。用 `cargo run -p treen-gallery -- Button` 查看效果，将 `Button` 换成对应页面的英文标题。
+
+## 逐个验收组件
+
+每次选一个组件，从一个真实用法走完创建、显示、交互、更新和移除。先判断行为和职责，再决定是否值得优化。
+
+| 验收项 | 需要回答的问题 | Button 的检查方法 |
+| --- | --- | --- |
+| 用法和行为 | 调用方必须提供什么？哪些状态由组件自己管理？ | 对照 Gallery 的普通按钮和复制按钮。检查指针、键盘、禁用、焦点环、读屏名称及复制反馈。 |
+| 职责和生命周期 | 哪一层创建状态？谁触发更新？移除后谁释放资源？ | GPUI 负责布局和事件分发，Base 的 `Pressable` 处理激活和焦点，UI 绘制按钮。复制确认由对应按钮持有，移除时取消计时。 |
+| 成本归属 | 哪些工作只在首次使用发生？哪些随按钮数量或更新次数增长？ | 分别测空页面、可点击的 GPUI 元素、`Pressable` 和完整按钮。用一组按钮复测，记录只更新其中一个时相邻按钮的构建次数。 |
+| 取舍 | 哪项开销影响了用户？改动后还有哪些代价？ | 分开看首次使用、连续交互、复位和卸载。复核外观、键盘和无障碍行为。收益小且实现更复杂时，保留简单写法。 |
+
+对照 Kit 和 Zed 时，先在相同 GPUI 父视图中测组件，再按各自的接入方式测完整路径。记录初始化、窗口根视图、首次字体解析和组件挂载各自的计时范围。两组数据都保留，避免把提前完成的工作算成节省。只有多个组件确实共享相同行为和释放时机，才考虑提取共享实现。
 
 ## 测试与基准
 

@@ -4,7 +4,14 @@ Treen themes define colors, typography, spacing, control sizes, and motion prefe
 
 Apps that depend on [`treen`](https://github.com/wekor/treen) can call `treen::theme::apply(source, cx)?` with a path, JSON text, a JSON object, or an editable `ThemeConfig`. Use `cx.theme()` to borrow the active theme. The `resolve()` method prepares a read-only `Theme` that you can clone and apply later.
 
-Both presets extend the [shadcn/ui Neutral palette](https://ui.shadcn.com/r/colors/neutral.json) to 38 built-in colors. Use the same `colors` object for overrides and application-specific names. Names are case-sensitive, and dots are part of the name.
+Both presets extend the [shadcn/ui Neutral palette](https://ui.shadcn.com/r/colors/neutral.json) to 38 built-in colors.
+
+Both presets use the font's default OpenType features for ordinary text, tables and tab counts.
+Number inputs use tabular digits when the inherited feature set is empty. An explicit feature set takes priority.
+Set `"features": {"tnum": 1}` under `tokens.font` for tabular digits throughout the window, or use
+`"features": {"tnum": 0}` to disable them.
+
+Use the same `colors` object for overrides and application-specific names. Names are case-sensitive, and dots are part of the name.
 
 ```rust
 use treen_theme::ThemeConfig;

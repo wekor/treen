@@ -148,7 +148,7 @@ impl RenderOnce for Checkbox {
         if let Some(style) = self.style {
             root.style().refine(&style);
         }
-        root.children(self.children)
+        RenderOnce::render(root.children(self.children), window, cx)
     }
 }
 

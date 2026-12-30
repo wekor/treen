@@ -47,6 +47,24 @@ impl Separator {
 impl RenderOnce for Separator {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
+        let Some((id, label)) = self.label else {
+            // A parent can stretch the cross axis. Keep the rule centered and one pixel thick.
+            let color = t.border;
+            let axis = self.axis;
+            let line = canvas(
+                |_, _, _| (),
+                move |bounds, (), window, _| {
+                    let size = bounds.size.apply_along(axis.invert(), |_| BORDER_WIDTH);
+                    window.paint_quad(fill(Bounds::centered_at(bounds.center(), size), color));
+                },
+            )
+            .flex_none();
+            return match axis {
+                Axis::Horizontal => line.w_full().min_h(BORDER_WIDTH),
+                Axis::Vertical => line.h_full().min_w(BORDER_WIDTH),
+            }
+            .into_any_element();
+        };
         let rule = || {
             let line = div().flex_1().bg(t.border);
             match self.axis {
@@ -59,28 +77,24 @@ impl RenderOnce for Separator {
             Axis::Horizontal => row.w_full().min_h(BORDER_WIDTH),
             Axis::Vertical => row.flex_col().h_full().min_w(BORDER_WIDTH),
         };
-        match self.label {
-            None => row,
-            Some((id, label)) => {
-                let text = if window.is_a11y_active() {
-                    Text::new(id, label)
-                } else {
-                    Text::new_inaccessible(label)
-                };
-                let caption = match self.axis {
-                    Axis::Horizontal => div().px(t.space().s8).py(t.space().s4),
-                    Axis::Vertical => div().py(t.space().s8),
-                };
-                row.child(
-                    caption
-                        .text_size(t.typography().small.text_size())
-                        .line_height(relative(t.typography().small.line_height))
-                        .text_color(t.muted_foreground)
-                        .child(text),
-                )
-                .child(rule())
-            }
-        }
+        let text = if window.is_a11y_active() {
+            Text::new(id, label)
+        } else {
+            Text::new_inaccessible(label)
+        };
+        let caption = match self.axis {
+            Axis::Horizontal => div().px(t.space().s8).py(t.space().s4),
+            Axis::Vertical => div().py(t.space().s8),
+        };
+        row.child(
+            caption
+                .text_size(t.typography().small.text_size())
+                .line_height(relative(t.typography().small.line_height))
+                .text_color(t.muted_foreground)
+                .child(text),
+        )
+        .child(rule())
+        .into_any_element()
     }
 }
 
@@ -114,6 +128,14 @@ mod tests {
                         .on_children_prepainted(|children, _, _| {
                             assert_eq!(children[0].size, size(px(1.), px(24.)));
                         }),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .w(px(33.))
+                        .h(px(24.))
+                        .child(Separator::vertical()),
                 )
                 .on_children_prepainted(|rows, _, _| {
                     assert_eq!(rows[0].size, size(px(160.), px(1.)));
@@ -158,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn horizontal_rules_stay_one_pixel_high_and_center_in_stretched_rows() {
+    fn plain_rules_stay_one_pixel_thick_and_center_in_stretched_containers() {
         let mut app = themed_app();
         let (_, cx) = app.add_window_view(|_, _| Rules);
         cx.update(|w, cx| {
@@ -186,6 +208,13 @@ mod tests {
             let empty = lines.next().unwrap().bounds;
             let bottom = lines.next().unwrap().bounds;
             assert_eq!((bottom.origin.y - empty.bottom()).as_f32() / w.scale_factor(), 32.);
+            for x in [0., 16.] {
+                let line = lines.next().unwrap().bounds;
+                assert_eq!(line.origin.x.as_f32() / w.scale_factor(), x);
+                assert_eq!(line.size.width.as_f32() / w.scale_factor(), 1.);
+                assert_eq!(line.size.height.as_f32() / w.scale_factor(), 24.);
+            }
+            assert!(lines.next().is_none());
         });
     }
 }

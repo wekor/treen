@@ -69,6 +69,31 @@ fn ensure_theme(cx: &mut App) {
     }
 }
 
+/// Prepare the theme's tabular digits in the background while GPUI opens a window.
+///
+/// Call once after applying the host theme and before opening a window that starts
+/// with a number input. Without a theme this installs the default, just like
+/// [`init`]. Other windows can leave font loading to GPUI.
+pub fn prewarm_tabular_numbers(cx: &mut App) {
+    ensure_theme(cx);
+    let theme = cx.theme().font();
+    let features = crate::style::tabular_numbers(theme.features.clone());
+    if !features
+        .tag_value_list()
+        .iter()
+        .any(|(tag, value)| tag == "tnum" && *value != 0)
+    {
+        return;
+    }
+
+    let mut digits = font(theme.family.clone());
+    digits.weight = theme.body().weight;
+    digits.features = features;
+    let text_system = cx.text_system().clone();
+    cx.background_spawn(async move { text_system.prewarm_fonts(&[digits]) })
+        .detach();
+}
+
 pub(super) fn ensure_app(cx: &mut App) {
     ensure_theme(cx);
     keyboard::ensure_bindings(cx);

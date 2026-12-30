@@ -183,7 +183,7 @@ pub use slider::Slider;
 pub use spinner::Spinner;
 pub use stepper::{Stepper, StepperItem};
 pub use style::{Sizable, Size, focus_ring, focus_visible, halo, soft_shadow, surface_shadow};
-pub use surface::{WindowHandle, init, transparent_surface};
+pub use surface::{WindowHandle, init, prewarm_tabular_numbers, transparent_surface};
 pub use switch::Switch;
 #[allow(deprecated)]
 pub use tabs::count_tabs;

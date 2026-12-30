@@ -1,7 +1,10 @@
 //! A named loader icon that stays still when the system requests reduced motion.
 
+mod loader;
+
 use crate::{ActiveTheme as _, Icon, IconName, Sizable, Size};
 use gpui::*;
+use loader::AnimatedLoader;
 
 /// An indeterminate progress indicator that inherits the surrounding text color.
 #[derive(IntoElement)]
@@ -63,25 +66,22 @@ impl RenderOnce for Spinner {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let color = self.color.unwrap_or_else(|| window.text_style().color);
         let icon = if let Some(rotation) = rotation(cx) {
-            // GPUI rotates the painted sprite without rebuilding its parent view.
-            svg()
-                .data(IconName::Loader.svg())
-                .size(self.size.icon_length(cx.theme()))
-                .flex_shrink_0()
-                .text_color(color)
-                .with_timed_transformation(rotation)
-                .into_any_element()
+            AnimatedLoader::new(self.size.icon_length(cx.theme()), color, rotation, cx).into_any_element()
         } else {
             Icon::new(IconName::Loader)
                 .with_size(self.size)
                 .text_color(color)
                 .into_any_element()
         };
-        div()
-            .id(self.id)
-            .role(Role::ProgressIndicator)
-            .aria_label(crate::tr("common.loading"))
-            .child(icon)
+        if window.is_a11y_active() {
+            treen_base::feedback::progress(self.id, Some(crate::tr("common.loading").into()), None, window)
+                .flex_none()
+                .size(self.size.icon_length(cx.theme()))
+                .child(icon)
+                .into_any_element()
+        } else {
+            icon
+        }
     }
 }
 
@@ -141,6 +141,10 @@ mod tests {
         let mut app = themed_app();
         app.update(|cx| treen_theme::apply(r#"{"tokens":{"icon":{"i14":18}}}"#, cx).unwrap());
         let (_, cx) = app.add_window_view(|_, _| Loaders);
+        cx.update(|w, cx| {
+            assert!(!w.is_a11y_active());
+            w.draw(cx).clear(cx);
+        });
         cx.simulate_accessibility_activation();
         for reduced in [false, true] {
             cx.update(|w, cx| {

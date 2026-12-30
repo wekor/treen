@@ -108,31 +108,38 @@ impl RenderOnce for Switch {
             .when(self.disabled, |s| {
                 s.opacity(t.tokens().disabled_opacity).cursor_not_allowed()
             });
-        let track = div()
-            .flex_none()
-            .w(width)
-            .h(height)
-            .flex()
-            .items_center()
-            .rounded_full()
-            .border(BORDER_WIDTH)
-            .border_color(if options.invalid {
-                t.destructive
-            } else if ringed {
-                t.ring
-            } else {
-                gpui::transparent_black()
-            })
-            .bg(if self.checked { t.primary } else { t.input })
-            .shadow(control_shadow(ringed, cx))
-            .child(div().ml(x).size(diameter).rounded_full().bg(thumb));
-        match self.label {
+        let track = canvas(
+            |_, _, _| (),
+            move |bounds, _, window, _| {
+                let radius = diameter * 0.5;
+                let center = point(bounds.left() + BORDER_WIDTH + x + radius, bounds.center().y);
+                let circle = Bounds::centered_at(center, size(diameter, diameter));
+                // Match GPUI's solid background at the antialiased edge.
+                window.paint_quad(fill(circle, thumb).corner_radii(radius).border_color(thumb.opacity(0.)));
+            },
+        )
+        .flex_none()
+        .w(width)
+        .h(height)
+        .rounded_full()
+        .border(BORDER_WIDTH)
+        .border_color(if options.invalid {
+            t.destructive
+        } else if ringed {
+            t.ring
+        } else {
+            gpui::transparent_black()
+        })
+        .bg(if self.checked { t.primary } else { t.input })
+        .shadow(control_shadow(ringed, cx));
+        let control = match self.label {
             Some(label) => {
                 let metrics = LabelMetrics::new(window, t);
                 choice::row(control, track.mt(metrics.mark_margin(height)), Some(label), metrics, cx)
             }
             None => control.child(track),
-        }
+        };
+        RenderOnce::render(control, window, cx)
     }
 }
 
@@ -141,6 +148,41 @@ mod tests {
     use super::Switch;
     use crate::tests::{accessibility_nodes, press, themed_app};
     use gpui::{Context, IntoElement, Modifiers, ParentElement as _, Render, Styled as _, Window, div, point, px};
+
+    #[test]
+    fn both_thumb_sizes_stop_one_pixel_inside_the_track() {
+        struct Tracks;
+        impl Render for Tracks {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .child(Switch::new("off"))
+                    .child(Switch::new("on").checked(true))
+                    .child(Switch::new("small-off").small())
+                    .child(Switch::new("small-on").small().checked(true))
+            }
+        }
+        let mut app = themed_app();
+        let (_, cx) = app.add_window_view(|_, _| Tracks);
+        cx.update(|window, cx| {
+            cx.set_reduce_motion(true);
+            window.draw(cx).clear(cx);
+            let scale = window.scale_factor();
+            let quads = window.painted_quads();
+            for (diameter, width) in [(16., 32.), (12., 24.)] {
+                let mut positions: Vec<_> = quads
+                    .iter()
+                    .filter(|q| q.corner_radii.top_left.as_f32() == diameter * scale * 0.5)
+                    .map(|q| px(q.bounds.left().as_f32() / scale))
+                    .collect();
+                positions.sort_unstable();
+                positions.dedup();
+                assert_eq!(positions, [px(1.), px(width - diameter - 1.)]);
+            }
+        });
+    }
 
     #[test]
     fn accessible_label_and_track_share_one_switch_and_one_activation() {

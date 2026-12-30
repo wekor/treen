@@ -2,10 +2,11 @@
 //! no numeric value and shows a stationary segment when reduced motion is enabled.
 
 use std::f32::consts::TAU;
+use std::time::Instant;
 
-use crate::{ActiveTheme as _, Sizable, Size, Transition};
-use gpui::prelude::FluentBuilder as _;
+use crate::{ActiveTheme as _, Sizable, Size, Transition, animation::loading};
 use gpui::*;
+use treen_base::feedback::{percent, progress};
 
 const MAX_RING_STROKE: Pixels = px(5.);
 
@@ -22,10 +23,6 @@ pub struct Progress {
     style: StyleRefinement,
 }
 
-fn percent(value: f32) -> f32 {
-    if value.is_nan() { 0. } else { value.clamp(0., 100.) }
-}
-
 // Assistive technology reports the actual value immediately, independently of animation.
 fn indicator(
     id: ElementId,
@@ -34,19 +31,13 @@ fn indicator(
     window: &mut Window,
     cx: &mut App,
 ) -> (Stateful<Div>, f32) {
-    let root = div()
-        .id(id.clone())
-        .role(Role::ProgressIndicator)
-        .when_some(name, |d, name| d.aria_label(name))
-        .aria_min_numeric_value(0.)
-        .aria_max_numeric_value(100.)
-        .relative();
+    let root = progress(id.clone(), name, value, window).relative();
     let Some(value) = value else { return (root, 0.) };
     let motion = cx.theme().motion_tokens();
     let shown = Transition::new(motion.duration_normal)
         .with_easing(motion.easing_move)
         .sample((id, "fill"), value, window, cx);
-    (root.aria_numeric_value(f64::from(value)), percent(shown))
+    (root, percent(shown))
 }
 
 impl Progress {
@@ -106,34 +97,64 @@ impl Styled for Progress {
     }
 }
 
+fn loading_phase(id: &ElementId, window: &mut Window, cx: &App) -> f32 {
+    struct LoadingStart(Instant);
+
+    let now = cx.background_executor().now();
+    let start = window.with_global_id(id.clone(), |id, window| {
+        window.with_element_state(id, |start: Option<LoadingStart>, _| {
+            let start = start.unwrap_or(LoadingStart(now));
+            (start.0, start)
+        })
+    });
+    loading::phase(now.duration_since(start), cx.theme().motion_tokens().loading.progress)
+}
+
 impl RenderOnce for Progress {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let fill = self.color.unwrap_or(cx.theme().primary);
+        let color = self.color.unwrap_or(cx.theme().primary);
         let height = match self.size {
             Size::Size(h) => h,
             size => size.control(cx.theme()).progress_height,
         };
         let value = (!self.loading).then_some(self.value);
+        let phase = (self.loading && !cx.reduce_motion()).then(|| loading_phase(&self.id, window, cx));
         let (root, shown) = indicator(self.id, self.name, value, window, cx);
         let mut root = root.w_full().h(height).rounded_full().overflow_hidden();
         root.style().refine(&self.style);
-        let track = div().absolute().size_full().rounded_full().bg(cx.theme().muted);
-        let bar = div().absolute().top_0().left_0().h_full().rounded_full().bg(fill);
-        let bar = if !self.loading {
-            bar.w(relative(shown / 100.)).into_any_element()
-        } else if cx.reduce_motion() {
-            bar.left(relative(0.325)).right(relative(0.325)).into_any_element()
-        } else {
-            let period = cx.theme().motion_tokens().loading.progress;
-            bar.with_animation("running", Animation::new(period).repeat(), |bar, t| {
-                let trailing = AnimationPhase(t).interpolate_between_clamped(0.5..=1., 0., 1.);
-                let from = relative(ease_in_out(trailing));
-                let to = relative(ease_in_out(1. - t));
-                bar.when(t > 0.5, |b| b.left(from)).right(to)
-            })
-            .into_any_element()
-        };
-        root.child(track).child(bar)
+        // Like the ring, the segment is paint inside a single layout box.
+        let track = canvas(
+            |_, _, _| (),
+            move |bounds, (), window, cx| {
+                if !loading::visible(bounds, window) {
+                    return;
+                }
+                let (start, end) = if let Some(t) = phase {
+                    // The segment can be clipped while the track is still visible.
+                    loading::request_frame(window, cx);
+                    let trailing = AnimationPhase(t).interpolate_between_clamped(0.5..=1., 0., 1.);
+                    (ease_in_out(trailing), 1. - ease_in_out(1. - t))
+                } else if self.loading {
+                    (0.325, 0.675)
+                } else {
+                    (0., shown / 100.)
+                };
+                if end > start {
+                    // Use the painted edges to cap the radius of very short segments.
+                    let edge = |fraction| window.pixel_snap(bounds.left() + bounds.size.width * fraction);
+                    let mut bar = bounds;
+                    bar.origin.x = edge(start);
+                    bar.size.width = edge(end) - bar.origin.x;
+                    let radius = bar.size.width.min(bar.size.height) / 2.;
+                    window.paint_quad(fill(bar, color).corner_radii(radius).border_color(color.opacity(0.)));
+                }
+            },
+        )
+        .absolute()
+        .size_full()
+        .rounded_full()
+        .bg(cx.theme().muted);
+        root.child(track)
     }
 }
 
@@ -359,6 +380,32 @@ mod tests {
                     .bounds
                     .map(|v| px(v.as_f32() / w.scale_factor()));
                 assert_eq!((bar.left(), bar.size.width), (px(left), px(width)));
+            });
+        }
+    }
+
+    #[test]
+    fn a_short_segment_keeps_its_round_ends_inside_the_painted_width() {
+        let mut app = themed_app();
+        let (_, cx) = app.add_window_view(|_, _| Meters {
+            value: 1.1,
+            loading: false,
+        });
+        for scale in [1., 1.5, 2.] {
+            cx.simulate_scale_factor_change(scale);
+            cx.update(|w, cx| {
+                cx.set_reduce_motion(true);
+                w.refresh();
+                w.draw(cx).clear(cx);
+                let bar = w
+                    .painted_quads()
+                    .into_iter()
+                    // GPUI may split off a square interior from the rounded edges.
+                    .find(|q| {
+                        q.background.as_solid() == Some(cx.theme().primary) && q.corner_radii.top_left.as_f32() > 0.
+                    })
+                    .unwrap();
+                assert_eq!(bar.corner_radii.top_left.as_f32() * 2., bar.bounds.size.width.as_f32());
             });
         }
     }

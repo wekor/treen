@@ -43,6 +43,38 @@ fn repeated_cards_keep_their_text_and_caller_styles() {
 }
 
 #[test]
+fn entering_cards_hide_the_outline_and_custom_shadows_until_the_fill_is_opaque() {
+    use gpui::{AppContext as _, BoxShadow};
+
+    let mut app = themed_app();
+    let owner = app.update(|cx| cx.new(|_| ()));
+    app.add_empty_window().update(|w, cx| {
+        cx.set_reduce_motion(false);
+        owner.update(cx, |_, cx| {
+            let duration = cx.theme().motion_tokens().entrance.duration;
+            let outline = crate::style::surface_ring(cx);
+            let custom = BoxShadow::new(px(0.), px(4.), cx.theme().foreground.opacity(0.2)).blur_radius(px(3.));
+            let mut sample = |card: Card, elapsed| {
+                crate::begin_entrance(cx.background_executor().now() - elapsed, w, cx);
+                let mut panel = card.layout(div(), false, w, cx);
+                let style = panel.style();
+                (style.opacity.unwrap_or(1.), style.box_shadow.take().unwrap_or_default())
+            };
+            let with_shadow = || Card::new().border_1().shadow(vec![custom.clone()]);
+            for card in [Card::new(), with_shadow()] {
+                let (opacity, shadows) = sample(card, duration / 4);
+                assert!(opacity > 0. && opacity < 1.);
+                assert!(shadows.is_empty());
+            }
+            assert_eq!(sample(Card::new(), duration), (1., vec![outline]));
+            assert_eq!(sample(with_shadow(), duration), (1., vec![custom]));
+            assert!(sample(Card::new().shadow_none(), duration).1.is_empty());
+            assert!(sample(Card::new().border_1(), duration).1.is_empty());
+        });
+    });
+}
+
+#[test]
 fn explicit_borders_use_the_theme_or_the_callers_color() {
     struct Cards;
     impl Render for Cards {

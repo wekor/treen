@@ -12,6 +12,7 @@ use catalog::Component;
 use shell::Gallery;
 use treen::gpui::*;
 use treen::rust_i18n;
+use treen::theme::ActiveTheme as _;
 
 rust_i18n::i18n!("locales", fallback = "en");
 
@@ -21,11 +22,27 @@ fn tr(key: &str) -> SharedString {
     rust_i18n::t!(key).into_owned().into()
 }
 
+fn prewarm_first_window(initial: Option<Component>, cx: &mut App) {
+    if matches!(initial, None | Some(Component::NumberInput)) {
+        treen::prewarm_tabular_numbers(cx);
+        return;
+    }
+
+    let theme = cx.theme().font();
+    let mut body = font(theme.family.clone());
+    body.weight = theme.body().weight;
+    body.features = theme.features.clone();
+    let text_system = cx.text_system().clone();
+    cx.background_spawn(async move { text_system.prewarm_fonts(&[body]) })
+        .detach();
+}
+
 fn main() {
     let initial = std::env::args().nth(1).and_then(|name| Component::from_title(&name));
     let app = treen::application().with_assets(assets::source());
     app.run(move |cx| {
         shell::apply_gallery_theme(treen::theme::ThemeAppearance::Light, cx);
+        prewarm_first_window(initial, cx);
         treen::set_locale("zh-CN", cx);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         cx.activate(true);
