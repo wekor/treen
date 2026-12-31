@@ -58,7 +58,7 @@ pub use motion::Transition;
 pub use navigation::{
     NavigationBranch, NavigationItem, NavigationLayout, NavigationLevel, NavigationRow, NavigationTree, OnTabSelect,
     PageItem, Pagination, TabList, TabListParts, TabSelection, Typeahead, current_destination, navigation_list,
-    tab_list, tab_list_with_ids, tab_panel, virtual_navigation,
+    tab_list, tab_list_with_ids, tab_panel, virtual_navigation, virtual_navigation_view,
 };
 pub use overlay::{
     Modal, ModalFocus, ModalScope, POPUP_PRIORITY, PopoverChange, PopoverState, PopupAction, anchored_popover,

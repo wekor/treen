@@ -4,26 +4,29 @@ use treen::gpui::prelude::FluentBuilder as _;
 use treen::gpui::*;
 use treen::rust_i18n;
 use treen::theme::{ActiveTheme as _, ThemeAppearance};
-use treen::{Button, ButtonVariants as _, Icon, IconName, Sidebar, SidebarItem, Sizable as _, Switch};
+use treen::{Button, ButtonVariants as _, Icon, IconName, Sidebar, SidebarItem, Sizable as _, Switch, VirtualSidebar};
 
 use super::{Component, Examples, Gallery};
 use crate::{TITLE, tr};
 
 impl Gallery {
-    fn nav_row(&self, entry: Option<Component>, cx: &Context<Self>) -> SidebarItem {
-        let name = entry.map_or_else(|| tr("all_components"), |item| item.title().into());
-        SidebarItem::new(entry.map_or("all-components", Component::title), name)
-            .icon(entry.map_or(IconName::LayoutGrid, Component::icon))
-            .active(self.page == entry)
-            .on_click(cx.listener(move |this, _, w, cx| {
-                if entry.is_none() && !this.search.read(cx).value().is_empty() {
-                    this.search.update(cx, |field, cx| field.replace_all("", w, cx));
-                }
-                this.navigate(entry, cx);
-            }))
+    pub(super) fn nav_items(items: &[Component], cx: &Context<Self>) -> std::rc::Rc<[SidebarItem]> {
+        items
+            .iter()
+            .map(|&item| {
+                SidebarItem::new(item.title(), SharedString::new_static(item.title()))
+                    .icon(item.icon())
+                    .on_click(cx.listener(move |this, _, _, cx| this.navigate(Some(item), cx)))
+            })
+            .collect()
     }
 
-    pub(super) fn sidebar(&self, cx: &mut Context<Self>) -> Sidebar {
+    pub(super) fn active_index(&self) -> Option<usize> {
+        let page = self.page?;
+        self.filtered.iter().position(|item| *item == page)
+    }
+
+    pub(super) fn sidebar(&self, cx: &mut Context<Self>) -> VirtualSidebar {
         let t = cx.theme();
         let collapsed = self.sidebar_collapsed;
         let height = t.controls().md.height;
@@ -81,7 +84,15 @@ impl Gallery {
                     .child(trigger),
             )
             .child(
-                self.nav_row(None, cx)
+                SidebarItem::new("all-components", tr("all_components"))
+                    .icon(IconName::LayoutGrid)
+                    .active(self.page.is_none())
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        if !this.search.read(cx).value().is_empty() {
+                            this.search.update(cx, |field, cx| field.replace_all("", w, cx));
+                        }
+                        this.navigate(None, cx);
+                    }))
                     .badge(self.filtered.len().to_string())
                     .into_button(collapsed, cx),
             )
@@ -118,13 +129,13 @@ impl Gallery {
                     .child(div().flex_1().min_w_0().truncate().child(label))
             })
             .child(toggle);
-        Sidebar::new("component-navigation")
+        Sidebar::virtualized("component-navigation", self.nav_items.clone())
+            .when_some(self.active_index(), |bar, index| bar.active_index(index))
             .accessibility_label(tr("all_components"))
             .collapsed(collapsed)
             .track_scroll(&self.nav)
             .header(header)
             .content_style(|s| s.p(t.space().s8))
-            .items(self.filtered.iter().map(|&item| self.nav_row(Some(item), cx)))
             .footer(footer)
     }
 
@@ -144,10 +155,7 @@ impl Gallery {
             .gap(t.space().s12)
             .child(treen::Typography::h1(title).font_weight(FontWeight::SEMIBOLD));
         let mut actions = div().flex().items_center().gap(t.space().s4).flex_none();
-        if let Some(at) = self
-            .page
-            .and_then(|page| self.filtered.iter().position(|item| *item == page))
-        {
+        if let Some(at) = self.active_index() {
             for (id, icon, index) in [
                 ("previous", IconName::ChevronLeft, at.checked_sub(1)),
                 ("next", IconName::ChevronRight, Some(at + 1)),

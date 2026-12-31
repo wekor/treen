@@ -14,7 +14,7 @@ pub use pagination::{PageItem, Pagination};
 pub use tabs::{OnTabSelect, TabList, TabListParts, TabSelection, tab_list, tab_list_with_ids, tab_panel};
 pub use tree::{NavigationBranch, NavigationLayout, NavigationLevel, NavigationTree};
 pub use typeahead::Typeahead;
-pub use virtual_navigation::virtual_navigation;
+pub use virtual_navigation::{virtual_navigation, virtual_navigation_view};
 
 use crate::Pressable;
 use gpui::{ElementId, StatefulInteractiveElement};

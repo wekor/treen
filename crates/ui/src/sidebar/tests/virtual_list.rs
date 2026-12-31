@@ -2,6 +2,7 @@ use super::*;
 
 struct LongNavigation {
     pages: Rc<[SidebarItem]>,
+    scroll: crate::VirtualSidebarScrollHandle,
     active: Option<usize>,
     opened: Vec<usize>,
     collapsed: bool,
@@ -20,6 +21,7 @@ impl LongNavigation {
             .collect();
         Self {
             pages,
+            scroll: Default::default(),
             active: None,
             opened: Vec::new(),
             collapsed: false,
@@ -30,6 +32,7 @@ impl LongNavigation {
 impl Render for LongNavigation {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         Sidebar::virtualized("projects", self.pages.clone())
+            .track_scroll(&self.scroll)
             .when_some(self.active, |s, index| s.active_index(index))
             .accessibility_label("Projects")
             .collapsed(self.collapsed)
@@ -41,6 +44,37 @@ impl Render for LongNavigation {
                 })),
             )
     }
+}
+
+#[test]
+fn virtual_sidebar_reveals_host_requests_once_without_moving_focus() {
+    let mut app = themed_app();
+    let (view, cx) = app.add_window_view(|_, cx| {
+        let view = LongNavigation::new(cx);
+        view.scroll.scroll_to_item(400);
+        view
+    });
+    cx.simulate_accessibility_activation();
+    cx.update(|w, cx| {
+        let scroll = view.read(cx).scroll.clone();
+        w.draw(cx).clear(cx);
+        let initial = mounted_pages(w);
+        assert!(initial.contains(&399) && initial.contains(&400));
+        let state = scroll.list_state().unwrap();
+        state.scroll_to(Default::default());
+        w.refresh();
+        w.draw(cx).clear(cx);
+        assert!(mounted_pages(w).contains(&0));
+        scroll.scroll_to_item(499);
+        w.refresh();
+        w.draw(cx).clear(cx);
+        assert!(mounted_pages(w).contains(&499));
+        assert!(w.focused(cx).is_none());
+        scroll.scroll_to_item(500);
+        w.refresh();
+        w.draw(cx).clear(cx);
+        assert!(mounted_pages(w).contains(&499));
+    });
 }
 
 fn mounted_pages(window: &Window) -> Vec<usize> {

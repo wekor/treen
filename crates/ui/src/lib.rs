@@ -193,7 +193,7 @@ pub use scrollbar::{ScrollableElement, Scrollbar};
 pub use select::{MissingSelection, Select, SelectEvent, SelectItem, SelectState, SelectableItem};
 pub use separator::Separator;
 pub use sheet::{Sheet, SheetSide, cancel_sheet, close_sheet, open_sheet};
-pub use sidebar::{Sidebar, SidebarItem, VirtualSidebar};
+pub use sidebar::{Sidebar, SidebarItem, VirtualSidebar, VirtualSidebarScrollHandle};
 pub use skeleton::{
     Skeleton, figure_line, or_bar, or_figure, skeleton_bar, skeleton_block, skeleton_control, text_line,
 };

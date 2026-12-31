@@ -8,8 +8,11 @@ pub use item::SidebarItem;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use std::rc::Rc;
-use treen_base::{NavigationRow as Row, NavigationTree, navigation_list, scroll_bounce, virtual_navigation};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+use treen_base::{NavigationRow as Row, NavigationTree, navigation_list, scroll_bounce, virtual_navigation_view};
 
 use crate::style::{SectionStyle, refine_section};
 use crate::{ActiveTheme as _, Button, ButtonVariants as _, IconName, Sizable as _, Size, tr};
@@ -34,6 +37,37 @@ pub struct SidebarRows {
 pub struct VirtualRows {
     items: Rc<[SidebarItem]>,
     active: Option<usize>,
+    scroll: Option<VirtualSidebarScrollHandle>,
+}
+
+/// Scroll a virtual sidebar independently of the current page and keyboard focus.
+/// Keep one handle per sidebar and attach it with [`VirtualSidebar::track_scroll`].
+#[derive(Clone, Default)]
+pub struct VirtualSidebarScrollHandle(Rc<VirtualScroll>);
+
+#[derive(Default)]
+struct VirtualScroll {
+    list: RefCell<Option<ListState>>,
+    reveal: Cell<Option<usize>>,
+}
+
+impl VirtualSidebarScrollHandle {
+    /// Reveal a zero-based row on the next render. Invalid indices are ignored.
+    pub fn scroll_to_item(&self, index: usize) {
+        self.0.reveal.set(Some(index));
+    }
+
+    /// The GPUI list from the most recent render.
+    pub fn list_state(&self) -> Option<ListState> {
+        self.0.list.borrow().clone()
+    }
+
+    fn bind(&self, list: &ListState, viewport: &treen_base::VirtualList) {
+        self.0.list.replace(Some(list.clone()));
+        if let Some(index) = self.0.reveal.take() {
+            viewport.reveal(index);
+        }
+    }
 }
 
 /// A sidebar that builds only the visible buttons and the focused button.
@@ -107,7 +141,14 @@ impl Sidebar {
     /// let sidebar = Sidebar::virtualized("pages", pages.clone()).active_index(3).header("Pages");
     /// ```
     pub fn virtualized(id: impl Into<ElementId>, items: Rc<[SidebarItem]>) -> VirtualSidebar {
-        Sidebar::with_body(id, VirtualRows { items, active: None })
+        Sidebar::with_body(
+            id,
+            VirtualRows {
+                items,
+                active: None,
+                scroll: None,
+            },
+        )
     }
 
     /// A localized toggle for a left sidebar. Use its click handler to change
@@ -193,6 +234,12 @@ impl Sidebar {
 }
 
 impl VirtualSidebar {
+    /// Connect a persistent scroll handle to the virtual list.
+    pub fn track_scroll(mut self, scroll: &VirtualSidebarScrollHandle) -> Self {
+        self.body.scroll = Some(scroll.clone());
+        self
+    }
+
     /// Set the current page without rebuilding the snapshot. Overrides the
     /// items' active flags. An out-of-range index leaves no current page.
     pub fn active_index(mut self, index: usize) -> Self {
@@ -343,7 +390,7 @@ impl Body for SidebarRows {
 impl Body for VirtualRows {
     fn render(self, id: &ElementId, layout: &Layout, window: &mut Window, cx: &mut App) -> Div {
         let rail = layout.rail;
-        let (body, scroll) = virtual_navigation(
+        let (body, scroll, viewport) = virtual_navigation_view(
             (id.clone(), "content").into(),
             self.items,
             self.active,
@@ -352,6 +399,9 @@ impl Body for VirtualRows {
             cx,
             move |item, active, cx| item.clone().active(active).into_button(rail, cx),
         );
+        if let Some(handle) = self.scroll {
+            handle.bind(&scroll, &viewport);
+        }
         layout.body(body.size_full(), &scroll)
     }
 }

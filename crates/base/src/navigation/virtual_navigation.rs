@@ -219,12 +219,27 @@ pub fn virtual_navigation<T: AsRef<NavigationItem> + 'static>(
     cx: &mut App,
     button: impl Fn(&T, bool, &App) -> Pressable + 'static,
 ) -> (Stateful<Div>, ListState) {
+    let (root, list, _) = virtual_navigation_view(id, items, active, height, window, cx, button);
+    (root, list)
+}
+
+/// Like [`virtual_navigation`], with the viewport for scroll requests that must
+/// resolve against this frame's bounds, including the first layout.
+pub fn virtual_navigation_view<T: AsRef<NavigationItem> + 'static>(
+    id: ElementId,
+    items: Rc<[T]>,
+    active: Option<usize>,
+    height: Pixels,
+    window: &mut Window,
+    cx: &mut App,
+    button: impl Fn(&T, bool, &App) -> Pressable + 'static,
+) -> (Stateful<Div>, ListState, VirtualList) {
     window.with_global_id(id.clone(), |scope, window| {
         window.with_element_state(scope, |prev: Option<Viewport<T>>, window| {
             let mut view = prev.unwrap_or_else(|| Viewport::new(height, cx));
             view.sync(items, active, height, window, cx);
             let root = view.render(id, active, button);
-            ((root, view.list.clone()), view)
+            ((root, view.list.clone(), view.viewport.clone()), view)
         })
     })
 }
