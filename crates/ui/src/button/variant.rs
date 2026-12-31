@@ -1,7 +1,7 @@
 //! Button variants and their colors in each interaction state.
 
 use gpui::{App, Hsla};
-use treen_theme::{ActiveTheme as _, StatusColor};
+use treen_theme::{ActiveTheme as _, StatusColor, Theme};
 
 use super::Button;
 
@@ -129,8 +129,7 @@ impl Button {
 }
 
 impl ColorSource {
-    fn resolve(self, variant: ButtonVariant, cx: &App) -> Option<ButtonColors> {
-        let t = cx.theme();
+    fn resolve(self, variant: ButtonVariant, t: &Theme) -> Option<ButtonColors> {
         match self {
             Self::Variant => None,
             Self::Custom(colors) => Some(colors),
@@ -189,7 +188,6 @@ enum State {
     Rest,
     Hovered,
     Pressed,
-    Selected,
 }
 
 impl State {
@@ -197,14 +195,13 @@ impl State {
         match self {
             Self::Rest => rest,
             Self::Hovered => hover,
-            Self::Pressed | Self::Selected => active,
+            Self::Pressed => active,
         }
     }
 }
 
 /// Resolve a palette for one state without storing theme colors between frames.
-fn look(variant: ButtonVariant, outline: bool, state: State, cx: &App) -> Look {
-    let t = cx.theme();
+fn look(variant: ButtonVariant, outline: bool, state: State, t: &Theme) -> Look {
     let clear = gpui::transparent_black();
     let filled = |bg, fg| Look { bg, fg, border: clear };
     // GPUI paints borders over the fill. Only explicit outlines should tint the edge again.
@@ -271,10 +268,11 @@ pub(super) struct Palette {
 
 impl Button {
     pub(super) fn palette(&self, cx: &App) -> Palette {
-        let custom = self.colors.resolve(self.variant, cx);
+        let theme = cx.theme();
+        let custom = self.colors.resolve(self.variant, theme);
         let resolve = |state| {
             let Some(colors) = custom else {
-                return look(self.variant, self.outline, state, cx);
+                return look(self.variant, self.outline, state, theme);
             };
             Look {
                 bg: state.color(colors.bg, colors.hover, colors.active),
@@ -282,11 +280,12 @@ impl Button {
                 fg: colors.fg,
             }
         };
+        let pressed = resolve(State::Pressed);
         Palette {
             rest: resolve(State::Rest),
             hovered: resolve(State::Hovered),
-            pressed: resolve(State::Pressed),
-            selected: resolve(State::Selected),
+            pressed,
+            selected: pressed,
         }
     }
 }

@@ -1,6 +1,6 @@
 //! Controlled switch with keyboard focus and caller-owned state.
 
-use std::rc::Rc;
+use std::{rc::Rc, time::Duration};
 
 use crate::animation::toggle_phase;
 use crate::style::{BORDER_WIDTH, LabelMetrics, control_shadow};
@@ -16,6 +16,8 @@ use treen_base::OnToggle;
 pub struct Switch {
     id: ElementId,
     label: Option<SharedString>,
+    tooltip: Option<SharedString>,
+    tooltip_delay: Option<Duration>,
     name: Option<SharedString>,
     checked: bool,
     small: bool,
@@ -29,6 +31,8 @@ impl Switch {
         Self {
             id: id.into(),
             label: None,
+            tooltip: None,
+            tooltip_delay: None,
             name: None,
             checked: false,
             small: false,
@@ -61,6 +65,18 @@ impl Switch {
         self
     }
 
+    /// Show a hint when the pointer hovers or the control receives keyboard focus.
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
+    /// Override the initial pointer delay for this switch.
+    pub fn tooltip_show_delay(mut self, delay: Duration) -> Self {
+        self.tooltip_delay = Some(delay);
+        self
+    }
+
     /// Override the accessible name without changing the visible label.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.name = Some(label.into());
@@ -77,6 +93,10 @@ impl Switch {
 impl RenderOnce for Switch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let mut control = treen_base::switch(self.id.clone(), self.checked, self.on_change);
+        control = control.when_some(self.tooltip.clone(), |c, text| {
+            let c = c.when_some(self.tooltip_delay, crate::Pressable::tooltip_show_delay);
+            crate::tooltip::attach(c, text, window, cx)
+        });
         let options = crate::field::control_state(false, self.disabled, false);
         let ringed = !self.disabled && choice::focus_visible(&mut control, window, cx);
         let (width, height, diameter) = if self.small {
@@ -100,7 +120,8 @@ impl RenderOnce for Switch {
             .when_some(
                 self.name
                     .or_else(|| self.label.clone())
-                    .or_else(crate::field::control_name),
+                    .or_else(crate::field::control_name)
+                    .or_else(|| self.tooltip.clone()),
                 |s, label| s.accessibility_label(label),
             )
             .flex_none()

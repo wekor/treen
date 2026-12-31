@@ -47,7 +47,10 @@ pub mod tree;
 
 pub use choice::{OnToggle, RadioOption, checkbox, radio_group, switch};
 pub use disclosure::{AccordionEntry, AccordionOptions, OnAccordionChange, accordion, disclosure};
-pub use interaction::{ClickHandlers, ControlState, LayoutDirection, Pressable, Step, control_root, pointer_tooltip};
+pub use interaction::{
+    ClickHandlers, ControlState, LayoutDirection, Pressable, Step, TooltipDefaults, TooltipGroup, control_root,
+    pointer_tooltip,
+};
 pub use menu::{MenuArrow, MenuEffect, MenuLevel, MenuPanel, MenuRow, MenuState, menu, menu_open_step};
 pub use motion::Transition;
 pub use navigation::{

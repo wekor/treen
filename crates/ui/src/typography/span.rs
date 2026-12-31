@@ -33,7 +33,7 @@ pub(super) fn inline_code(child: AnyElement, text: TextStyleRefinement) -> AnyEl
     .into_any()
 }
 
-pub(crate) fn button_label(label: SharedString) -> AnyElement {
+pub(super) fn clipped_label(label: SharedString) -> AnyElement {
     Span {
         child: label.into_any_element(),
         text: StyleRefinement::default().text_ellipsis().text,

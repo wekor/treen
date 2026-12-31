@@ -8,17 +8,41 @@ mod menus;
 mod navigation;
 mod scrolling;
 mod select;
+mod tooltip;
 mod tree;
 mod workflows;
 
 use super::{Component, Gallery};
+use serde_json::Value;
 use std::sync::Arc;
 use treen::gpui::{
     self, AnyWindowHandle, App, Entity, HeadlessAppContext, InputEvent as _, MouseButton, MouseDownEvent, MouseUpEvent,
-    NoopTextSystem, Pixels, Point, Size, Window, point, px, size,
+    NoopTextSystem, Pixels, Point, Size, TestAppContext, VisualTestContext, Window, point, px, size,
 };
 use treen::theme;
 use treen::theme::ActiveTheme as _;
+
+fn app() -> TestAppContext {
+    let app = TestAppContext::single();
+    app.update(|cx| {
+        theme::init(cx);
+        treen::base::bind_keys(cx);
+    });
+    app
+}
+
+fn nodes(cx: &mut VisualTestContext) -> Vec<Value> {
+    cx.update(|w, cx| {
+        redraw(w, cx);
+        let tree: Value = serde_json::from_str(&w.debug_a11y_tree_json().unwrap()).unwrap();
+        tree["nodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .map(|n| n["aria"].clone())
+            .collect()
+    })
+}
 
 fn open_gallery(size: Size<Pixels>) -> (HeadlessAppContext, treen::WindowHandle<Gallery>) {
     let mut app =

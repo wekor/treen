@@ -1,6 +1,6 @@
 //! Controlled checkbox with keyboard focus and caller-owned state.
 
-use std::rc::Rc;
+use std::{rc::Rc, time::Duration};
 
 use crate::animation::toggle_phase;
 use crate::field::choice;
@@ -17,6 +17,8 @@ use treen_base::OnToggle;
 pub struct Checkbox {
     id: ElementId,
     label: Option<SharedString>,
+    tooltip: Option<SharedString>,
+    tooltip_delay: Option<Duration>,
     name: Option<SharedString>,
     checked: bool,
     indeterminate: bool,
@@ -32,6 +34,8 @@ impl Checkbox {
         Self {
             id: id.into(),
             label: None,
+            tooltip: None,
+            tooltip_delay: None,
             name: None,
             checked: false,
             indeterminate: false,
@@ -45,6 +49,18 @@ impl Checkbox {
     /// Display a label beside the mark.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// Show a hint when the pointer hovers or the control receives keyboard focus.
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
+    /// Override the initial pointer delay for this checkbox.
+    pub fn tooltip_show_delay(mut self, delay: Duration) -> Self {
+        self.tooltip_delay = Some(delay);
         self
     }
 
@@ -96,6 +112,10 @@ impl RenderOnce for Checkbox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let filled = self.indeterminate || self.checked;
         let mut control = treen_base::checkbox(self.id.clone(), self.checked, self.indeterminate, self.on_change);
+        control = control.when_some(self.tooltip.clone(), |c, text| {
+            let c = c.when_some(self.tooltip_delay, crate::Pressable::tooltip_show_delay);
+            crate::tooltip::attach(c, text, window, cx)
+        });
         let options = crate::field::control_state(false, self.disabled, false);
         let ringed = !self.disabled && choice::focus_visible(&mut control, window, cx);
         // Keep the previous glyph during fade-out without creating an observed entity.
@@ -117,7 +137,8 @@ impl RenderOnce for Checkbox {
             let name = self
                 .name
                 .or_else(|| self.label.clone())
-                .or_else(crate::field::control_name);
+                .or_else(crate::field::control_name)
+                .or_else(|| self.tooltip.clone());
             control = crate::field::feedback(control, options).when_some(name, |c, l| c.accessibility_label(l));
         }
         let corners = cx.theme().radius().r6.min(LABEL_MARK_SIZE * 0.25).into();

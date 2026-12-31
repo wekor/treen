@@ -1,7 +1,6 @@
 use super::*;
-use serde_json::Value;
 use std::time::Duration;
-use treen::gpui::{Modifiers, TestAppContext, VisualTestContext};
+use treen::gpui::Modifiers;
 
 #[test]
 fn form_usage_input_is_clickable_away_from_the_center() {
@@ -284,28 +283,6 @@ fn copy_returns_the_runnable_source_for_each_page_example() {
         })
         .unwrap();
     }
-}
-
-fn app() -> TestAppContext {
-    let app = TestAppContext::single();
-    app.update(|cx| {
-        theme::init(cx);
-        treen::base::bind_keys(cx);
-    });
-    app
-}
-
-fn nodes(cx: &mut VisualTestContext) -> Vec<Value> {
-    cx.update(|w, cx| {
-        redraw(w, cx);
-        let tree: Value = serde_json::from_str(&w.debug_a11y_tree_json().unwrap()).unwrap();
-        tree["nodes"]
-            .as_object()
-            .unwrap()
-            .values()
-            .map(|n| n["aria"].clone())
-            .collect()
-    })
 }
 
 fn settle(cx: &mut VisualTestContext) {

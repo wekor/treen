@@ -3,7 +3,16 @@
 use gpui::*;
 use std::{cell::Cell, rc::Rc};
 
-use super::{control::control_with_tooltip, tooltip::TooltipBuilder};
+use super::{
+    control::{Control, PointerTooltip},
+    tooltip::{CustomHint, PointerSource, TooltipBuilder},
+    tooltip_group::{Content, TooltipGroup, Trigger},
+};
+
+enum Hint {
+    Custom(TooltipBuilder),
+    Text(TooltipGroup, SharedString),
+}
 
 type OnClick = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -35,14 +44,15 @@ impl ClickHandlers {
 #[derive(IntoElement)]
 #[must_use]
 pub struct Pressable {
-    id: ElementId,
-    root: Stateful<Div>,
+    pub(super) root: Stateful<Div>,
     focus: Option<FocusHandle>,
     tab_index: isize,
     tab_stop: bool,
     disabled: bool,
     clicks: ClickHandlers,
-    tooltip: Option<(ElementId, TooltipBuilder)>,
+    tooltip: Option<Hint>,
+    placement: Option<Anchor>,
+    delay: Option<std::time::Duration>,
     container: bool,
     stop_click_propagation: bool,
 }
@@ -55,16 +65,16 @@ impl Pressable {
 
     /// Build an action from handlers collected before its ID was known.
     pub fn with_clicks(id: impl Into<ElementId>, clicks: ClickHandlers) -> Self {
-        let id = id.into();
         Self {
-            root: div().id(id.clone()).role(Role::Button),
-            id,
+            root: div().id(id).role(Role::Button),
             focus: None,
             tab_index: 0,
             tab_stop: true,
             disabled: false,
             clicks,
             tooltip: None,
+            placement: None,
+            delay: None,
             container: false,
             stop_click_propagation: false,
         }
@@ -115,33 +125,52 @@ impl Pressable {
         self.aria_label(label)
     }
 
-    /// Rebuild a visible keyboard hint when its content key changes, for example
+    /// Rebuild a visible keyboard or Treen pointer hint when its content key changes, for example
     /// when a copy button switches from an instruction to a confirmation.
     pub fn tooltip_with_key(
         mut self,
         key: impl Into<ElementId>,
         build: impl Fn(&mut Window, &mut App) -> AnyView + 'static,
     ) -> Self {
-        self.tooltip = Some((key.into(), Box::new(build)));
+        self.tooltip = Some(Hint::Custom(Box::new(CustomHint { key: key.into(), build })));
+        self
+    }
+
+    /// Choose the preferred edge for a text or custom hint in a Treen window.
+    pub fn tooltip_placement(mut self, placement: Anchor) -> Self {
+        self.placement = Some(placement);
+        self
+    }
+
+    /// Share pointer timing with other text hints in the same window.
+    /// An explicit [`Self::tooltip_placement`] overrides the suggested placement.
+    pub fn pointer_hint(mut self, group: &TooltipGroup, text: SharedString, placement: Anchor) -> Self {
+        self.tooltip = Some(Hint::Text(group.clone(), text));
+        self.placement.get_or_insert(placement);
         self
     }
 
     /// Reuse the same focus target when drawing the ring on an inner indicator.
     pub fn focus_handle(&mut self, window: &mut Window, cx: &mut App) -> &FocusHandle {
-        self.focus.get_or_insert_with(|| stored_focus(&self.id, window, cx))
+        self.focus.get_or_insert_with(|| {
+            let id = self.root.interactivity().element_id.as_ref().expect("pressable ID");
+            stored_focus(id, window, cx)
+        })
     }
 }
 
 // Focus identity lives as long as the element. GPUI already tracks focus changes,
 // so the handle itself needs neither an entity nor an observer.
 pub(crate) fn stored_focus(id: &ElementId, window: &mut Window, cx: &mut App) -> FocusHandle {
+    window.with_global_id(id.clone(), |id, window| focus_for_id(id, window, cx))
+}
+
+fn focus_for_id(id: &GlobalElementId, window: &mut Window, cx: &mut App) -> FocusHandle {
     struct ControlFocus(FocusHandle);
 
-    window.with_global_id(id.clone(), |id, window| {
-        window.with_element_state(id, |previous: Option<ControlFocus>, _| {
-            let focus = previous.unwrap_or_else(|| ControlFocus(cx.focus_handle()));
-            (focus.0.clone(), focus)
-        })
+    window.with_element_state(id, |previous: Option<ControlFocus>, _| {
+        let focus = previous.unwrap_or_else(|| ControlFocus(cx.focus_handle()));
+        (focus.0.clone(), focus)
     })
 }
 
@@ -186,6 +215,12 @@ impl StatefulInteractiveElement for Pressable {
         self.tooltip_with_key("focus-tooltip", build)
     }
 
+    fn tooltip_show_delay(mut self, delay: std::time::Duration) -> Self {
+        self.delay = Some(delay);
+        self.root = self.root.tooltip_show_delay(delay);
+        self
+    }
+
     fn on_click(mut self, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         // Defer registration until render so a later disabled(true) blocks every handler.
         self.clicks.push(handler);
@@ -194,19 +229,51 @@ impl StatefulInteractiveElement for Pressable {
 }
 
 impl RenderOnce for Pressable {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let mut focus = self.focus.unwrap_or_else(|| stored_focus(&self.id, window, cx));
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        Control::pressable(self)
+    }
+}
+
+impl Pressable {
+    pub(super) fn bind(
+        self,
+        id: &GlobalElementId,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (Stateful<Div>, Option<PointerTooltip>) {
+        let mut focus = self.focus.unwrap_or_else(|| focus_for_id(id, window, cx));
         // A button can disable itself after activation. Keep its position in the
         // focus chain until Tab moves away, then skip it on subsequent visits.
         let mut root = self.root;
-        let mut tooltip = None;
-        if let Some((key, build)) = self.tooltip {
-            if !self.disabled && focus.is_focused(window) && window.last_input_was_keyboard() {
-                root = root.child(focus_tooltip(key, focus.clone(), build));
-            } else {
-                tooltip = Some(build);
+        let shared = |group, content| {
+            PointerTooltip::Shared(Rc::new(Trigger {
+                group,
+                content,
+                placement: self.placement.unwrap_or(Anchor::TopCenter),
+                focus: focus.downgrade(),
+                delay: self.delay,
+            }))
+        };
+        let tooltip = match self.tooltip {
+            Some(Hint::Custom(hint))
+                if !self.disabled && window.last_input_was_keyboard() && focus.is_focused(window) =>
+            {
+                root = root.child(focus_tooltip(hint, focus.clone()));
+                None
             }
-        }
+            Some(Hint::Custom(hint)) => {
+                if let Some(group) = TooltipGroup::mounted(id, window) {
+                    Some(shared(group, Content::Custom(hint)))
+                } else {
+                    let source = PointerSource::stored(id, window);
+                    let trigger = source.clone();
+                    root = root.tooltip(move |w, cx| trigger.wrap((hint.build)(w, cx), cx));
+                    Some(PointerTooltip::Standalone(source))
+                }
+            }
+            Some(Hint::Text(group, text)) => Some(shared(group, Content::Text(text))),
+            None => None,
+        };
         if !self.disabled || focus.is_focused(window) {
             focus = focus
                 .tab_index(self.tab_index)
@@ -216,7 +283,7 @@ impl RenderOnce for Pressable {
         if self.disabled {
             root = root.on_mouse_down(MouseButton::Left, super::block_primary_press);
         } else if let Some(click) = self.clicks.0 {
-            let container = self.container.then_some(self.id);
+            let container = self.container.then_some(id);
             root = if self.stop_click_propagation {
                 let root = root.on_mouse_down(MouseButton::Left, focus_on_press(focus));
                 bind_click(root, container, window, move |event, window, cx| {
@@ -230,7 +297,7 @@ impl RenderOnce for Pressable {
                 })
             };
         }
-        control_with_tooltip(root, self.disabled, tooltip)
+        (root, tooltip)
     }
 }
 
@@ -268,19 +335,16 @@ impl FocusTooltip {
     }
 }
 
-fn focus_tooltip(
-    key: ElementId,
-    focus: FocusHandle,
-    build: impl FnOnce(&mut Window, &mut App) -> AnyView + 'static,
-) -> impl IntoElement {
+fn focus_tooltip(hint: TooltipBuilder, focus: FocusHandle) -> impl IntoElement {
     canvas(
         move |bounds, window, cx| {
             if !window.content_mask().bounds.intersects(&bounds) {
                 return;
             }
-            window.with_global_id(key, |id, window| {
+            window.with_global_id(hint.key.clone(), |id, window| {
                 window.with_element_state(id, |previous: Option<FocusTooltip>, window| {
-                    let state = previous.unwrap_or_else(|| FocusTooltip::new(build(window, cx), focus, window, cx));
+                    let state =
+                        previous.unwrap_or_else(|| FocusTooltip::new((hint.build)(window, cx), focus, window, cx));
                     if !state.dismissed.get() {
                         window.set_tooltip(AnyTooltip {
                             view: state.view.clone(),
@@ -300,7 +364,7 @@ fn focus_tooltip(
 
 fn bind_click(
     mut root: Stateful<Div>,
-    container: Option<ElementId>,
+    container: Option<&GlobalElementId>,
     window: &mut Window,
     click: impl Fn(&ClickEvent, &mut Window, &mut App) + Clone + 'static,
 ) -> Stateful<Div> {
@@ -326,7 +390,7 @@ fn bind_click(
                 activate(&ClickEvent::Keyboard(event), window, cx);
             });
     }
-    let press = window.with_global_id(id, ChildPress::stored);
+    let press = ChildPress::stored(id, window);
     press.on_click(press.bind(root), click)
 }
 

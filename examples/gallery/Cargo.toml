@@ -42,5 +42,9 @@ name = "table"
 path = "src/pages/table/example.rs"
 
 [[example]]
+name = "tooltip_delay"
+path = "src/pages/tooltip/example.rs"
+
+[[example]]
 name = "transition"
 path = "src/pages/switch/example.rs"

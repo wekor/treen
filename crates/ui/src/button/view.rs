@@ -4,7 +4,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
 use super::{Button, ButtonVariant, variant::Palette};
-use crate::{ActiveTheme as _, Icon, IconName, Sizable as _, Size, Spinner, Tooltip};
+use crate::{ActiveTheme as _, Icon, IconName, Sizable as _, Size, Spinner};
 
 impl RenderOnce for Button {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -14,7 +14,10 @@ impl RenderOnce for Button {
         let disabled = self.is_disabled();
         // GPUI refreshes on focus and input modality changes. Only the
         // keyboard-focused button needs the ring's style and shadow.
-        let show_ring = !disabled && crate::style::focus_visible(self.base.focus_handle(window, cx), window);
+        let keyboard_focus = window.last_input_was_keyboard()
+            && (!disabled || self.tooltip.is_some())
+            && self.base.focus_handle(window, cx).is_focused(window);
+        let show_ring = !disabled && keyboard_focus;
         let theme = cx.theme();
         let control = self.size.control(theme);
         let height = control.height;
@@ -52,45 +55,61 @@ impl RenderOnce for Button {
         if let Some(name) = name {
             base = base.accessibility_label(name);
         }
-        let page = std::mem::take(base.style());
-        let mut button = base
-            .disabled(disabled)
+        // Resolve the defaults on a local style. The GPUI element needs only
+        // one write and caller overrides are applied last.
+        let mut style = StyleRefinement::default()
             .flex()
             .flex_shrink_0()
             .items_center()
             .justify_center()
             .gap(self.size.control_gap(theme))
-            .when(!bare, |b| {
-                b.h(height)
-                    .rounded(self.size.control_radius(theme))
-                    .border_1()
-                    .map(|b| if alone { b.w(height) } else { b.pl(left).pr(right) })
-            })
-            .when(self.compact, |b| b.px(theme.space().s4))
             .text_size(control.text_size())
             .font_weight(FontWeight::MEDIUM)
             .line_height(relative(1.25))
             .whitespace_nowrap()
             .cursor_pointer()
-            .bg(rest.bg)
-            .border_color(rest.border)
-            .text_color(rest.fg)
+            .text_color(rest.fg);
+        if !bare {
+            style = style.h(height).rounded(self.size.control_radius(theme)).border_1();
+            style = if alone {
+                style.w(height)
+            } else {
+                style.pl(left).pr(right)
+            };
+        }
+        if self.compact {
+            style = style.px(theme.space().s4);
+        }
+        let surface = if self.selected { selected } else { rest };
+        style = style.bg(surface.bg).border_color(surface.border);
+        if disabled {
+            style = style
+                .opacity(if loading { 0.8 } else { theme.tokens().disabled_opacity })
+                .cursor_default();
+            // Do not double-paint a faded fill along a matching border.
+            if same_edge {
+                style = style.border_color(clear);
+            }
+        }
+        if self.styled {
+            style.refine(base.style());
+        }
+        *base.style() = style;
+        // GPUI tracks presses even without an active style and refreshes on
+        // press. Keep caller-supplied interaction styles and standalone hosts eager.
+        let entry = crate::surface::registration(window, cx);
+        let needs_active = self.styled || entry.is_none_or(|entry| entry.may_be_pressed());
+        let button = base
+            .disabled(disabled)
             .when(interactive, |b| {
                 b.hover(move |s| {
                     let s = s.bg(hovered.bg).border_color(hovered.border).text_color(hovered.fg);
                     if bare { s.underline() } else { s }
                 })
-                .active(move |s| s.bg(pressed.bg).border_color(pressed.border).text_color(pressed.fg))
+                .when(needs_active, |b| {
+                    b.active(move |s| s.bg(pressed.bg).border_color(pressed.border).text_color(pressed.fg))
+                })
             })
-            .when(self.selected, |b| b.bg(selected.bg).border_color(selected.border))
-            .when(disabled, |b| {
-                // Do not double-paint a faded fill along a matching border.
-                b.opacity(if loading { 0.8 } else { theme.tokens().disabled_opacity })
-                    .cursor_default()
-                    .when(same_edge, |b| b.border_color(clear))
-            });
-        button.style().refine(&page);
-        let button = button
             .when(show_ring, |b| {
                 let (edge, ring) = if self.variant == ButtonVariant::Destructive {
                     (
@@ -104,7 +123,8 @@ impl RenderOnce for Button {
                 b.focus_visible(move |s| s.border_color(edge).shadow(vec![halo]))
             })
             .when_some(self.tooltip, |b, t| {
-                b.tooltip_with_key(t.clone(), move |window, cx| Tooltip::new(t.clone()).build(window, cx))
+                let hints = entry.filter(|_| !keyboard_focus).map(|entry| &entry.hints);
+                crate::tooltip::attach_hint(b, t, hints)
             })
             .children(icon)
             .when_some(self.label, |b, label| b.child(crate::typography::button_label(label)))

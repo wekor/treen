@@ -1,5 +1,12 @@
-use super::tooltip::{PointerSource, TooltipBuilder};
 use gpui::*;
+use std::rc::Rc;
+
+use super::{pressable::Pressable, tooltip::PointerSource, tooltip_group::Trigger};
+
+pub(super) enum PointerTooltip {
+    Standalone(PointerSource),
+    Shared(Rc<Trigger>),
+}
 
 /// Interaction and validation flags shared by fields and their accessible nodes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,38 +72,65 @@ pub(crate) fn block_primary_press(_: &MouseDownEvent, window: &mut Window, cx: &
 /// }
 /// ```
 pub fn control_root(root: Stateful<Div>, disabled: bool) -> AnyElement {
-    control_with_tooltip(root, disabled, None)
-}
-
-pub(super) fn control_with_tooltip(root: Stateful<Div>, disabled: bool, tooltip: Option<TooltipBuilder>) -> AnyElement {
-    if disabled || tooltip.is_some() {
+    if disabled {
         Control {
-            root,
+            root: Root::Bound(root),
             disabled,
-            tooltip,
+            tooltip: None,
         }
-        .into_any_element()
+        .into_any()
     } else {
         root.into_any_element()
     }
 }
 
-struct Control {
-    root: Stateful<Div>,
+// GPUI asks for the ID before layout. Bind once it has built the full path,
+// then keep the same div for hit testing, accessibility and painting.
+enum Root {
+    Pending(Option<Pressable>),
+    Bound(Stateful<Div>),
+}
+
+pub(super) struct Control {
+    root: Root,
     disabled: bool,
-    tooltip: Option<TooltipBuilder>,
+    tooltip: Option<PointerTooltip>,
+}
+
+impl Control {
+    pub(super) fn pressable(button: Pressable) -> Self {
+        Self {
+            disabled: button.is_disabled(),
+            root: Root::Pending(Some(button)),
+            tooltip: None,
+        }
+    }
+
+    fn root(&self) -> &Stateful<Div> {
+        match &self.root {
+            Root::Pending(button) => &button.as_ref().expect("pending pressable").root,
+            Root::Bound(root) => root,
+        }
+    }
+
+    fn bound(&mut self) -> &mut Stateful<Div> {
+        let Root::Bound(root) = &mut self.root else {
+            unreachable!("control requested before layout")
+        };
+        root
+    }
 }
 
 impl Element for Control {
-    type RequestLayoutState = (<Stateful<Div> as Element>::RequestLayoutState, Option<PointerSource>);
+    type RequestLayoutState = <Stateful<Div> as Element>::RequestLayoutState;
     type PrepaintState = <Stateful<Div> as Element>::PrepaintState;
 
     fn id(&self) -> Option<ElementId> {
-        Element::id(&self.root)
+        Element::id(self.root())
     }
 
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        self.root.source_location()
+        self.root().source_location()
     }
 
     fn request_layout(
@@ -106,6 +140,13 @@ impl Element for Control {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
+        // Reuse GPUI's element path for focus, nested presses and tooltip timing.
+        if let Root::Pending(button) = &mut self.root {
+            let button = button.take().expect("pending pressable");
+            let (root, tooltip) = button.bind(id.expect("pressable must have an ID"), window, cx);
+            self.root = Root::Bound(root);
+            self.tooltip = tooltip;
+        }
         if self.disabled
             && let Some(id) = id
         {
@@ -119,18 +160,7 @@ impl Element for Control {
                 ((), Disabled)
             });
         }
-        // The control's global ID is available now. Reuse its tracked hitbox
-        // across renders, including while GPUI waits to show the tooltip.
-        let source = self.tooltip.take().zip(id).map(|(build, id)| {
-            let source = PointerSource::stored(id, window);
-            let trigger = source.clone();
-            self.root
-                .interactivity()
-                .tooltip(move |window, cx| trigger.wrap(build(window, cx), cx));
-            source
-        });
-        let (layout, state) = self.root.request_layout(id, inspector, window, cx);
-        (layout, (state, source))
+        self.bound().request_layout(id, inspector, window, cx)
     }
 
     fn prepaint(
@@ -138,13 +168,19 @@ impl Element for Control {
         id: Option<&GlobalElementId>,
         inspector: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        (layout, source): &mut Self::RequestLayoutState,
+        layout: &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        let hit = self.root.prepaint(id, inspector, bounds, layout, window, cx);
-        if let Some(source) = source {
-            source.track(hit.as_ref().map(|hit| hit.id));
+        let hit = self.bound().prepaint(id, inspector, bounds, layout, window, cx);
+        match &self.tooltip {
+            Some(PointerTooltip::Standalone(source)) => source.track(hit.as_ref().map(|hit| hit.id)),
+            Some(PointerTooltip::Shared(trigger)) => {
+                if let Some(hit) = &hit {
+                    trigger.track(hit, window);
+                }
+            }
+            None => {}
         }
         hit
     }
@@ -154,27 +190,32 @@ impl Element for Control {
         id: Option<&GlobalElementId>,
         inspector: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        (layout, _): &mut Self::RequestLayoutState,
+        layout: &mut Self::RequestLayoutState,
         prepaint: &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.root.paint(id, inspector, bounds, layout, prepaint, window, cx);
+        if let Some(PointerTooltip::Shared(trigger)) = self.tooltip.take()
+            && let Some(hit) = prepaint.as_ref()
+        {
+            trigger.listen(hit, window);
+        }
+        self.bound().paint(id, inspector, bounds, layout, prepaint, window, cx);
     }
 
     fn a11y_role(&self) -> Option<Role> {
-        self.root.a11y_role()
+        self.root().a11y_role()
     }
 
     fn write_a11y_info(&self, node: &mut accesskit::Node) {
-        self.root.write_a11y_info(node);
+        self.root().write_a11y_info(node);
         if self.disabled {
             node.set_disabled();
         }
     }
 
     fn a11y_synthetic_children(&mut self, prepaint: &mut Self::PrepaintState, tree: &mut A11ySubtreeBuilder) {
-        Element::a11y_synthetic_children(&mut self.root, prepaint, tree);
+        Element::a11y_synthetic_children(self.bound(), prepaint, tree);
     }
 }
 

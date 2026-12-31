@@ -1,6 +1,6 @@
 //! A controlled radio renders either a standard mark and label or a single custom card.
 
-use std::rc::Rc;
+use std::{rc::Rc, time::Duration};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -16,6 +16,8 @@ use crate::style::{LABEL_MARK_SIZE, LabelMetrics};
 pub struct Radio {
     option: RadioOption,
     label: Option<SharedString>,
+    tooltip: Option<SharedString>,
+    tooltip_delay: Option<Duration>,
     children: Vec<AnyElement>,
     ring: Option<fn(&App) -> Vec<BoxShadow>>,
     style: Option<Box<StyleRefinement>>,
@@ -32,6 +34,8 @@ impl Radio {
                 on_select: None,
             },
             label: None,
+            tooltip: None,
+            tooltip_delay: None,
             children: Vec::new(),
             ring: None,
             style: None,
@@ -41,6 +45,18 @@ impl Radio {
     /// The accessible name, also shown beside the mark for a standard radio.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// Show a hint when the pointer hovers or the control receives keyboard focus.
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
+    /// Override the initial pointer delay for this option.
+    pub fn tooltip_show_delay(mut self, delay: Duration) -> Self {
+        self.tooltip_delay = Some(delay);
         self
     }
 
@@ -72,10 +88,18 @@ impl Radio {
         let RadioOption { checked, disabled, .. } = self.option;
         let focus_visible = !disabled && choice::focus_visible(&mut control, window, cx);
         let mut root = control
-            .map(|root| crate::field::feedback(root, crate::field::control_state(false, disabled, false)))
-            .when_some(self.label.clone().or_else(crate::field::control_name), |r, label| {
-                r.accessibility_label(label)
+            .when_some(self.tooltip.clone(), |c, text| {
+                let c = c.when_some(self.tooltip_delay, crate::Pressable::tooltip_show_delay);
+                crate::tooltip::attach(c, text, window, cx)
             })
+            .map(|root| crate::field::feedback(root, crate::field::control_state(false, disabled, false)))
+            .when_some(
+                self.label
+                    .clone()
+                    .or_else(crate::field::control_name)
+                    .or_else(|| self.tooltip.clone()),
+                |r, label| r.accessibility_label(label),
+            )
             .when(!disabled && !checked, |r| r.cursor_pointer())
             .when(disabled, |r| {
                 r.opacity(cx.theme().tokens().disabled_opacity).cursor_not_allowed()

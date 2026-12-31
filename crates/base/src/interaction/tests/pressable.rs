@@ -51,6 +51,41 @@ fn a_container_respects_claimed_presses_and_exposes_only_enabled_actions() {
 }
 
 #[test]
+fn reading_focus_before_layout_keeps_the_same_target_as_lazy_binding() {
+    struct Page {
+        read_early: bool,
+    }
+
+    impl Render for Page {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let mut button = Pressable::new("save");
+            if self.read_early {
+                assert!(button.focus_handle(window, cx).is_focused(window));
+            }
+            // Match Button's direct render. Returning Pressable here would
+            // introduce a separate GPUI namespace after the early read.
+            gpui::RenderOnce::render(button, window, cx)
+        }
+    }
+
+    let mut app = TestAppContext::single();
+    let (page, cx) = app.add_window_view(|_, _| Page { read_early: false });
+    cx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        w.focus_next(cx);
+        let focus = w.focused(cx).unwrap();
+        for read_early in [true, false, true] {
+            page.update(cx, |page, cx| {
+                page.read_early = read_early;
+                cx.notify();
+            });
+            w.draw(cx).clear(cx);
+            assert!(focus.is_focused(w));
+        }
+    });
+}
+
+#[test]
 fn a_control_keeps_its_own_focus_when_disabled_and_reenabled() {
     let mut app = TestAppContext::single();
     let (view, cx) = setup(&mut app, false);
