@@ -350,7 +350,7 @@ fn row(id: impl Into<ElementId>, cx: &App) -> Pressable {
 | 任务 | 参考 |
 | --- | --- |
 | 判断何时保存状态 | [回调与回填](#回调与回填) · [列表中的交互控件](#列表中的交互控件) |
-| 处理表单输入 | [校验与只读](#表单和只读输入) · [选项刷新](#自定义选项和异步刷新) · [日期范围](#日期范围) |
+| 处理表单输入 | [校验与只读](#表单和只读输入) · [选项刷新](#自定义选项和异步刷新) · [日期和日期范围](#日期和日期范围) |
 | 管理焦点与无障碍 | [键盘与焦点](#键盘与焦点) · [可访问名称](#可访问名称和层级) · [动态标签页](#动态标签页) |
 | 排版和导航 | [表格排序](#按业务字段排序) · [容器宽度](#按容器宽度排版) · [弹层定位](#跟随触发器的弹层) · [侧边栏](#侧边栏导航) · [分栏、折叠和滑块](#分栏折叠和滑块) |
 
@@ -372,6 +372,7 @@ fn row(id: impl Into<ElementId>, cx: &App) -> Pressable {
 | SelectState 单选 | `on_confirm` | 菜单关闭后给出确认值，允许再次确认同一项。 |
 | SelectState 多选 | `on_change`、`on_change_in` | 每次切换后给出按菜单顺序排列的完整结果。需要访问窗口时用 `on_change_in`。 |
 | Calendar、DatePicker | `on_select` | 确认完整日期或区间时触发。只选定起点、切月或移动焦点时不会提交。 |
+| DatePicker | `on_clear` | 点击清空按钮或用键盘激活时触发。页面将值设为 `None` 并刷新视图，日期框恢复占位文本。 |
 
 `SelectState` 单选也可以使用 `on_change` 或 `on_change_in`，此时收到只含一个值的切片。搜索和异步加载见[选项刷新](#自定义选项和异步刷新)。
 
@@ -406,6 +407,8 @@ Switch 的 `label` 可点击，显式 `accessibility_label` 优先。Popover、P
 ### 表单和只读输入
 
 #### 数字与多行输入
+
+`Input` 和 `NumberInput` 共用 `InputState`。用 `InputState::new(window, cx).placeholder("请输入数量")` 设置空值提示。多行输入用 `TextareaState::placeholder`。运行时可以调用 `set_placeholder(text, window, cx)` 更新提示，已有内容和选区都会保留。见[数字输入框示例](../examples/gallery/src/pages/number_input.rs)。
 
 数字框用 `InputState::numeric_value()` 读取最近已提交的有限数字。空文本和 `-`、`.`、`-.` 等未完成输入返回 `None`，可用 `value()` 读取原文。运行中可调用 `set_min(Some(1.), window, cx)`、`set_max(Some(10.), window, cx)` 和 `set_step(0.25, window, cx)`。传入 `None` 清除对应边界。非法参数保留旧设置。设置本身不会改写输入或触发 `Change`，步进与失焦时应用边界。数字框按当前值增减，Slider 按最小值起算的刻度吸附。
 
@@ -1054,7 +1057,11 @@ SankeyChart::new("funnel", links)
 
 本版本不包含入场动画、散点图、横向柱状图、连线上的悬停，以及缩放和框选。
 
-### 日期范围
+### 日期和日期范围
+
+已有日期或区间时可以继续使用 `DatePicker::new(id, value)`。允许留空的单日字段用 `DatePicker::single(id, day, today)`，其中 `day` 是 `Option<NaiveDate>`。区间字段用 `DatePicker::range(id, range, today)`，其中 `range` 是 `Option<(NaiveDate, NaiveDate)>`。宿主按自己的时区提供 `today`。空值时日历从这一天打开，超过上限时定位到上限，均不自动选中日期。
+
+空值时显示当前语言的提示，也可用 `.placeholder("选择交付日期")` 自定义。选中后显示日期或 `.display_value(...)` 指定的文本。注册 `.on_clear(...)` 后，已有值的可编辑日期框会显示清空按钮。清空会关闭日历并将焦点交还日期框，只触发 `on_clear`。见[单日选择示例](../examples/gallery/src/pages/date_picker/mod.rs)。
 
 日历和日期框都支持 `.disabled(true)`。日历整体禁用会取消区间草稿并停止翻页。日期框的 `.read_only(true)` 保留焦点和显示值，关闭已打开的面板，禁止选择或打开快捷选项。切换状态和外部回填均不触发 `on_select`。
 

@@ -166,12 +166,13 @@ fn number_input_shares_limits_between_buttons_keyboard_and_blur() {
             .each_ref()
             .map(|slot| slot.get().unwrap().clone());
         let first = preview(&view, 0, w, cx);
+        assert_eq!(numbers[0].read(cx).numeric_value(), None);
         let button_offset = px(336. / 2. - 14.);
         click(first + point(button_offset, px(0.)), w, cx);
         redraw(w, cx);
-        assert_eq!(numbers[0].read(cx).value(), "4");
+        assert_eq!(numbers[0].read(cx).value(), "1");
         press("down", w, cx);
-        assert_eq!(numbers[0].read(cx).value(), "3");
+        assert_eq!(numbers[0].read(cx).value(), "0");
         click(preview(&view, 1, w, cx), w, cx);
         redraw(w, cx);
         press("up", w, cx);

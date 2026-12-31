@@ -5,9 +5,9 @@ use treen::chrono::{Duration, Local, NaiveDate};
 
 pub(crate) struct Dates {
     pub(crate) today: NaiveDate,
-    pub(super) usage_picker: DateSelection,
+    pub(super) usage_picker: Option<(NaiveDate, NaiveDate)>,
     pub(super) calendars: [DateSelection; 2],
-    pub(crate) pickers: [DateSelection; 4],
+    pub(crate) pickers: [Option<DateSelection>; 4],
 }
 
 impl Dates {
@@ -17,9 +17,9 @@ impl Dates {
         let week = DateSelection::Range(today - Duration::days(6), today);
         Self {
             today,
-            usage_picker: day,
+            usage_picker: None,
             calendars: [day, week],
-            pickers: [day, week, week, day],
+            pickers: [None, Some(week), Some(week), Some(day)],
         }
     }
 }

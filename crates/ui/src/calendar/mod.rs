@@ -17,6 +17,7 @@ use crate::{ActiveTheme as _, Icon, IconName, Sizable as _, Size, focus_ring, fo
 pub struct Calendar {
     id: ElementId,
     pub(super) value: DateSelection,
+    pub(super) selected: bool,
     pub(super) limits: DateLimits,
     today: Option<NaiveDate>,
     pub(super) select: Option<OnSelect>,
@@ -29,6 +30,7 @@ impl Calendar {
         Self {
             id: id.into(),
             value: value.into(),
+            selected: true,
             limits: DateLimits::default(),
             today: None,
             select: None,
@@ -233,9 +235,9 @@ fn day_number(number: &'static str) -> impl Element {
 fn calendar_cell(grid: &Grid, date: NaiveDate, column: usize, today: bool, focused: bool, cx: &App) -> AnyElement {
     let view = grid.view();
     let (start, end) = grid.highlight();
-    let band = view == View::Days && start < end && (start..=end).contains(&date);
+    let band = view == View::Days && grid.has_highlight() && start < end && (start..=end).contains(&date);
     let selected = match view {
-        View::Days => date == start || date == end,
+        View::Days => grid.has_highlight() && (date == start || date == end),
         View::Months | View::Years => date == grid.cursor(),
     };
     let name = || match view {
@@ -284,7 +286,15 @@ fn calendar_cell(grid: &Grid, date: NaiveDate, column: usize, today: bool, focus
 impl RenderOnce for Calendar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let space = cx.theme().space();
-        let grid = Grid::mount(self.id.clone(), self.value, self.limits, self.select, window, cx);
+        let grid = Grid::mount_with_selection(
+            self.id.clone(),
+            self.value,
+            self.selected,
+            self.limits,
+            self.select,
+            window,
+            cx,
+        );
         if self.opening_from.is_some_and(|f| f.is_focused(window)) {
             grid.focus_handle().focus(window, cx);
         }
@@ -347,6 +357,8 @@ mod tests {
         }
         let controls = [
             "calendar.date",
+            "calendar.choose_date",
+            "calendar.choose_range",
             "calendar.prev_month",
             "calendar.next_month",
             "calendar.prev_year",

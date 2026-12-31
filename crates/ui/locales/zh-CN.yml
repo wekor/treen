@@ -50,6 +50,8 @@ window:
   close: "关闭窗口"
 calendar:
   date: "日期"
+  choose_date: "请选择日期"
+  choose_range: "请选择日期范围"
   prev_year: "上一年"
   next_year: "下一年"
   prev_years: "前十二年"

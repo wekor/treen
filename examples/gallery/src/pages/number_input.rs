@@ -11,21 +11,25 @@ pub(crate) const USAGE: Variant = variant(
         let field = p
             .examples
             .usage_number
-            .get_or_init(|| cx.new(|cx| InputState::new(p.window, cx)));
-        treen::NumberInput::new(field).into_any_element()
+            .get_or_init(|| cx.new(|cx| InputState::new(p.window, cx).placeholder(tr("enter_quantity"))));
+        treen::NumberInput::new(field)
+            .accessibility_label(tr("quantity"))
+            .into_any_element()
     },
     |_| {
         r#"use treen::{InputState, NumberInput};
 
-let field = cx.new(|cx| InputState::new(window, cx));
-NumberInput::new(&field)"#
+let field = window.use_keyed_state("quantity", cx, |window, cx| {
+    InputState::new(window, cx).placeholder("请输入数量")
+});
+NumberInput::new(&field).accessibility_label("数量")"#
     },
 );
 
 pub(crate) const VARIANTS: &[Variant] = &[
     variant("examples.default", render, |_| {
         r#"let field = window.use_keyed_state("count", cx, |window, cx| {
-    InputState::new(window, cx).default_value("3")
+    InputState::new(window, cx).placeholder("请输入数量")
 });
 NumberInput::new(&field).accessibility_label("数量")"#
     }),
@@ -66,6 +70,7 @@ fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
         cx.new(|cx| {
             let state = InputState::new(preview.window, cx);
             match i {
+                0 => state.placeholder(tr("enter_quantity")),
                 4 => state.default_value("3").min(1.).max(30.),
                 1 => state.default_value("1.5").step(0.1).min(0.),
                 2 => state.default_value("10").min(0.).max(10.),

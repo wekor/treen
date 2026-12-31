@@ -331,6 +331,7 @@ fn field_previews_expose_the_visible_name_to_assistive_technology() {
         (Component::Textarea, "MultilineTextInput", "release_notes"),
         (Component::NumberInput, "SpinButton", "quantity"),
         (Component::NumberInput, "SpinButton", "backup_days"),
+        (Component::DatePicker, "ComboBox", "delivery_date"),
         (Component::Checkbox, "CheckBox", "notify_team"),
         (Component::Switch, "Switch", "auto_sync"),
     ] {
