@@ -54,6 +54,10 @@ name = "interaction"
 harness = false
 
 [[bench]]
+name = "questionnaire"
+harness = false
+
+[[bench]]
 name = "select"
 harness = false
 

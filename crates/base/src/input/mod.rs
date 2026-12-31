@@ -9,6 +9,7 @@ mod native;
 mod number;
 mod selectable;
 
+pub(crate) use buffer::normalize_value;
 use buffer::{Buffer, Selection, normalize};
 pub use editor::{EditorStyle, editor};
 use gpui::*;

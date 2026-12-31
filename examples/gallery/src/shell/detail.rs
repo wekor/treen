@@ -86,7 +86,11 @@ impl Gallery {
                 )
             })
             .child(tabs)
-            .child(div().ml(space.s8).child(Button::copy("copy-code", snippet)));
+            .child(
+                div()
+                    .ml(space.s8)
+                    .child(Button::copy("copy-code", SharedString::new_static(snippet))),
+            );
         let panel = div().w_full().rounded(cx.theme().radius().r10);
         let panel = if show_code {
             panel

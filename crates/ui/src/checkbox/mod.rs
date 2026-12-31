@@ -132,7 +132,6 @@ impl RenderOnce for Checkbox {
         let duration = cx.theme().motion_tokens().duration_control;
         let opacity = toggle_phase((self.id, "mark-fade"), filled, duration, window, cx).0;
         let style = choice::mark_style(filled, ringed, options, cx);
-        let on_primary = cx.theme().primary_foreground;
         if window.is_a11y_active() {
             let name = self
                 .name
@@ -141,26 +140,8 @@ impl RenderOnce for Checkbox {
                 .or_else(|| self.tooltip.clone());
             control = crate::field::feedback(control, options).when_some(name, |c, l| c.accessibility_label(l));
         }
-        let corners = cx.theme().radius().r6.min(LABEL_MARK_SIZE * 0.25).into();
         let metrics = LabelMetrics::new(window, cx.theme());
-        let indicator = crate::style::graphic::square(
-            LABEL_MARK_SIZE.into(),
-            metrics.mark_margin(LABEL_MARK_SIZE),
-            move |bounds, window, cx| {
-                window.paint_drop_shadows(bounds, corners, &style.shadow);
-                window.paint_quad(quad(
-                    bounds,
-                    corners,
-                    style.background,
-                    px(1.),
-                    style.border,
-                    BorderStyle::default(),
-                ));
-                if opacity > 0. {
-                    paint_glyph(mark, bounds.inset(px(1.)), on_primary.opacity(opacity), window, cx);
-                }
-            },
-        );
+        let indicator = check_mark(metrics, style, mark, opacity, cx);
         let mut root = choice::row(control.disabled(self.disabled), indicator, self.label, metrics, cx)
             .when(!self.disabled, |c| c.cursor_pointer())
             .when(self.disabled, |c| {
@@ -171,6 +152,35 @@ impl RenderOnce for Checkbox {
         }
         RenderOnce::render(root.children(self.children), window, cx)
     }
+}
+
+pub(crate) fn check_mark(
+    metrics: LabelMetrics,
+    style: choice::MarkStyle,
+    mark: IconName,
+    opacity: f32,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let on_primary = cx.theme().primary_foreground;
+    let corners = cx.theme().radius().r6.min(LABEL_MARK_SIZE * 0.25).into();
+    crate::style::graphic::square(
+        LABEL_MARK_SIZE.into(),
+        metrics.mark_margin(LABEL_MARK_SIZE),
+        move |bounds, window, cx| {
+            window.paint_drop_shadows(bounds, corners, &style.shadow);
+            window.paint_quad(quad(
+                bounds,
+                corners,
+                style.background,
+                px(1.),
+                style.border,
+                BorderStyle::default(),
+            ));
+            if opacity > 0. {
+                paint_glyph(mark, bounds.inset(px(1.)), on_primary.opacity(opacity), window, cx);
+            }
+        },
+    )
 }
 
 #[cfg(test)]

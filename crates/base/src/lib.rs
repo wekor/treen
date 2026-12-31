@@ -5,6 +5,7 @@
 //! Use [`tab_list`] for manual tab activation and [`bind_keys`] once at startup for
 //! [`Modal`], [`menu()`], [`PopoverState`] and [`combo_box`] keyboard handling.
 //! Use [`select::SelectState`] for searchable single and multiple selection.
+//! Use [`questionnaire::QuestionnaireState`] for a sequence of questions with validation.
 //! Use [`command::CommandState`] for a searchable list of commands.
 //! Use [`MenuState`] with your own [`MenuPanel`] for nested menu navigation.
 //! Use [`VirtualList`] for uniform or measured rows, [`table`] for accessible structure and
@@ -36,6 +37,7 @@ mod menu;
 pub mod motion;
 mod navigation;
 mod overlay;
+pub mod questionnaire;
 mod resize;
 mod scroll;
 pub mod select;
@@ -105,6 +107,7 @@ fn install_keys(cx: &mut gpui::App, defaults: Option<fn(&mut gpui::App)>) {
         input::bind_keys(cx);
         menu::bind_keys(cx);
         overlay::bind_keys(cx);
+        questionnaire::bind_keys(cx);
         table::bind_keys(cx);
         tree::bind_keys(cx);
     }

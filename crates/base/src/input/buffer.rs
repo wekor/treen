@@ -216,12 +216,16 @@ pub(super) fn normalize(text: &str, multiline: bool) -> Cow<'_, str> {
     Cow::Borrowed(text)
 }
 
+pub(crate) fn normalize_value(text: SharedString, multiline: bool) -> SharedString {
+    match normalize(&text, multiline) {
+        Cow::Borrowed(_) => text,
+        Cow::Owned(s) => s.into(),
+    }
+}
+
 impl Buffer {
     pub(super) fn reset(&mut self, text: SharedString, multiline: bool) {
-        let text = match normalize(&text, multiline) {
-            Cow::Borrowed(_) => text,
-            Cow::Owned(s) => s.into(),
-        };
+        let text = normalize_value(text, multiline);
         let head = if multiline { 0 } else { text.len() };
         *self = Self {
             current: Snapshot {
