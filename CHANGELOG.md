@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.5](https://github.com/wekor/treen/compare/v0.0.4...v0.0.5) - 2026-12-31
+
+### Added
+
+- support empty date pickers and show input placeholders in the Gallery ([#28](https://github.com/wekor/treen/pull/28))
+- add Questionnaire and virtualize the Gallery sidebar ([#27](https://github.com/wekor/treen/pull/27))
+- share tooltip timing across controls in each window ([#26](https://github.com/wekor/treen/pull/26))
+- add ButtonGroup for related actions and split buttons ([#25](https://github.com/wekor/treen/pull/25))
+- support text selection and copying in Typography ([#22](https://github.com/wekor/treen/pull/22))
+
+### Documentation
+
+- show each Gallery component before its workflows ([#23](https://github.com/wekor/treen/pull/23))
+
 ## [0.0.4](https://github.com/wekor/treen/compare/v0.0.3...v0.0.4) - 2026-12-30
 
 ### Added
