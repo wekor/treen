@@ -40,7 +40,7 @@ impl DropdownMenu for Button {}
 #[must_use]
 pub struct DropdownMenuPopover<T: DropdownMenu> {
     pub(super) id: ElementId,
-    trigger: T,
+    pub(crate) trigger: T,
     build: Rc<MenuBuilder>,
     revision: usize,
 }

@@ -5,6 +5,14 @@ pub fn label(s: String) -> impl IntoElement {
     Typography::body(s)
 }
 
+pub fn button_group(id: usize, labels: [&'static str; 3]) -> impl IntoElement {
+    ButtonGroup::new().id(id).outline().children(
+        labels
+            .into_iter()
+            .map(|s| Button::new(s).label(s).on_click(|_, _, _| {})),
+    )
+}
+
 pub fn avatar(src: ImageSource) -> impl IntoElement {
     Avatar::new().src(src)
 }

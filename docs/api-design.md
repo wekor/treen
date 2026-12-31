@@ -117,6 +117,24 @@ cx.open_window(options, treen::init(Home::new))
 
 [键盘处理](../crates/ui/src/surface/keyboard.rs)首次安装默认规则时，将已有的宿主规则按原顺序放在默认规则之后。只使用 Base 时调用 `treen_base::bind_keys(cx)`。使用 `treen::init` 的窗口会自动安装 Base 默认键位，混用两个入口也只注册一次。后续窗口复用同一张按键表。宿主清空整张表后，下次打开 Treen 窗口时会按同样的顺序重新安装。窗口尚无焦点时，只有当前按键表将 Tab 或 Shift+Tab 解析为 Treen 的遍历动作，组件库才会移动焦点。
 
+## 按钮组
+
+[`ButtonGroup`](../crates/ui/src/button/group.rs) 把相关操作连成一排。每个按钮保留自己的 `on_click`、禁用状态和焦点。Tab 依次访问可用按钮，组本身不占用 Tab 停靠点。需要在多个选项中保留一个选中值时，用 `RadioGroup`。
+
+```rust
+use treen::{Button, ButtonGroup, IconName};
+
+ButtonGroup::new()
+    .outline()
+    .accessibility_label("编辑历史")
+    .child(Button::new("undo").icon(IconName::Undo2).label("撤销"))
+    .child(Button::new("redo").icon(IconName::Redo2).label("重做"))
+```
+
+用 `.children(...)` 批量添加按钮，用 `.axis(Axis::Vertical)` 纵向排列。组上的 `.outline()` 和 `.small()` 统一设置各按钮的描边和尺寸。循环创建多个组时，给每个组设置稳定的 `.id(...)`，组内的按钮 ID 可以在不同组里复用。
+
+把 `button.dropdown_menu(...)` 传给最后一个 `.child(...)` 就能组合出[分体按钮](../examples/gallery/src/pages/button_group.rs)。点击主按钮直接执行操作，点击箭头打开菜单。
+
 ## 菜单
 
 按触发方式选择入口。命名沿用 shadcn/ui 的 [Dropdown Menu](https://ui.shadcn.com/docs/components/base/dropdown-menu) 和 [Context Menu](https://ui.shadcn.com/docs/components/base/context-menu)。从 `treen` 根模块导入对应的扩展 trait 和需要的条目即可。

@@ -388,6 +388,80 @@ fn button_demo_matches_the_text_and_icon_buttons_in_its_snippet() {
 }
 
 #[test]
+fn vertical_button_group_can_zoom_to_a_limit_and_reset() {
+    let (mut app, handle, view) = gallery(size(px(1000.), px(720.)));
+    app.update_window(handle, |_, w, cx| {
+        let page = Component::ButtonGroup;
+        view.update(cx, |gallery, cx| gallery.open(Some(page), w, cx));
+        redraw(w, cx);
+        let index = page
+            .variants()
+            .iter()
+            .position(|v| v.title == "examples.vertical_group")
+            .unwrap();
+        let reset = preview(&view, index, w, cx);
+        let step = point(px(0.), cx.theme().controls().md.height);
+        for expected in [125, 150, 175, 200, 200] {
+            click(reset - step, w, cx);
+            redraw(w, cx);
+            assert_eq!(view.read(cx).examples.zoom_percent, expected);
+        }
+        click(reset + step, w, cx);
+        redraw(w, cx);
+        assert_eq!(view.read(cx).examples.zoom_percent, 175);
+        click(reset, w, cx);
+        assert_eq!(view.read(cx).examples.zoom_percent, 100);
+    })
+    .unwrap();
+}
+
+#[test]
+fn split_button_copies_the_default_link_and_opens_formats_independently() {
+    let (mut app, handle, view) = gallery(size(px(1000.), px(720.)));
+    app.update_window(handle, |_, w, cx| {
+        let page = Component::ButtonGroup;
+        view.update(cx, |gallery, cx| gallery.open(Some(page), w, cx));
+        redraw(w, cx);
+        let index = page
+            .variants()
+            .iter()
+            .position(|v| v.title == "examples.split_button")
+            .unwrap();
+        let center = preview(&view, index, w, cx);
+        let size = cx.theme().controls().md.height;
+        let action = w
+            .painted_quads()
+            .into_iter()
+            .filter(|quad| quad.background.as_solid() == Some(cx.theme().primary))
+            .map(|quad| quad.bounds.map(|p| px(p.as_f32() / w.scale_factor())))
+            .find(|bounds| bounds.contains(&center))
+            .expect("the main action spans the center of the group");
+        click(action.center(), w, cx);
+        redraw(w, cx);
+        let url = "https://github.com/wekor/treen";
+        assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), url);
+        click(point(action.right() + size / 2., center.y), w, cx);
+        redraw(w, cx);
+        press("down", w, cx);
+        press("enter", w, cx);
+        assert_eq!(
+            cx.read_from_clipboard().unwrap().text().unwrap(),
+            format!("[Treen]({url})")
+        );
+    })
+    .unwrap();
+    app.update_window(handle, |_, w, cx| {
+        redraw(w, cx);
+        let trigger = w.focused(cx).expect("focus returns to the format trigger");
+        press("enter", w, cx);
+        assert!(!trigger.is_focused(w));
+        press("escape", w, cx);
+        assert!(trigger.is_focused(w));
+    })
+    .unwrap();
+}
+
+#[test]
 fn empty_preview_can_add_a_sample_and_remove_it_with_the_keyboard() {
     let mut app = app();
     let (view, cx) = app.add_window_view(|window, cx| Gallery::new(Some(Component::Empty), window, cx));

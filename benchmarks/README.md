@@ -207,6 +207,7 @@ Use Python 3.9 or later and a graphical desktop. The [runner](run.py) uses only 
 
 ```sh
 python3 -I benchmarks/run.py --list
+python3 -I benchmarks/run.py button_group
 python3 -I benchmarks/run.py chart chart_static --reps 4
 python3 -I benchmarks/run.py sidebar
 python3 -I benchmarks/run.py --zed menu submenu
@@ -215,7 +216,9 @@ python3 -I benchmarks/run.py --treen-only calendar --reps 1
 
 The default comparison runs Treen and GPUI Kit 1.1.0. Add `--zed` to include Zed where supported, or use `--treen-only` to run Treen alone. Each app runs in a separate process with the same [GPUI 0.3.0 timing code](harness/src/lib.rs) and [workloads](harness/src/spec.rs).
 
-[Treen](treen/src/scenes/mod.rs) has 58 window scenes. [GPUI Kit](kit/src/scenes/mod.rs) supports 56 of them and [Zed](zed/src/scenes.rs) supports 27. The runner skips missing implementations and marks them `unavailable` in the report.
+[Treen](treen/src/scenes/mod.rs) has 59 window scenes. [GPUI Kit](kit/src/scenes/mod.rs) supports 57 of them and [Zed](zed/src/scenes.rs) supports 27. The runner skips missing implementations and marks them `unavailable` in the report.
+
+`button_group` draws 100 outlined groups of three independently clickable buttons in five columns. Zed offers a two-part split button and a toggle group with selection semantics. The runner skips this comparison for Zed.
 
 `tabs` and `tabs_count` rotate selection on every frame. The latter displays fixed counts.
 `tabs_update` keeps the first tab selected and increments every count on every frame, including changes in digit length.
