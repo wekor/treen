@@ -89,6 +89,7 @@ cargo run --locked -p treen-gallery -- Icon
 cargo run --locked -p treen-gallery -- Image
 cargo run --locked -p treen-gallery -- Sidebar
 cargo run --locked -p treen-gallery -- "Number Input"
+cargo run --locked -p treen-gallery -- Questionnaire
 cargo run --locked -p treen-gallery -- "Dropdown Menu"
 cargo run --locked -p treen-gallery -- "Context Menu"
 ```
@@ -98,6 +99,10 @@ Each page shows the component on its own first, followed by basic usage and vari
 On the Button page, choose a button under **Variants** or **Sizes**, then switch to **Code** to see how to build it. **Success**, **Warning**, and **Destructive** each show default, solid, and outlined buttons. In **Review**, try **Approve** and **Send back**.
 
 On the [Button Group page](examples/gallery/src/pages/button_group.rs), use the vertical buttons to adjust zoom or press the percentage to reset it. The split button copies a link, and its menu offers Markdown and HTML.
+
+On the [Questionnaire page](examples/gallery/src/pages/questionnaire.rs), press A, B, or C to select an answer, then Enter to continue. Try typing a suggestion, skipping the optional question, or going back to edit an answer. The validation example requires at least two selections and uses number shortcuts.
+
+Check question definitions with `let state = QuestionnaireState::new(items, cx)?;`, then create the GPUI entity with `cx.new(|_| state)`. Question names must be unique, and choice values must be unique within each question. A required question needs an enabled choice or a text input. Questions without choices accept text automatically.
 
 Short snippets assume you have imported `treen::prelude::*` and the relevant components. Your view provides `window` and `cx`. Store input state and scroll handles in the view so they persist across renders. See [Icons and images](#icons-and-images) for asset registration.
 

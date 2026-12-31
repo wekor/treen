@@ -70,6 +70,7 @@ catalog! {
     Pagination, "Pagination", BetweenHorizontalStart, pagination;
     Popover, "Popover", MessageSquare, popover;
     Progress, "Progress", ChartNoAxesColumn, progress;
+    Questionnaire, "Questionnaire", ClipboardList, questionnaire;
     Radio, "Radio", CircleDot, radio;
     Resizable, "Resizable", Columns2, resizable;
     Scrollbar, "Scrollbar", List, scrollbar;
@@ -117,7 +118,7 @@ mod tests {
 
     #[test]
     fn entries_are_unique_and_ordered() {
-        assert_eq!(Component::ALL.len(), 50);
+        assert_eq!(Component::ALL.len(), 51);
         for pair in Component::ALL.windows(2) {
             assert!(pair[0].title().to_lowercase() < pair[1].title().to_lowercase());
         }
@@ -154,6 +155,7 @@ mod tests {
     fn find_components_in_both_languages() {
         assert!(Component::Button.matches("  BuTT  "));
         assert!(Component::ButtonGroup.matches("按钮组"));
+        assert!(Component::Questionnaire.matches("问卷"));
         assert!(Component::Image.matches("图片"));
         assert!(Component::ContextMenu.matches("右键"));
         assert!(Component::DropdownMenu.matches("下拉"));

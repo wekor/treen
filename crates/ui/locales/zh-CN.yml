@@ -27,6 +27,14 @@ common:
   search: "搜索"
   select_all: "全选"
   show_password: "显示密码"
+questionnaire:
+  progress: "第 {current} 题，共 {total} 题"
+  previous: "上一题"
+  skip: "跳过"
+  next: "下一题"
+  submit: "提交"
+  required: "请先回答此题。"
+  unanswered: "请回答此题或选择跳过。"
 command:
   placeholder: "输入命令或搜索…"
   palette: "命令面板"

@@ -3,6 +3,147 @@ use std::time::Duration;
 use treen::gpui::Modifiers;
 
 #[test]
+fn questionnaire_schema_errors_are_announced_in_the_affected_preview() {
+    use crate::pages::questionnaire;
+    use treen::{QuestionnaireChoice, QuestionnaireItem};
+
+    let mut app = app();
+    let (view, cx) = app.add_window_view(|w, cx| Gallery::new(Some(Component::Questionnaire), w, cx));
+    cx.simulate_accessibility_activation();
+    for items in [
+        vec![
+            QuestionnaireItem::new("feature", "A"),
+            QuestionnaireItem::new("feature", "B"),
+        ],
+        vec![QuestionnaireItem::new("feature", "A").choices([("search", "A"), ("search", "B")])],
+        vec![
+            QuestionnaireItem::new("feature", "A")
+                .required(true)
+                .choices([QuestionnaireChoice::new("search", "A").disabled(true)]),
+        ],
+    ] {
+        let message = cx.update(|_, cx| {
+            view.update(cx, |gallery, cx| {
+                let result = questionnaire::create(items, cx);
+                let message = result.as_ref().unwrap_err().clone();
+                gallery.examples.questionnaire_plan.take();
+                gallery.examples.questionnaire_plan.set(result).unwrap();
+                gallery.code_sections.clear();
+                cx.notify();
+                message
+            })
+        });
+        assert!(message.contains("feature"));
+        let tree = nodes(cx);
+        assert!(
+            tree.iter()
+                .any(|n| n["role"] == "Alert" && n["label"] == message.as_str())
+        );
+        let project = crate::tr("project");
+        assert!(
+            tree.iter()
+                .any(|n| n["role"] == "TextInput" && n["label"] == project.as_str())
+        );
+    }
+}
+
+#[test]
+fn questionnaire_does_not_clear_a_draft_when_the_expected_answer_is_missing() {
+    use treen::gpui::Focusable as _;
+    let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
+    app.update_window(handle, |_, w, cx| {
+        let item = treen::QuestionnaireItem::new("platforms", "Platforms").choices([("mac", "macOS")]);
+        let state = crate::pages::questionnaire::create([item], cx).unwrap();
+        view.update(cx, |gallery, cx| {
+            gallery.examples.questionnaire_plan.set(Ok(state.clone())).unwrap();
+            gallery.open(Some(Component::Questionnaire), w, cx);
+        });
+        redraw(w, cx);
+        state.focus_handle(cx).focus(w, cx);
+        press("a", w, cx);
+        press("enter", w, cx);
+        assert!(treen::notification_list(w, cx).is_some());
+        assert_eq!(state.read(cx).answers(cx)[0].choices, ["mac"]);
+    })
+    .unwrap();
+}
+
+#[test]
+fn questionnaire_preserves_answers_then_resets_after_saving() {
+    use treen::gpui::Focusable as _;
+    let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
+    app.update_window(handle, |_, w, cx| {
+        view.update(cx, |gallery, cx| gallery.open(Some(Component::Questionnaire), w, cx));
+        redraw(w, cx);
+        let plan = view.read(cx).examples.questionnaire_plan.get().unwrap();
+        let state = plan.as_ref().unwrap().clone();
+        state.focus_handle(cx).focus(w, cx);
+        press("b", w, cx);
+        press("enter", w, cx);
+        press("c", w, cx);
+        press("a", w, cx);
+        press("right", w, cx);
+        assert_eq!(state.read(cx).progress(), (3, 3));
+        let draft = state.read(cx).answers(cx);
+        assert_eq!(draft[0].choices, ["history"]);
+        assert_eq!(draft[1].choices, ["mac", "linux"]);
+        press("a", w, cx);
+        press("enter", w, cx);
+        assert!(treen::notification_list(w, cx).is_some());
+        assert_eq!(state.read(cx).progress(), (1, 3));
+        assert!(state.read(cx).answers(cx).iter().all(|a| a.choices.is_empty()));
+        assert!(state.focus_handle(cx).is_focused(w));
+    })
+    .unwrap();
+}
+
+#[test]
+fn questionnaire_accepts_typing_immediately_after_next_and_on_return() {
+    use treen::gpui::AppContext as _;
+    use treen::{QuestionnaireChoice, QuestionnaireItem, QuestionnaireState};
+
+    let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
+    app.update_window(handle, |_, w, cx| {
+        let items = [
+            QuestionnaireItem::new("fruit", "Fruit")
+                .required(true)
+                .choices([QuestionnaireChoice::new("apple", "Apple").default_checked(true)]),
+            QuestionnaireItem::new("reason", "Why?").required(true),
+            QuestionnaireItem::new("colour", "Colour")
+                .choices([("red", "Red")])
+                .input("Other", ""),
+        ];
+        let state = cx.new(|cx| QuestionnaireState::new(items, cx).unwrap());
+        view.update(cx, |gallery, cx| {
+            gallery.examples.questionnaire_plan.set(Ok(state.clone())).unwrap();
+            gallery.open(Some(Component::Questionnaire), w, cx);
+        });
+        redraw(w, cx);
+        let detail = view.read(cx).detail.bounds();
+        let next = w
+            .painted_quads()
+            .into_iter()
+            .filter(|q| q.background.as_solid() == Some(cx.theme().primary))
+            .map(|q| q.bounds.map(|p| px(p.as_f32() / w.scale_factor())))
+            .find(|b| detail.contains(&b.center()) && b.size.height == cx.theme().controls().md.height)
+            .expect("Next button in the live example");
+        click(next.center(), w, cx);
+        assert_eq!(state.read(cx).progress(), (2, 3));
+        press("a", w, cx);
+        assert_eq!(state.read(cx).answers(cx)[1].text.as_deref(), Some("a"));
+        press("enter", w, cx);
+        assert_eq!(state.read(cx).progress(), (3, 3));
+        press("left", w, cx);
+        press("b", w, cx);
+        assert_eq!(state.read(cx).answers(cx)[1].text.as_deref(), Some("ab"));
+        press("enter", w, cx);
+        press("a", w, cx);
+        assert_eq!(state.read(cx).answers(cx)[2].choices, ["red"]);
+    })
+    .unwrap();
+}
+
+#[test]
 fn form_usage_input_is_clickable_away_from_the_center() {
     let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
     app.update_window(handle, |_, w, cx| {

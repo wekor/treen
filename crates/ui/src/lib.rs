@@ -6,7 +6,7 @@
 //!
 //! | Purpose | Controls |
 //! | --- | --- |
-//! | Forms and actions | [`Button`], [`ButtonGroup`], [`Slider`], [`Input`], [`Select`], [`Field`], [`Calendar`], [`DatePicker`] |
+//! | Forms and actions | [`Button`], [`ButtonGroup`], [`Slider`], [`Input`], [`Select`], [`Field`], [`Calendar`], [`DatePicker`], [`Questionnaire`] |
 //! | Layout and disclosure | [`Resizable`], [`ResizableGroup`], [`ResizablePanel`], [`Collapsible`], [`Accordion`], [`AccordionItem`] |
 //! | Content | [`Typography`], [`Icon`], [`Card`], [`Badge`] |
 //! | Charts | [`LayerChart`], [`BarChart`], [`ScatterChart`], [`SegmentedBar`], [`LineChart`], [`AreaChart`], [`PieChart`], [`RadarChart`], [`CandlestickChart`], [`SankeyChart`] |
@@ -77,6 +77,7 @@ mod form;
 mod group_box;
 mod input;
 mod number_input;
+mod questionnaire;
 mod radio;
 mod select;
 mod slider;
@@ -182,13 +183,17 @@ pub use overlay::{Overlay, OverlayId, clear_overlays, modal_layers};
 pub use pagination::Pagination;
 pub use popover::Popover;
 pub use progress::{Progress, ProgressCircle, progress_bar_fraction};
+pub use questionnaire::{
+    Questionnaire, QuestionnaireAnswer, QuestionnaireChoice, QuestionnaireError, QuestionnaireItem,
+    QuestionnaireSchemaError, QuestionnaireShortcuts, QuestionnaireState,
+};
 pub use radio::{Radio, RadioGroup, radio_mark};
 pub use resizable::{Resizable, ResizableGroup, ResizablePanel};
 pub use scrollbar::{ScrollableElement, Scrollbar};
 pub use select::{MissingSelection, Select, SelectEvent, SelectItem, SelectState, SelectableItem};
 pub use separator::Separator;
 pub use sheet::{Sheet, SheetSide, cancel_sheet, close_sheet, open_sheet};
-pub use sidebar::{Sidebar, SidebarItem, VirtualSidebar};
+pub use sidebar::{Sidebar, SidebarItem, VirtualSidebar, VirtualSidebarScrollHandle};
 pub use skeleton::{
     Skeleton, figure_line, or_bar, or_figure, skeleton_bar, skeleton_block, skeleton_control, text_line,
 };

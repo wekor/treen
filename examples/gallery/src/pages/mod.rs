@@ -50,6 +50,7 @@ pub(super) mod number_input;
 pub(super) mod pagination;
 pub(super) mod popover;
 pub(super) mod progress;
+pub(super) mod questionnaire;
 pub(super) mod radio;
 pub mod resizable;
 pub(super) mod scrollbar;
@@ -174,6 +175,9 @@ pub(super) struct Examples {
     usage_area: OnceCell<Entity<TextareaState>>,
     usage_select: OnceCell<Entity<treen::SelectState>>,
     usage_command: OnceCell<Entity<treen::CommandState>>,
+    pub(super) questionnaire_plan: OnceCell<questionnaire::Example>,
+    usage_questionnaire: OnceCell<questionnaire::Example>,
+    questionnaire_review: OnceCell<questionnaire::Example>,
     pub(super) grouped_command: OnceCell<Entity<treen::CommandState>>,
     pub(super) inline_command: OnceCell<Entity<treen::CommandState>>,
     pub(super) dialog_command: DemoState<treen::CommandState>,
@@ -250,6 +254,9 @@ impl Examples {
             usage_area: Default::default(),
             usage_select: Default::default(),
             usage_command: Default::default(),
+            questionnaire_plan: Default::default(),
+            usage_questionnaire: Default::default(),
+            questionnaire_review: Default::default(),
             grouped_command: Default::default(),
             inline_command: Default::default(),
             dialog_command: Default::default(),

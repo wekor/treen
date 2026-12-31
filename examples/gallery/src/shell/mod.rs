@@ -4,11 +4,11 @@ mod detail;
 mod grid;
 mod navigation;
 
-use std::collections::HashSet;
+use std::{collections::HashSet, rc::Rc};
 use treen::gpui::prelude::FluentBuilder as _;
 use treen::gpui::*;
 use treen::theme::{self, ThemeAppearance};
-use treen::{InputEvent, InputState};
+use treen::{InputEvent, InputState, SidebarItem, VirtualSidebarScrollHandle};
 
 use crate::{catalog::Component, pages::Examples, tr};
 
@@ -17,7 +17,16 @@ pub(super) fn apply_gallery_theme(mode: ThemeAppearance, cx: &mut App) {
         ThemeAppearance::Light => include_str!("../../themes/light.json"),
         ThemeAppearance::Dark => include_str!("../../themes/dark.json"),
     };
-    theme::apply(config, cx).expect("the Gallery theme must be valid");
+    apply_theme_config(config, cx);
+}
+
+fn apply_theme_config(config: &str, cx: &mut App) {
+    if let Err(error) = theme::apply(config, cx) {
+        eprintln!("Could not apply the Gallery theme: {error}");
+        if !cx.has_global::<theme::Theme>() {
+            theme::init(cx);
+        }
+    }
 }
 
 pub(super) struct Gallery {
@@ -26,7 +35,8 @@ pub(super) struct Gallery {
     search: Entity<InputState>,
     sidebar_collapsed: bool,
     expanded_width: Pixels,
-    nav: ScrollHandle,
+    nav: VirtualSidebarScrollHandle,
+    nav_items: Rc<[SidebarItem]>,
     overview: ScrollHandle,
     detail: ScrollHandle,
     code_sections: HashSet<usize>,
@@ -39,12 +49,16 @@ impl Gallery {
         cx.subscribe_in(&search, window, move |this, field, ev, window, cx| match ev {
             InputEvent::Change => {
                 let query = field.read(cx).value();
-                this.filtered = Component::ALL
+                let filtered: Vec<_> = Component::ALL
                     .iter()
                     .copied()
                     .filter(|item| item.matches(&query))
                     .collect();
-                this.nav.set_offset(Point::default());
+                if filtered != this.filtered {
+                    this.nav_items = Self::nav_items(&filtered, cx);
+                    this.filtered = filtered;
+                }
+                this.nav.scroll_to_item(0);
                 this.overview.set_offset(Point::default());
                 this.page = None;
                 cx.notify();
@@ -57,7 +71,7 @@ impl Gallery {
             _ => {}
         })
         .detach();
-        let nav = ScrollHandle::new();
+        let nav = VirtualSidebarScrollHandle::default();
         if let Some(item) = page {
             nav.scroll_to_item(item as usize);
         }
@@ -68,6 +82,7 @@ impl Gallery {
             sidebar_collapsed: false,
             expanded_width: treen::Sidebar::DEFAULT_WIDTH,
             nav,
+            nav_items: Self::nav_items(Component::ALL, cx),
             overview: ScrollHandle::new(),
             detail: ScrollHandle::new(),
             code_sections: HashSet::from([1]),
@@ -93,9 +108,7 @@ impl Gallery {
         self.page = page;
         self.code_sections = HashSet::from([1]);
         self.detail.set_offset(Point::default());
-        if let Some(item) = page
-            && let Some(ix) = self.filtered.iter().position(|v| *v == item)
-        {
+        if let Some(ix) = self.active_index() {
             self.nav.scroll_to_item(ix);
         }
         cx.notify();

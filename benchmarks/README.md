@@ -4,7 +4,7 @@ Run all commands from the repository root. The benchmarks have their own [Cargo 
 
 ## Headless benchmarks
 
-These benchmarks use the same Rust toolchain as Treen. Run all 77 scenarios or select a group, such as the six sidebar scenarios.
+These benchmarks use the same Rust toolchain as Treen. Run all headless scenarios or select a group, such as the six sidebar scenarios.
 
 ```sh
 cargo bench-ui
@@ -21,13 +21,16 @@ The [`bench-ui` alias](../.cargo/config.toml) runs `cargo bench --locked --manif
 | [virtual_list](treen/benches/virtual_list.rs) | 28 | Open, scroll, jump, resize and append with or without following the last row across two layouts and two data sizes. |
 | [table](treen/benches/table.rs) | 2 | Scroll a 10,000-row, eight-column table by wheel, then measure keyboard navigation with row activation enabled. |
 | [command](treen/benches/command.rs) | 2 | Search 10,000 commands with two keywords each. Measure the first query and a two-word refinement separately. |
+| [questionnaire](treen/benches/questionnaire.rs) | 4 | Initialize and submit 3 or 1,000 questions with four choices, one default selection, a text alternative and a custom validator per question. |
 | [select](treen/benches/select.rs) | 8 | Refresh 10,000 options with 1,000 selections. Keep the order, reverse it, shuffle it, or swap the first and last rows. Also shuffle with 80 and 100 selections and restore the original order from a reversed menu with 1 and 10 selections. Only the requested direction is timed. Excludes option construction and drawing. |
 | [theme](treen/benches/theme.rs) | 3 | Apply JSON with colors, apply JSON with colors and token overrides, or switch between two prepared themes. Each sample averages 100 changes. |
 | [sidebar](treen/benches/sidebar.rs) | 6 | Render labels and icons, collapse and transition between states, and compare regular and virtualized lists of 500 items. |
 | [accordion](treen/benches/accordion.rs) | 4 | Expand one or more panels with default and custom styles. |
 | [interaction](treen/benches/interaction.rs) | 6 | Handle keyboard input and redraw split panes, collapsible sections, accordions, and sliders. |
 
-The drawing benchmarks use GPUI's `HeadlessAppContext` and `NoopTextSystem`. Command, Select, and Theme measure state updates in a `TestAppContext` without drawing. These measurements exclude system font shaping, GPU presentation, and device input latency.
+The drawing benchmarks use GPUI's `HeadlessAppContext` and `NoopTextSystem`. Command, Questionnaire, Select, and Theme measure state updates in a `TestAppContext` without drawing. These measurements exclude system font shaping, GPU presentation, and device input latency.
+
+Run `cargo bench-ui --bench questionnaire` for elapsed time or add `--features window,memory` for pairs of allocation counts and total requested Rust heap bytes. Each case uses 10 warm-up iterations and 100 samples. Mount starts after question construction and includes schema checks and setup of the first question. Submission starts on the last question and includes validation of all items and delivery of the answers. The intervening questions stay unmounted.
 
 ## Tab bars
 

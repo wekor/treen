@@ -2,6 +2,19 @@ use super::*;
 use treen::theme::StatusColor;
 
 #[test]
+fn invalid_gallery_theme_uses_the_default_or_preserves_the_active_theme() {
+    let app = TestAppContext::single();
+    app.update(|cx| {
+        super::super::apply_theme_config("{", cx);
+        assert!(cx.has_global::<theme::Theme>());
+        assert!(!cx.theme().is_dark());
+        super::super::apply_gallery_theme(theme::ThemeAppearance::Dark, cx);
+        super::super::apply_theme_config("{", cx);
+        assert!(cx.theme().is_dark());
+    });
+}
+
+#[test]
 fn applying_a_theme_rescales_an_open_window_without_replacing_its_root() {
     use theme::ActiveTheme as _;
 
@@ -88,7 +101,7 @@ fn overview_opens_the_page_before_buttons_become_interactive() {
         let snippet = Component::Button.variants()[1].code;
         assert!(snippet(&view.read(cx).examples).contains(".destructive()"));
         assert!(treen::notification_list(w, cx).is_none());
-        let nav = &view.read(cx).nav;
+        let nav = view.read(cx).nav.list_state().unwrap();
         click(nav.bounds_for_item(Component::Alert as usize).unwrap().center(), w, cx);
     })
     .unwrap();
@@ -209,16 +222,59 @@ fn all_pages_render_at_minimum_size_and_keep_the_active_item_in_view() {
             app.update_window(handle, |_, w, cx| {
                 view.update(cx, |gallery, cx| gallery.open(Some(component), w, cx));
                 redraw(w, cx);
-                let nav = &view.read(cx).nav;
+                let nav = view.read(cx).nav.list_state().unwrap();
                 let row = nav.bounds_for_item(component as usize).unwrap();
                 assert!(
-                    nav.bounds().contains(&(row.center() + nav.offset())),
+                    nav.viewport_bounds().contains(&row.center()),
                     "{component:?} in {mode:?}"
                 );
             })
             .unwrap();
         }
     }
+}
+
+#[test]
+fn catalog_scrolls_to_the_initial_page_and_resets_after_empty_search() {
+    let mut app = app();
+    let (view, cx) = app.add_window_view(|w, cx| Gallery::new(Some(Component::VirtualList), w, cx));
+    cx.simulate_accessibility_activation();
+    let active = nodes(cx);
+    let selected = active
+        .iter()
+        .find(|node| node["selected"] == true && node["label"] == "Virtual List")
+        .unwrap();
+    assert_eq!(selected["position_in_set"], Component::ALL.len());
+    assert_eq!(selected["size_of_set"], Component::ALL.len());
+    assert!(
+        !active
+            .iter()
+            .any(|node| node["label"] == "Accordion" && node["position_in_set"] == 1)
+    );
+
+    let set_query = |text: &str, w: &mut Window, cx: &mut App| {
+        let search = view.read(cx).search.clone();
+        search.update(cx, |s, cx| {
+            s.focus(w, cx);
+            s.replace_all(text, w, cx);
+        });
+    };
+    cx.update(|w, cx| set_query("zzz", w, cx));
+    cx.update(|w, cx| {
+        redraw(w, cx);
+        let list = view.read(cx).nav.list_state().unwrap();
+        assert_eq!(list.item_count(), 0);
+        press("enter", w, cx);
+        assert_eq!(view.read(cx).page, None);
+        set_query("", w, cx);
+    });
+    cx.update(|w, cx| {
+        redraw(w, cx);
+        let list = view.read(cx).nav.list_state().unwrap();
+        assert_eq!(list.item_count(), Component::ALL.len());
+        assert_eq!(list.logical_scroll_top().item_ix, 0);
+        assert_eq!(list.scroll_px_offset_for_scrollbar().y, px(0.));
+    });
 }
 
 #[test]
@@ -244,7 +300,7 @@ fn filtered_navigation_opens_with_enter_and_all_components_clears_search() {
     app.update_window(handle, |_, w, cx| {
         redraw(w, cx);
         assert_eq!(view.read(cx).page, Some(Component::Alert));
-        let nav = view.read(cx).nav.bounds();
+        let nav = view.read(cx).nav.list_state().unwrap().viewport_bounds();
         click(point(nav.center().x, nav.top() - px(42.)), w, cx);
     })
     .unwrap();
@@ -263,7 +319,9 @@ fn sidebar_hover_tracks_the_installed_theme_in_both_layouts() {
         for collapsed in [false, true] {
             view.update(cx, |gallery, _| gallery.sidebar_collapsed = collapsed);
             redraw(w, cx);
-            let at = view.read(cx).nav.bounds_for_item(0).unwrap().center();
+            // A width change invalidates GPUI's row measurements until the next layout.
+            let bounds = view.read(cx).nav.list_state().unwrap().viewport_bounds();
+            let at = point(bounds.center().x, bounds.top() + cx.theme().controls().md.height / 2.);
             w.simulate_mouse_move(at, cx);
             for custom in [false, true, false] {
                 let mut config = if custom {
@@ -305,10 +363,10 @@ fn sidebar_keyboard_navigation_survives_collapse_activation_and_reopening() {
         press("tab", w, cx);
         press("end", w, cx);
         let last = Component::ALL.len() - 1;
-        let nav = view.read(cx).nav.clone();
+        let nav = view.read(cx).nav.list_state().unwrap();
         let last_visible = || {
-            nav.bounds()
-                .contains(&(nav.bounds_for_item(last).unwrap().center() + nav.offset()))
+            nav.viewport_bounds()
+                .contains(&nav.bounds_for_item(last).unwrap().center())
         };
         assert!(last_visible());
         assert!(view.read(cx).page.is_none());
@@ -323,8 +381,8 @@ fn sidebar_keyboard_navigation_survives_collapse_activation_and_reopening() {
         assert!(!view.read(cx).sidebar_collapsed);
         assert_eq!(view.read(cx).page, Some(Component::ALL[last - 1]));
         assert!(
-            nav.bounds()
-                .contains(&(nav.bounds_for_item(last - 1).unwrap().center() + nav.offset()))
+            nav.viewport_bounds()
+                .contains(&nav.bounds_for_item(last - 1).unwrap().center())
         );
     })
     .unwrap();
@@ -346,7 +404,7 @@ fn sidebar_keeps_the_query_and_uses_filtered_indices_in_both_layouts() {
         redraw(w, cx);
         let search = view.read(cx).search.clone();
         assert!(search.focus_handle(cx).is_focused(w));
-        let nav = view.read(cx).nav.clone();
+        let nav = view.read(cx).nav.list_state().unwrap();
         assert!(nav.bounds_for_item(2).is_none());
         // A nonempty search adds a keyboard-accessible clear button.
         press("tab", w, cx);
@@ -358,16 +416,16 @@ fn sidebar_keeps_the_query_and_uses_filtered_indices_in_both_layouts() {
     app.advance_clock(theme::Motion::default().duration_panel);
     app.update_window(handle, |_, w, cx| {
         redraw(w, cx);
-        let nav = view.read(cx).nav.clone();
+        let nav = view.read(cx).nav.list_state().unwrap();
         let search = view.read(cx).search.clone();
-        assert!(nav.bounds().size.width <= cx.theme().controls().md.height);
+        assert!(nav.viewport_bounds().size.width <= cx.theme().controls().md.height);
         click(nav.bounds_for_item(1).unwrap().center(), w, cx);
         redraw(w, cx);
         assert_eq!(view.read(cx).page, Some(Component::AlertDialog));
         assert_eq!(search.read(cx).value().as_ref(), "alert");
         assert_eq!(view.read(cx).filtered, [Component::Alert, Component::AlertDialog]);
-        let top = nav.bounds().top();
-        click(point(nav.bounds().center().x, top - px(30.)), w, cx);
+        let top = nav.viewport_bounds().top();
+        click(point(nav.viewport_bounds().center().x, top - px(30.)), w, cx);
     })
     .unwrap();
     app.update(|cx| {
