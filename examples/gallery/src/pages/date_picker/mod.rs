@@ -1,8 +1,8 @@
 pub mod example;
 
-use treen::DatePicker;
 use treen::chrono::Duration;
 use treen::gpui::*;
+use treen::{DatePicker, DateSelection};
 
 use super::{Preview, Variant, standalone, variant};
 use crate::{Gallery, tr};
@@ -41,19 +41,52 @@ DatePicker::new("#,
 pub(crate) const USAGE: Variant = variant(
     "usage",
     |p, cx| {
-        DatePicker::new("date", p.examples.dates.usage_picker)
-            .today(p.examples.dates.today)
-            .on_select(cx.listener(|this, date, _, cx| {
-                this.examples.dates.usage_picker = *date;
+        DatePicker::range("period", p.examples.dates.usage_picker, p.examples.dates.today)
+            .on_select(cx.listener(|this, date: &DateSelection, _, cx| {
+                this.examples.dates.usage_picker = Some(date.bounds());
+                cx.notify();
+            }))
+            .on_clear(cx.listener(|this, _, _, cx| {
+                this.examples.dates.usage_picker = None;
                 cx.notify();
             }))
             .into_any_element()
     },
-    |_| picker_code!("date", "today", ""),
+    |_| {
+        r#"use treen::{DatePicker, chrono};
+
+let today = chrono::Local::now().date_naive();
+let selected = window.use_keyed_state("period", cx, |_, _| None);
+let clear = selected.clone();
+DatePicker::range("period", *selected.read(cx), today)
+    .on_select(move |date, _, cx| {
+        selected.update(cx, |value, cx| {
+            *value = Some(date.bounds());
+            cx.notify();
+        });
+    })
+    .on_clear(move |_, _, cx| clear.write(cx, None))"#
+    },
 );
 
 pub(crate) const VARIANTS: &[Variant] = &[
-    variant("examples.single_date", render, |_| picker_code!("day", "today", "")),
+    variant("examples.single_date", render, |_| {
+        r#"use treen::{DatePicker, chrono};
+
+let today = chrono::Local::now().date_naive();
+let selected = window.use_keyed_state("day", cx, |_, _| None);
+let clear = selected.clone();
+DatePicker::single("day", *selected.read(cx), today)
+    .accessibility_label("交付日期")
+    .placeholder("选择交付日期")
+    .on_select(move |date, _, cx| {
+        selected.update(cx, |value, cx| {
+            *value = Some(date.bounds().0);
+            cx.notify();
+        });
+    })
+    .on_clear(move |_, _, cx| clear.write(cx, None))"#
+    }),
     variant("examples.date_range", render, |_| {
         picker_code!(
             "range",
@@ -103,17 +136,27 @@ treen::DatePicker::new("locked", today).read_only(true)"#
 fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     let i = preview.index;
     let today = preview.examples.dates.today;
-    let mut picker = DatePicker::new(("date-picker", i), preview.examples.dates.pickers[i])
-        .today(today)
-        .disabled(i == 3)
-        .w_full()
-        .max_w(px(244.))
-        .on_select(cx.listener(move |this, value, _, cx| {
-            this.examples.dates.pickers[i] = *value;
-            cx.notify();
-        }));
-    if i == 1 || i == 2 {
-        picker = picker.max_span_days(31);
+    let id = ("date-picker", i);
+    let value = preview.examples.dates.pickers[i].map(DateSelection::bounds);
+    let mut picker = match i {
+        1 | 2 => DatePicker::range(id, value, today).max_span_days(31),
+        _ => DatePicker::single(id, value.map(|(day, _)| day), today),
+    }
+    .disabled(i == 3)
+    .w_full()
+    .max_w(px(244.))
+    .on_select(cx.listener(move |this, value, _, cx| {
+        this.examples.dates.pickers[i] = Some(*value);
+        cx.notify();
+    }));
+    if i == 0 {
+        picker = picker
+            .accessibility_label(tr("delivery_date"))
+            .placeholder(tr("choose_delivery_date"))
+            .on_clear(cx.listener(move |this, _, _, cx| {
+                this.examples.dates.pickers[i] = None;
+                cx.notify();
+            }));
     }
     if i == 2 {
         let yesterday = today - Duration::days(1);

@@ -1,7 +1,7 @@
 //! Date fields reuse the combo box trigger and non-modal popover focus policy.
 
 use crate::{
-    ControlState, PopoverState, PopupAction,
+    ControlState, PopoverState, PopupAction, Pressable,
     calendar::OnSelect,
     combo_box, focus_within,
     interaction::{focus_on_press, stored_focus},
@@ -90,6 +90,21 @@ impl DatePicker {
             popup.update(cx, |s, cx| s.toggle(w, cx));
             cx.stop_propagation();
         })
+    }
+
+    /// Return focus to the trigger and discard any draft before requesting a clear.
+    /// Mount this button beside the trigger so it has its own keyboard target.
+    pub fn clear_button(&self, clear: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Pressable {
+        let popup = self.popup.clone();
+        let focus = self.focus.clone();
+        Pressable::new("date-clear")
+            .disabled(self.state.disabled || self.state.read_only)
+            .stop_click_propagation()
+            .on_click(move |event, window, cx| {
+                popup.update(cx, |s, cx| s.dismiss(window, cx));
+                focus.focus(window, cx);
+                clear(event, window, cx);
+            })
     }
 
     /// Track only the field, excluding the deferred panel. Use [Self::host_with_panel]

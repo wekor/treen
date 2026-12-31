@@ -46,6 +46,7 @@ pub(super) fn bind_keys(cx: &mut App) {
 
 struct Session {
     model: Model,
+    selected: bool,
     focus: FocusHandle,
 }
 
@@ -76,6 +77,7 @@ impl Session {
 pub struct Calendar {
     state: Entity<Session>,
     model: Model,
+    selected: bool,
     focus: FocusHandle,
     select: Option<OnSelect>,
     accessibility: bool,
@@ -92,17 +94,34 @@ impl Calendar {
         window: &mut Window,
         cx: &mut App,
     ) -> Self {
+        Self::mount_with_selection(id, value, true, limits, select, window, cx)
+    }
+
+    /// When unselected, the value sets only the initial cursor and day or range mode.
+    /// Changing selection status also cancels a draft at the same date.
+    pub fn mount_with_selection(
+        id: ElementId,
+        value: DateSelection,
+        selected: bool,
+        limits: impl Into<DateLimits>,
+        select: Option<OnSelect>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self {
         let limits = limits.into();
         let state = window.use_keyed_state((id, "calendar"), cx, |_, cx| Session {
             model: Model::new(value, limits.clone()),
+            selected,
             focus: cx.focus_handle().tab_stop(true),
         });
         let model = state.update(cx, |session, _| {
             let model = &mut session.model;
-            if model.value != value
+            if session.selected != selected
+                || model.value != value
                 || model.limits.latest != limits.latest
                 || (limits.disabled && !model.limits.disabled)
             {
+                session.selected = selected;
                 *model = Model::new(value, limits);
             } else {
                 // The owner's predicate may have changed while the calendar was open.
@@ -115,6 +134,7 @@ impl Calendar {
         Self {
             state,
             model,
+            selected,
             focus,
             select,
             accessibility: window.is_a11y_active(),
@@ -137,7 +157,13 @@ impl Calendar {
         self.model.cursor
     }
 
-    /// Inclusive highlight. A pending range highlights its first day alone.
+    /// Whether the grid shows a committed selection or a pending first endpoint.
+    pub fn has_highlight(&self) -> bool {
+        self.selected || self.model.pending.is_some()
+    }
+
+    /// Inclusive endpoints when [Self::has_highlight] is true, otherwise the opening dates.
+    /// A pending range highlights its first day alone.
     pub fn highlight(&self) -> (NaiveDate, NaiveDate) {
         self.model.pending.map_or_else(|| self.model.value.bounds(), |d| (d, d))
     }
@@ -261,7 +287,7 @@ impl Calendar {
             let selected = match self.view() {
                 View::Days => {
                     let (first, last) = self.highlight();
-                    (first..=last).contains(&date)
+                    self.has_highlight() && (first..=last).contains(&date)
                 }
                 View::Months => date.month() == self.cursor().month(),
                 View::Years => date.year() == self.cursor().year(),

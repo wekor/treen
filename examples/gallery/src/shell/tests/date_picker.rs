@@ -28,7 +28,10 @@ fn date_picker_cancels_a_partial_range_and_restores_the_trigger() {
         press("enter", w, cx);
         assert_eq!(
             view.read(cx).examples.dates.pickers[1],
-            DateSelection::Range(today - Duration::days(5), today - Duration::days(4))
+            Some(DateSelection::Range(
+                today - Duration::days(5),
+                today - Duration::days(4)
+            ))
         );
         assert!(trigger.is_focused(w));
         click(preview(&view, 3, w, cx), w, cx);
@@ -49,14 +52,19 @@ fn single_picker_and_presets_commit_to_their_own_fields() {
         view.update(cx, |g, cx| g.open(Some(Component::DatePicker), w, cx));
         redraw(w, cx);
         let today = view.read(cx).examples.dates.today;
-        click(preview(&view, 0, w, cx), w, cx);
+        assert_eq!(view.read(cx).examples.dates.pickers[0], None);
+        let single = preview(&view, 0, w, cx);
+        click(single, w, cx);
         redraw(w, cx);
         press("up", w, cx);
         press("enter", w, cx);
         assert_eq!(
             view.read(cx).examples.dates.pickers[0],
-            DateSelection::Day(today - Duration::days(7))
+            Some(DateSelection::Day(today - Duration::days(7)))
         );
+        click(single + point(px(106.), px(0.)), w, cx);
+        redraw(w, cx);
+        assert_eq!(view.read(cx).examples.dates.pickers[0], None);
         let field = preview(&view, 2, w, cx);
         click(field, w, cx);
         redraw(w, cx);
@@ -69,11 +77,11 @@ fn single_picker_and_presets_commit_to_their_own_fields() {
         press("enter", w, cx);
         assert_eq!(
             view.read(cx).examples.dates.pickers[2],
-            DateSelection::Range(today, today)
+            Some(DateSelection::Range(today, today))
         );
         assert_eq!(
             view.read(cx).examples.dates.pickers[1],
-            DateSelection::Range(today - Duration::days(6), today)
+            Some(DateSelection::Range(today - Duration::days(6), today))
         );
     })
     .unwrap();

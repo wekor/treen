@@ -58,6 +58,8 @@ window:
   close: "Close window"
 calendar:
   date: "Date"
+  choose_date: "Select a date"
+  choose_range: "Select a date range"
   prev_year: "Previous year"
   next_year: "Next year"
   prev_years: "Previous twelve years"
