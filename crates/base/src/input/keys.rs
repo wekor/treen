@@ -36,7 +36,7 @@ pub enum ClipboardAction {
 pub(crate) const CONTEXT: &str = "TreenInput";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Unit {
+pub(super) enum Unit {
     Grapheme,
     Word,
     Line,
@@ -46,7 +46,7 @@ enum Unit {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Action)]
 #[action(namespace = treen_input, no_json)]
-enum Edit {
+pub(super) enum Edit {
     Move { unit: Unit, forward: bool, extend: bool },
     Delete { unit: Unit, forward: bool },
     Return { secondary: bool, shift: bool },
@@ -58,9 +58,13 @@ enum Edit {
 pub(crate) fn bind_keys(cx: &mut App) {
     use Unit::*;
     let scope = Some(CONTEXT);
+    let selection = Some("TreenInput || TreenSelectableText");
     let mac = cx.platform_info().is_mac();
     let primary = |mac_key, windows_key| if mac { mac_key } else { windows_key };
-    let motion = |key, unit, forward, extend| KeyBinding::new(key, Edit::Move { unit, forward, extend }, scope);
+    let motion = |key, unit, forward, extend| {
+        let context = if extend && unit != Row { selection } else { scope };
+        KeyBinding::new(key, Edit::Move { unit, forward, extend }, context)
+    };
     let enter = |key, secondary, shift| KeyBinding::new(key, Navigation::Enter { secondary, shift }, scope);
     let remove = |key, unit, forward| KeyBinding::new(key, Edit::Delete { unit, forward }, scope);
     cx.bind_keys([
@@ -68,12 +72,13 @@ pub(crate) fn bind_keys(cx: &mut App) {
         enter("shift-enter", false, true),
         enter(primary("cmd-enter", "ctrl-enter"), true, false),
         KeyBinding::new("escape", Navigation::Escape, scope),
+        KeyBinding::new("escape", Edit::Cancel, Some(selectable::CONTEXT)),
         KeyBinding::new("up", Navigation::Up, scope),
         KeyBinding::new("down", Navigation::Down, scope),
-        KeyBinding::new(primary("cmd-c", "ctrl-c"), ClipboardAction::Copy, scope),
+        KeyBinding::new(primary("cmd-c", "ctrl-c"), ClipboardAction::Copy, selection),
         KeyBinding::new(primary("cmd-x", "ctrl-x"), ClipboardAction::Cut, scope),
         KeyBinding::new(primary("cmd-v", "ctrl-v"), ClipboardAction::Paste, scope),
-        KeyBinding::new(primary("cmd-a", "ctrl-a"), ClipboardAction::SelectAll, scope),
+        KeyBinding::new(primary("cmd-a", "ctrl-a"), ClipboardAction::SelectAll, selection),
         KeyBinding::new(primary("cmd-z", "ctrl-z"), Edit::Undo { redo: false }, scope),
         KeyBinding::new(primary("cmd-shift-z", "ctrl-shift-z"), Edit::Undo { redo: true }, scope),
         motion("shift-up", Row, false, true),
@@ -155,6 +160,26 @@ pub(super) fn attach<const MULTI: bool>(root: Stateful<Div>, state: &Entity<Text
         .on_action(move |edit: &Edit, w, cx| state.update(cx, |s, cx| s.command(*edit, w, cx)))
 }
 
+impl buffer::Snapshot {
+    pub(super) fn target(&self, unit: Unit, forward: bool) -> usize {
+        match unit {
+            Unit::Grapheme | Unit::Word if forward => self.next(unit == Unit::Word),
+            Unit::Grapheme | Unit::Word => self.previous(unit == Unit::Word),
+            Unit::Line => {
+                let line = self.line_at(self.selection.head);
+                if forward { line.head } else { line.anchor }
+            }
+            Unit::Document | Unit::Row => {
+                if forward {
+                    self.text.len()
+                } else {
+                    0
+                }
+            }
+        }
+    }
+}
+
 impl<const MULTI: bool> TextState<MULTI> {
     /// Whether the focused editor can perform this command, independent of the menu or shortcut.
     pub fn can_perform(&self, action: ClipboardAction) -> bool {
@@ -169,34 +194,14 @@ impl<const MULTI: bool> TextState<MULTI> {
     fn target(&self, unit: Unit, forward: bool) -> (usize, Option<Pixels>) {
         let doc = &self.buffer.current;
         let head = doc.selection.head;
-        let target = match unit {
-            Unit::Grapheme | Unit::Word => {
-                if forward {
-                    doc.next(unit == Unit::Word)
-                } else {
-                    doc.previous(unit == Unit::Word)
-                }
-            }
-            Unit::Row if MULTI => {
-                let Some(layout) = self.layout.as_ref() else {
-                    return (head, None);
-                };
-                let (dest, x) = layout.vertical(head, self.preferred_x, forward);
-                return (doc.text.floor_char_boundary(dest), Some(x));
-            }
-            Unit::Document | Unit::Row => {
-                if forward {
-                    doc.text.len()
-                } else {
-                    0
-                }
-            }
-            Unit::Line => {
-                let line = doc.line_at(head);
-                if forward { line.head } else { line.anchor }
-            }
-        };
-        (target, None)
+        if MULTI && unit == Unit::Row {
+            let Some(layout) = self.layout.as_ref() else {
+                return (head, None);
+            };
+            let (dest, x) = layout.vertical(head, self.preferred_x, forward);
+            return (doc.text.floor_char_boundary(dest), Some(x));
+        }
+        (doc.target(unit, forward), None)
     }
 
     fn command(&mut self, edit: Edit, window: &mut Window, cx: &mut Context<Self>) {

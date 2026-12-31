@@ -103,6 +103,9 @@ impl Gallery {
                 .px(space.s24)
                 .py(space.s16)
                 .child(code(snippet, cx))
+        } else if page == Component::Typography {
+            let preview = self.examples.render(page, variant, index, false, window, cx);
+            panel.p(space.s24).child(preview)
         } else {
             let preview = self.examples.render(page, variant, index, false, window, cx);
             let height = match page {
@@ -199,5 +202,8 @@ fn code(snippet: &'static str, cx: &App) -> treen::Typography {
             },
         ));
     }
-    treen::Typography::code(StyledText::new(snippet).with_highlights(highlights))
+    treen::Typography::body(snippet)
+        .font_family(theme.font().mono.clone())
+        .with_highlights(highlights)
+        .selectable(true)
 }

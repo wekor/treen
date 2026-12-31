@@ -7330,18 +7330,20 @@ dependencies = [
 
 [[package]]
 name = "treen-assets"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "gpui",
 ]
 
 [[package]]
 name = "treen-base"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "chrono",
  "gpui",
  "hashbrown 0.17.1",
+ "icu_properties",
+ "icu_segmenter",
  "rust_decimal",
  "schemars",
  "serde",
@@ -7363,7 +7365,7 @@ dependencies = [
 
 [[package]]
 name = "treen-theme"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "gpui",
  "log",
@@ -7375,7 +7377,7 @@ dependencies = [
 
 [[package]]
 name = "treen-ui"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "chrono",
  "gpui",

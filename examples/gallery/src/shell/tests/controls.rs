@@ -30,6 +30,32 @@ fn first_window_warms_the_font_used_by_its_page() {
 }
 
 #[test]
+fn only_the_typography_page_prepares_a_distinct_code_font() {
+    let mut app = HeadlessAppContext::new(Arc::new(NoopTextSystem::new()));
+    app.update(|cx| {
+        theme::apply(
+            r#"{"tokens":{"font":{"family":"Body","mono":"Code","body_weight":500,"features":{"liga":0}}}}"#,
+            cx,
+        )
+        .unwrap();
+        let (body, code) = crate::page_fonts(Component::Typography, cx);
+        assert_eq!(body.family.as_ref(), "Body");
+        assert_eq!(body.weight, gpui::FontWeight::MEDIUM);
+        assert_eq!(
+            code,
+            Some(gpui::Font {
+                family: "Code".into(),
+                ..body
+            })
+        );
+        assert!(crate::page_fonts(Component::Button, cx).1.is_none());
+
+        theme::apply(r#"{"tokens":{"font":{"family":"Same","mono":"Same"}}}"#, cx).unwrap();
+        assert!(crate::page_fonts(Component::Typography, cx).1.is_none());
+    });
+}
+
+#[test]
 fn only_the_optional_chart_example_uses_stripes_in_both_themes() {
     let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
     app.update_window(handle, |_, w, cx| {

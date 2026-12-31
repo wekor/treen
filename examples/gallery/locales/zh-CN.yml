@@ -17,6 +17,7 @@ toast:
   bottom_center: "底部居中"
   bottom_right: "右下"
 examples:
+  type_scale: "自定义六级标题与正文"
   positions: "显示位置"
   above_sheet: "在侧滑面板上方显示通知"
   chart_grouped: "分组柱状图"
@@ -71,7 +72,10 @@ examples:
   many_rows: "十万行数据"
   auto_hide: "自动隐藏"
   basic: "基础样式"
-  body: "正文"
+  body: "正文与辅助文字"
+  selectable_text: "跨段选择与复制"
+  drag_to_scroll: "拖到边缘自动滚动"
+  inline_code: "行内代码"
   bordered: "带边框"
   both_axes: "双向滚动"
   checked: "已选中"
@@ -106,9 +110,7 @@ examples:
   form: "表单"
   full_catalog: "图标目录"
   ghost: "幽灵样式"
-  heading_1: "一级标题"
-  heading_2: "二级标题"
-  heading_3: "三级标题"
+  default_headings: "默认标题"
   horizontal: "横向滚动"
   icon_trigger: "图标触发"
   icons: "图标按钮"
@@ -127,7 +129,6 @@ examples:
   monochrome_svg: "单色 SVG"
   multicolor_svg: "多色 SVG"
   multiple: "多选"
-  muted: "辅助文字"
   navigation: "导航键"
   nested: "多级导航"
   off: "关闭"
@@ -239,7 +240,7 @@ descriptions:
   textarea: "输入多行内容，对比已有值、校验错误和禁用状态。"
   tooltip: "悬停或聚焦触发器，查看简短提示。"
   tree: "展开层级、勾选权限或浏览大量节点。"
-  typography: "对比不同层级的标题、正文和辅助文字。"
+  typography: "查看标题、正文和行内代码，也可以自定义字号层级。"
   virtual_list: "滚动长列表或展开行，只渲染当前可见的内容。"
 names:
   accordion: "手风琴"
@@ -360,6 +361,7 @@ files_detail: "文件存储在本机。"
 volume: "音量"
 zoom: "缩放"
 settings: "设置"
+team_members: "团队成员"
 general: "通用"
 access: "权限"
 size: "大小"
@@ -376,6 +378,26 @@ edit: "编辑"
 title_sample: "工作区"
 report: "周报"
 report_detail: "3 个批次待审核。"
+typography:
+  walk: |-
+    16:00  在老码头集合
+    16:15  沿河走到旧船厂
+    16:30  穿过周末市集
+    16:45  到桥下的咖啡店歇脚
+    17:10  走上石桥
+    17:20  拐进书店旁的小巷
+    17:40  在钟楼下等渡轮
+    18:00  坐船去对岸看日落
+  build: "在项目根目录运行以下命令。"
+  output: "编译完成后，可执行文件会保存在 target/release 目录。"
+  workspace: "工作区设置"
+  invite: "邀请新成员"
+  permissions: "访问权限"
+  body: "邀请已发送至 alex@example.com。"
+  hint: "对方接受邀请后，就可以访问这个工作区。"
+  expiry: "邀请链接 7 天后失效。"
+  run: "运行"
+  all_tests: "测试工作区内的所有包。"
 copy: "复制"
 share: "分享"
 email: "邮件"

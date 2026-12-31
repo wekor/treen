@@ -1,4 +1,7 @@
-//! Measure Rust heap traffic separately from frame timing, using the same chart builders.
+//! Measure Rust heap traffic separately from frame timing.
+
+mod typography;
+pub use typography::typography;
 
 use crate::{FRAMES, Host, Scene, WARMUP};
 use bench_metrics::AllocationStats;
@@ -43,7 +46,7 @@ pub fn measure(name: &str, init: fn(&mut App), scene: Box<dyn Scene>) -> Result<
         })
     })?;
     app.simulate_window_scale_factor_change(window.into(), 2.);
-    let mut draw = |index| -> Result<()> {
+    let result = sample(name, |index| {
         frame.set(index);
         app.update_window(window.into(), |_, window, cx| {
             window.refresh();
@@ -52,7 +55,12 @@ pub fn measure(name: &str, init: fn(&mut App), scene: Box<dyn Scene>) -> Result<
         })?;
         app.run_until_parked();
         Ok(())
-    };
+    })?;
+    println!("{result}");
+    Ok(())
+}
+
+fn sample(name: &str, mut draw: impl FnMut(Option<usize>) -> Result<()>) -> Result<String> {
     // Prime fonts and arenas before taking a blank-page baseline. Give GPUI the same
     // number of empty frames at both ends to retire previous-frame layouts and elements.
     for i in 0..WARMUP {
@@ -95,7 +103,7 @@ pub fn measure(name: &str, init: fn(&mut App), scene: Box<dyn Scene>) -> Result<
     bytes.sort_unstable();
     let p50 = FRAMES / 2 - 1;
     let p95 = FRAMES * 95 / 100 - 1;
-    println!(
+    Ok(format!(
         "{name},{},{},{},{},{},{},{},{},{remount_growth}",
         allocations[p50],
         allocations[p95],
@@ -105,14 +113,17 @@ pub fn measure(name: &str, init: fn(&mut App), scene: Box<dyn Scene>) -> Result<
         high - empty,
         end - start,
         removed - empty
-    );
-    Ok(())
+    ))
 }
 
-pub fn charts(lib: &str, init: fn(&mut App), new: fn(bool) -> Box<dyn Scene>) -> Result<()> {
+fn header() {
     println!(
         "scene,allocs_p50,allocs_p95,bytes_p50,bytes_p95,live_bytes,frame_high_bytes,growth_bytes,removed_bytes,remount_growth_bytes"
     );
+}
+
+pub fn charts(lib: &str, init: fn(&mut App), new: fn(bool) -> Box<dyn Scene>) -> Result<()> {
+    header();
     measure(
         &format!("{lib}/empty"),
         init,

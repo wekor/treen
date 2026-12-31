@@ -115,6 +115,7 @@ colors! {
     border: "border",
     input: "input",
     ring: "ring",
+    text_selection: "text-selection",
     chart_1: "chart-1",
     chart_2: "chart-2",
     chart_3: "chart-3",

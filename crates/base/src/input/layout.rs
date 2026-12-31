@@ -282,12 +282,16 @@ impl Layout {
     }
 
     pub(super) fn index(&self, at: Point<Pixels>) -> usize {
-        let relative = at - self.origin;
-        let (index, y) = self.line_at_y(self.visible.start, relative.y);
-        self.index_in_line(index, point(relative.x, y))
+        self.index_at(at, true)
     }
 
-    fn index_in_line(&self, index: usize, pos: Point<Pixels>) -> usize {
+    pub(super) fn index_at(&self, at: Point<Pixels>, nearest: bool) -> usize {
+        let relative = at - self.origin;
+        let (index, y) = self.line_at_y(self.visible.start, relative.y);
+        self.index_in_line(index, point(relative.x, y), nearest)
+    }
+
+    fn index_in_line(&self, index: usize, pos: Point<Pixels>, nearest: bool) -> usize {
         if self.shape.placeholder {
             return 0;
         }
@@ -295,8 +299,10 @@ impl Layout {
         let local = self.with_text(line, |text| {
             if pos.y >= text.size(self.height).height {
                 text.len()
-            } else {
+            } else if nearest {
                 text.closest_index_for_position(pos, self.height).unwrap_or_else(|i| i)
+            } else {
+                text.index_for_position(pos, self.height).unwrap_or_else(|i| i)
             }
         });
         self.source_offset(line.byte + local)
@@ -325,7 +331,7 @@ impl Layout {
         if y < px(0.) {
             return (0, x);
         }
-        (self.index_in_line(target, point(x, y)), x)
+        (self.index_in_line(target, point(x, y), true), x)
     }
 
     pub(super) fn rects(&self, range: Range<usize>) -> impl Iterator<Item = Bounds<Pixels>> + '_ {

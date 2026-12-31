@@ -27,6 +27,7 @@
     "border": "#ffffff1a",
     "input": "#ffffff26",
     "ring": "#737373",
+    "text-selection": "#4294ff66",
     "chart-1": "#8ec5ff",
     "chart-2": "#2b7fff",
     "chart-3": "#155dfc",

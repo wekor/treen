@@ -83,11 +83,15 @@ fn click(position: Point<Pixels>, w: &mut Window, cx: &mut App) {
 }
 
 fn click_with(button: MouseButton, position: Point<Pixels>, w: &mut Window, cx: &mut App) {
+    click_times(button, position, 1, w, cx);
+}
+
+fn click_times(button: MouseButton, position: Point<Pixels>, click_count: usize, w: &mut Window, cx: &mut App) {
     w.dispatch_event(
         MouseDownEvent {
             button,
             position,
-            click_count: 1,
+            click_count,
             ..Default::default()
         }
         .to_platform_input(),
@@ -97,7 +101,7 @@ fn click_with(button: MouseButton, position: Point<Pixels>, w: &mut Window, cx: 
         MouseUpEvent {
             button,
             position,
-            click_count: 1,
+            click_count,
             ..Default::default()
         }
         .to_platform_input(),

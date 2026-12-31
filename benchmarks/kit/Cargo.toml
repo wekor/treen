@@ -25,6 +25,11 @@ harness = false
 required-features = ["memory"]
 
 [[bench]]
+name = "typography_memory"
+harness = false
+required-features = ["memory"]
+
+[[bench]]
 name = "chart_hover"
 harness = false
 required-features = ["hover"]

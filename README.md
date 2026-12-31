@@ -126,7 +126,7 @@ The Gallery uses Sidebar for navigation. Drag its right edge to resize it from t
 
 ## Customize the theme
 
-The [light](crates/theme/default.json) and [dark](crates/theme/dark.json) themes share 38 built-in colors. Both extend the [shadcn/ui Neutral palette](https://ui.shadcn.com/r/colors/neutral.json) with `destructive-foreground` and three additional pairs for success, warning and info. Charts use five shades of Blue by default. Override any of `chart-1` through `chart-5` in `colors` to customize the series colors.
+The [light](crates/theme/default.json) and [dark](crates/theme/dark.json) themes share 39 built-in colors. Both extend the [shadcn/ui Neutral palette](https://ui.shadcn.com/r/colors/neutral.json) with `destructive-foreground`, `text-selection` and three additional pairs for success, warning and info. Charts use five shades of Blue by default. Override any of `chart-1` through `chart-5` in `colors` to customize the series colors.
 
 Use one `colors` object for built-in overrides and application colors. Omitted keys inherit from the preset. In this example, `primary` styles buttons, checked boxes, switches and progress bars. The app can use `ball.run` anywhere it needs a color.
 

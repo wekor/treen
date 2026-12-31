@@ -373,7 +373,7 @@ impl<B: Body> RenderOnce for Sidebar<B> {
             .render(&self.id, &layout, window, cx)
             .when_some(self.content_style, |d, style| d.map(crate::overrides(&style)));
         div()
-            .id(self.id)
+            .id(treen_base::input::TextSelection::scope_id(self.id))
             .role(Role::Navigation)
             .when_some(self.label, |d, label| d.aria_label(label))
             .flex()

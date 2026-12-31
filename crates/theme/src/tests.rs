@@ -133,6 +133,12 @@ fn built_in_preset_colors_and_metrics() {
     assert_eq!(night.border, gpui::rgba(0xffffff1a).into());
     assert_eq!(night.input, gpui::rgba(0xffffff26).into());
     for theme in [day, night] {
+        assert!(theme.text_selection.a > 0. && theme.text_selection.a < 1.);
+        for surface in [theme.background, theme.card, theme.popover] {
+            let selected = surface.blend(theme.text_selection);
+            assert!(contrast(theme.foreground, selected) >= 4.5);
+            assert!(contrast(surface, selected) >= 1.3);
+        }
         assert_eq!(
             [
                 theme.chart_1,
@@ -259,12 +265,12 @@ fn named_edits_in_rust_override_json_and_survive_rebasing() {
 }
 
 #[test]
-fn both_presets_expose_only_the_same_38_builtin_colors() {
+fn both_presets_expose_only_the_same_39_builtin_colors() {
     for file in [include_str!("../default.json"), include_str!("../dark.json")] {
         let document: serde_json::Value = serde_json::from_str(file).unwrap();
         let colors = document["colors"].as_object().unwrap();
         let t = ThemeConfig::from_json(file).unwrap().resolve().unwrap();
-        assert_eq!(colors.len(), 38);
+        assert_eq!(colors.len(), 39);
         for (name, value) in colors {
             assert_eq!(
                 t.color(name),

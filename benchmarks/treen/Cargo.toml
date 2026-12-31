@@ -79,6 +79,11 @@ harness = false
 required-features = ["memory"]
 
 [[bench]]
+name = "typography_memory"
+harness = false
+required-features = ["memory"]
+
+[[bench]]
 name = "notification_memory"
 harness = false
 required-features = ["window", "memory"]

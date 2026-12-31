@@ -20,7 +20,7 @@ pub(super) fn editor<const MULTI: bool>(
     }
     let colors = EditorStyle {
         placeholder: cx.theme().muted_foreground,
-        selection: cx.theme().primary.opacity(0.3),
+        selection: cx.theme().text_selection,
         caret: cx.theme().foreground,
     };
     let label = label.or_else(crate::field::control_name);

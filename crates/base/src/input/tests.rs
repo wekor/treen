@@ -1,6 +1,6 @@
 use super::{
     InputEvent, InputState, Number, Spin, TextareaState,
-    buffer::{Buffer, Selection},
+    buffer::{Buffer, Selection, Snapshot},
 };
 use gpui::{
     AppContext, Context, Entity, EntityInputHandler, InteractiveElement, IntoElement, ParentElement, Render, Role,
@@ -410,6 +410,74 @@ fn paste_normalizes_platform_newlines_and_multiline_keeps_trailing_rows() {
         area.update(cx, |s, cx| s.replace_text_in_range(None, pasted, w, cx));
         assert_eq!(field.read(cx).value(), "a b c ");
         assert_eq!(area.read(cx).value(), "a\nb\nc\n");
+    });
+}
+
+#[test]
+fn double_click_finds_a_chinese_word_without_joining_adjacent_scripts() {
+    let words = [
+        "你好",
+        "世界",
+        "，",
+        "Treen42",
+        "复制",
+        "文本",
+        "。",
+        "\n",
+        "可以",
+        "複製",
+        "👩‍💻",
+        "复制\u{fe00}",
+        "！",
+        "e\u{301}",
+    ];
+    let doc = Snapshot {
+        text: words.concat().into(),
+        ..Default::default()
+    };
+    let mut start = 0;
+    for word in words {
+        for (offset, _) in word.char_indices() {
+            let clicked = start + offset;
+            assert_eq!(&doc.text[doc.word_at(clicked).range()], word, "at byte {clicked}");
+        }
+        start += word.len();
+    }
+    assert_eq!(doc.word_at(doc.text.len()), Selection::at(doc.text.len()));
+}
+
+#[test]
+fn double_click_in_a_long_run_keeps_utf8_boundaries() {
+    let padding = "𠮷".repeat(300);
+    let doc = Snapshot {
+        text: format!("{padding}复制{padding}").into(),
+        ..Default::default()
+    };
+    for offset in [0, "复".len()] {
+        let range = doc.word_at(padding.len() + offset).range();
+        assert_eq!(&doc.text[range], "复制");
+    }
+}
+
+#[test]
+fn double_click_in_a_field_targets_the_glyph_even_on_its_right_half() {
+    let mut app = TestAppContext::single();
+    let (_, field, cx) = focused_field(&mut app);
+    cx.update(|w, cx| field.update(cx, |s, cx| s.set_value("复制文本", w, cx)));
+    cx.run_until_parked();
+    let position = cx.update(|_, cx| {
+        let layout = field.read(cx).layout.as_ref().unwrap();
+        layout.position("复制".len()) + point(px(-1.), px(2.))
+    });
+    cx.simulate_event(gpui::MouseDownEvent {
+        button: gpui::MouseButton::Left,
+        position,
+        click_count: 2,
+        ..Default::default()
+    });
+    cx.update(|_, cx| {
+        let doc = &field.read(cx).buffer.current;
+        assert_eq!(&doc.text[doc.selection.range()], "复制");
     });
 }
 
