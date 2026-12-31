@@ -20,6 +20,7 @@ fn editors_are_created_for_live_examples_and_keep_drafts_across_navigation() {
         assert!(examples.select.iter().all(|field| field.get().is_none()));
         assert!(examples.icons.get().is_none());
         assert!(examples.inline_command.get().is_none());
+        assert!(examples.grouped_command.get().is_none());
         view.update(cx, |gallery, cx| {
             gallery.open(Some(Component::Input), w, cx);
             gallery.code_sections.insert(0);

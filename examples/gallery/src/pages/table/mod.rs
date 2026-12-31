@@ -8,7 +8,7 @@ use treen::gpui::*;
 use treen::table::{self, Column, DataTable};
 
 use super::lists::{COUNT, PAGE_ROWS, status};
-use super::{Preview, Variant, standalone, variant};
+use super::{Variant, standalone, variant};
 use crate::{Gallery, tr};
 
 #[derive(Default)]
@@ -25,24 +25,57 @@ pub(crate) const USAGE: Variant = variant(
 
 Table::new().child(TableBody::new().child(
     row().child(TableCell::new().child("DV-01"))
+        .child(TableCell::new().child("24 MB"))
 ))"#
     },
 );
 
 pub(crate) const VARIANTS: &[Variant] = &[
-    standalone(
-        "examples.complete_table",
-        |p, cx| {
-            if p.compact {
-                render(p, cx)
-            } else {
-                super::demo(&p.examples.table_example, example::Files::new)
-            }
+    variant(
+        "examples.default",
+        |p, _| sample_table(false, p.compact),
+        |_| {
+            r#"use treen::prelude::*;
+use treen::table::{Table, TableBody, TableCell, TableHead, header, row};
+
+let rows = [("DV-01", "24 MB"), ("DV-02", "16 MB")];
+Table::new().w_full().max_w(px(460.))
+    .child(header().child(row()
+        .child(TableHead::new().flex_1().child("设备"))
+        .child(TableHead::new().flex_1().child("大小"))))
+    .child(TableBody::new().children(rows.into_iter().map(|(device, value)| {
+        row().child(TableCell::new().flex_1().child(device))
+            .child(TableCell::new().flex_1().child(value))
+    })))"#
         },
-        |_| include_str!("example.rs"),
     ),
-    variant("examples.fixed_header_many_rows", render, |_| {
-        r#"use treen::table::{self, Column};
+    variant(
+        "examples.with_status",
+        |p, _| sample_table(true, p.compact),
+        |_| {
+            r#"use treen::prelude::*;
+use treen::table::{Table, TableBody, TableCell, TableHead, header, row};
+use treen::Badge;
+
+let rows = [
+    ("DV-01", Badge::secondary().label("待处理")),
+    ("DV-02", Badge::success().label("已完成")),
+];
+Table::new().w_full().max_w(px(460.))
+    .child(header().child(row()
+        .child(TableHead::new().flex_1().child("设备"))
+        .child(TableHead::new().flex_1().child("状态"))))
+    .child(TableBody::new().children(rows.into_iter().map(|(device, value)| {
+        row().child(TableCell::new().flex_1().child(device))
+            .child(TableCell::new().flex_1().child(value))
+    })))"#
+        },
+    ),
+    variant(
+        "examples.fixed_header_many_rows",
+        |p, cx| p.examples.tables.table(0, cx),
+        |_| {
+            r#"use treen::table::{self, Column};
 
 let device = Column::new("设备", px(144.), |i: &usize, _| {
     format!("DV-{:06}", i + 1).into_any_element()
@@ -53,9 +86,13 @@ table::set_viewport(&rows, table::ViewportMode::Fit, cx);
 table::set_row_id(&rows, |&id| id.into(), cx);
 table::set_rows(&rows, (0..100_000).collect(), cx);
 table::view(&rows)"#
-    }),
-    variant("examples.paged_pinned_columns", render, |_| {
-        r#"use treen::table::{self, Column};
+        },
+    ),
+    variant(
+        "examples.paged_pinned_columns",
+        |p, cx| p.examples.tables.table(1, cx),
+        |_| {
+            r#"use treen::table::{self, Column};
 
 let device = Column::new("设备", px(144.), |i: &usize, _| {
     format!("DV-{:06}", i + 1).into_any_element()
@@ -69,32 +106,14 @@ table::set_viewport(&rows, table::ViewportMode::Paged, cx);
 table::set_row_id(&rows, |&id| id.into(), cx);
 table::set_page_rows(&rows, 1, (0..20).collect(), cx);
 table::view(&rows)"#
-    }),
-    variant("examples.default", render, |_| {
-        r#"table::Table::new().child(table::TableBody::new().child(
-    table::row()
-        .child(table::TableCell::new().child("DV-01"))
-        .child(table::TableCell::new().child("24 MB"))
-))"#
-    }),
-    variant("examples.with_status", render, |_| {
-        r#"table::Table::new().child(table::TableBody::new().child(
-    table::row()
-        .child(table::TableCell::new().child("DV-01"))
-        .child(table::TableCell::new().child(Badge::success().label("已完成")))
-))"#
-    }),
+        },
+    ),
+    standalone(
+        "examples.complete_table",
+        |p, _| super::demo(&p.examples.table_example, example::Files::new),
+        |_| include_str!("example.rs"),
+    ),
 ];
-
-fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
-    let compact = preview.compact;
-    let i = preview.index.saturating_sub(1);
-    if compact || i >= 2 {
-        sample_table(i == 3, compact)
-    } else {
-        preview.examples.tables.table(i, cx)
-    }
-}
 
 fn sample_table(with_status: bool, compact: bool) -> AnyElement {
     let head = |value| table::TableHead::new().flex_1().child(value);

@@ -13,15 +13,17 @@ pub(crate) const VARIANTS: &[Variant] = &[
         r#"treen::DescriptionList::horizontal()
     .columns(1)
     .bordered(false)
-    .item("项目", "Studio", 1)
-    .item("大小", "256 MB", 1)"#
+    .item("格式", "PNG", 1)
+    .item("分辨率", "480 × 270", 1)
+    .item("大小", "57 KB", 1)"#
     }),
     variant("examples.bordered", render, |_| {
         r#"treen::DescriptionList::horizontal()
     .columns(1)
     .bordered(true)
-    .item("项目", "Studio", 1)
-    .item("大小", "256 MB", 1)"#
+    .item("格式", "PNG", 1)
+    .item("分辨率", "480 × 270", 1)
+    .item("大小", "57 KB", 1)"#
     }),
 ];
 
@@ -30,7 +32,8 @@ fn render(preview: Preview, _: &mut Context<Gallery>) -> AnyElement {
     treen::DescriptionList::horizontal()
         .columns(1)
         .bordered(i == 1)
-        .item(tr("project"), "Studio", 1)
-        .item(tr("size"), "256 MB", 1)
+        .item(tr("file_format"), "PNG", 1)
+        .item(tr("resolution"), "480 × 270", 1)
+        .item(tr("size"), "57 KB", 1)
         .into_any_element()
 }

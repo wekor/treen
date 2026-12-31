@@ -8,8 +8,8 @@ pub(crate) const USAGE: Variant = example!("usage", treen::Alert::info("notice",
 pub(crate) const VARIANTS: &[Variant] = &[
     variant(
         "examples.default",
-        |preview, _| treen::Alert::new(preview.id, tr("report_detail")).into_any_element(),
-        |_| r#"treen::Alert::new("report", "3 个批次待审核。")"#,
+        |p, _| treen::Alert::new(p.id, tr("saved")).into_any_element(),
+        |_| r#"treen::Alert::new("saved", "更改已保存")"#,
     ),
     variant(
         "examples.info",
@@ -50,6 +50,18 @@ pub(crate) const VARIANTS: &[Variant] = &[
         |_| {
             r#"treen::Alert::error("error", "上传失败")
     .action(treen::Button::copy("copy-error", "上传失败"))"#
+        },
+    ),
+    variant(
+        "examples.update_notice",
+        |preview, _| {
+            treen::Alert::info(preview.id, tr("update_detail"))
+                .title(tr("info"))
+                .into_any_element()
+        },
+        |_| {
+            r#"treen::Alert::info("update", "下载完成后，重新启动应用即可使用新版本。")
+    .title("有新版本可用")"#
         },
     ),
 ];

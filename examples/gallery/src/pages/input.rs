@@ -25,9 +25,9 @@ Input::new(&field)"#
 pub(crate) const VARIANTS: &[Variant] = &[
     variant("examples.default", render, |_| {
         r#"let field = window.use_keyed_state("name", cx, |window, cx| {
-    InputState::new(window, cx).placeholder("请输入项目名称")
+    InputState::new(window, cx).placeholder("项目名称")
 });
-Input::new(&field)"#
+Input::new(&field).accessibility_label("项目名称")"#
     }),
     variant("examples.search", render, |_| {
         r#"let field = window.use_keyed_state("field", cx, InputState::new);
@@ -49,6 +49,16 @@ Input::new(&password).mask_toggle()"#
         r#"let path = window.use_keyed_state("path", cx, |window, cx| InputState::new(window, cx).default_value("workspace/reports"));
 Input::new(&path).read_only(true)"#
     }),
+    variant("examples.with_description", render, |_| {
+        r#"use treen::{Input, InputState, form_field, gpui::Styled};
+
+let field = window.use_keyed_state("name", cx, |window, cx| {
+    InputState::new(window, cx).placeholder("例如，海岸图鉴")
+});
+form_field("项目名称", Input::new(&field))
+    .w_full()
+    .description("团队成员可以用这个名称搜索项目。")"#
+    }),
 ];
 
 fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
@@ -56,6 +66,8 @@ fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     let field = preview.examples.inputs[i].get_or_init(|| {
         cx.new(|cx| {
             let hint = match i {
+                0 => "title",
+                6 => "project_example",
                 1 => "search_label",
                 4 => "password",
                 _ => "enter",
@@ -70,10 +82,17 @@ fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
             }
         })
     });
+    if i == 6 {
+        return treen::form_field(tr("title"), treen::Input::new(field))
+            .w_full()
+            .description(tr("project_hint"))
+            .into_any_element();
+    }
     if i == 1 {
         treen::search_input(field, cx)
     } else {
         treen::Input::new(field)
+            .when(i == 0, |field| field.accessibility_label(tr("title")))
             .cleanable(i == 2)
             .disabled(i == 3)
             .read_only(i == 5)

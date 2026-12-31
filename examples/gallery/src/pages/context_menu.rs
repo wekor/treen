@@ -11,26 +11,42 @@ use super::{
 };
 use crate::tr;
 
-fn target(p: Preview, cx: &App) -> Stateful<Div> {
+fn surface(p: Preview, cx: &App) -> Stateful<Div> {
     let t = cx.theme();
     let label = tr("context_target");
     div()
         .id(p.id)
         .focusable()
         .tab_stop(!p.compact)
-        .aria_label(label.clone())
+        .aria_label(label)
         .flex()
         .items_center()
         .justify_center()
-        .w(px(220.))
-        .h(if p.compact { px(56.) } else { px(96.) })
+        .gap(t.space().s12)
+        .p(t.space().s12)
         .rounded(t.radius().r8)
         .border_1()
         .border_color(t.border)
         .focus_visible(|s| s.border_color(t.ring))
-        .text_sm()
-        .text_color(t.muted_foreground)
-        .child(label)
+}
+
+fn target(p: Preview, cx: &App) -> Stateful<Div> {
+    surface(p, cx)
+        .w_full()
+        .max_w(px(288.))
+        .h(px(80.))
+        .child(treen::Typography::muted(tr("context_target")))
+}
+
+fn file(p: Preview, cx: &App) -> Stateful<Div> {
+    surface(p, cx)
+        .child(img("dawn.png").size(px(44.)).rounded_md().object_fit(ObjectFit::Cover))
+        .child(
+            treen::v_flex()
+                .gap_1()
+                .child(text!("dawn.png"))
+                .child(treen::Typography::muted(tr("context_target"))),
+        )
 }
 
 pub(crate) const USAGE: Variant = variant(
@@ -59,6 +75,9 @@ pub(crate) const VARIANTS: &[Variant] = &[
             r#"use treen::{ContextMenu as _, ContextMenuItem, prelude::*};
 
 div().id("target").focusable().tab_stop(true)
+    .w_full().max_w(px(288.)).h(px(80.))
+    .flex().items_center().justify_center()
+    .border_1().border_color(cx.theme().border).rounded_lg()
     .child("在这里点击右键")
     .context_menu(|menu, _, _| {
         menu.item(ContextMenuItem::new("编辑"))
@@ -91,6 +110,27 @@ div().id("target").focusable().tab_stop(true)
                             .item(ContextMenuItem::new("同步"))
                     }))
             }))
+    })"#
+        },
+    ),
+    variant(
+        "examples.file_menu",
+        |p, cx| file(p, cx).context_menu(basic).into_any_element(),
+        |_| {
+            r#"use treen::{ContextMenu as _, ContextMenuItem, Typography, prelude::*, v_flex};
+use treen::gpui::{ObjectFit, StyledImage, img};
+
+div().id("target").focusable().tab_stop(true)
+    .flex().items_center().gap_3().p_3()
+    .child(img("dawn.png").size(px(44.)).rounded_md().object_fit(ObjectFit::Cover))
+    .child(v_flex().gap_1()
+        .child(text!("dawn.png"))
+        .child(Typography::muted("在这里点击右键")))
+    .context_menu(|menu, _, _| {
+        menu.item(ContextMenuItem::new("编辑"))
+            .item(ContextMenuItem::new("复制"))
+            .separator()
+            .item(ContextMenuItem::new("删除").destructive())
     })"#
         },
     ),

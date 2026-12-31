@@ -12,7 +12,7 @@ pub(crate) const USAGE: Variant = variant("usage", render, |_| {
 
 pub(crate) const VARIANTS: &[Variant] = &[
     variant("examples.default", render, |_| {
-        r#"Button::new("open").label("打开").on_click(|_, w, cx| {
+        r#"treen::Button::new("open").outline().label("打开对话框").on_click(|_, w, cx| {
     treen::open_dialog(w, cx, |d, _, _| {
         d.title("周报").child("3 个批次待审核。")
     });
@@ -34,7 +34,8 @@ fn render(preview: Preview, _: &mut Context<Gallery>) -> AnyElement {
     let i = preview.index;
     let field = preview.examples.dialog_field.clone();
     preview
-        .trigger("open")
+        .trigger(if i == 0 { "open_dialog" } else { "new" })
+        .when(i == 0, |b| b.outline())
         .on_click(move |_, w, cx| {
             let field = (i == 1).then(|| {
                 field

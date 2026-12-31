@@ -32,7 +32,8 @@ pub(crate) const VARIANTS: &[Variant] = &[
     variant(
         "examples.default",
         |p, _| {
-            p.trigger("more")
+            p.trigger("open_menu")
+                .outline()
                 .dropdown_caret(true)
                 .dropdown_menu(basic)
                 .into_any_element()
@@ -40,7 +41,7 @@ pub(crate) const VARIANTS: &[Variant] = &[
         |_| {
             r#"use treen::{Button, DropdownMenu as _, DropdownMenuItem};
 
-Button::new("menu").label("更多").dropdown_caret(true)
+Button::new("menu").outline().label("打开菜单").dropdown_caret(true)
     .dropdown_menu(|menu, _, _| {
         menu.item(DropdownMenuItem::new("编辑"))
             .item(DropdownMenuItem::new("复制"))
@@ -70,7 +71,7 @@ Button::new("menu").label("更多").dropdown_caret(true)
         |_| {
             r#"use treen::{Button, DropdownMenu as _, DropdownMenuItem, IconName};
 
-Button::new("menu").label("更多").dropdown_caret(true)
+Button::new("menu").outline().label("打开菜单").dropdown_caret(true)
     .dropdown_menu(|menu, _, _| {
         menu.item(DropdownMenuItem::new("编辑").icon(IconName::Pencil))
             .item(DropdownMenuItem::new("复制").icon(IconName::Copy))
@@ -82,7 +83,8 @@ Button::new("menu").label("更多").dropdown_caret(true)
     variant(
         "examples.disabled_item",
         |p, _| {
-            p.trigger("more")
+            p.trigger("open_menu")
+                .outline()
                 .dropdown_caret(true)
                 .dropdown_menu(|menu, _, _| {
                     menu.item(command("edit").disabled(true))
@@ -95,7 +97,7 @@ Button::new("menu").label("更多").dropdown_caret(true)
         |_| {
             r#"use treen::{Button, DropdownMenu as _, DropdownMenuItem};
 
-Button::new("menu").label("更多").dropdown_caret(true)
+Button::new("menu").outline().label("打开菜单").dropdown_caret(true)
     .dropdown_menu(|menu, _, _| {
         menu.item(DropdownMenuItem::new("编辑").disabled(true))
             .item(DropdownMenuItem::new("复制"))
@@ -107,7 +109,8 @@ Button::new("menu").label("更多").dropdown_caret(true)
     variant(
         "examples.submenu",
         |p, _| {
-            p.trigger("more")
+            p.trigger("open_menu")
+                .outline()
                 .dropdown_caret(true)
                 .dropdown_menu(|menu, _, _| {
                     menu.item(command("edit"))
@@ -118,7 +121,7 @@ Button::new("menu").label("更多").dropdown_caret(true)
         |_| {
             r#"use treen::{Button, DropdownMenu as _, DropdownMenuItem, DropdownMenuSub};
 
-Button::new("menu").label("更多").dropdown_caret(true)
+Button::new("menu").outline().label("打开菜单").dropdown_caret(true)
     .dropdown_menu(|menu, _, _| {
         menu.item(DropdownMenuItem::new("编辑"))
             .item(DropdownMenuSub::new("分享", |menu, _, _| {

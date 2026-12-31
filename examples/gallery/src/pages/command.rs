@@ -27,9 +27,36 @@ Command::new(&command)"#
 
 pub(crate) const VARIANTS: &[Variant] = &[
     variant(
+        "examples.default",
+        |p, cx| {
+            let command = p.examples.inline_command.get_or_init(|| {
+                let group = CommandGroup::untitled().items([
+                    item("palette.home", IconName::House),
+                    item("palette.inbox", IconName::Inbox),
+                    item("palette.documents", IconName::FileText),
+                ]);
+                cx.new(|cx| CommandState::new(vec![group], p.window, cx))
+            });
+            framed(command, cx)
+        },
+        |_| {
+            r#"use treen::{Command, CommandGroup, CommandItem, CommandState, IconName};
+
+let command = window.use_keyed_state("commands", cx, |window, cx| {
+    let group = CommandGroup::untitled().items([
+        CommandItem::new("主页").icon(IconName::House),
+        CommandItem::new("收件箱").icon(IconName::Inbox),
+        CommandItem::new("文档").icon(IconName::FileText),
+    ]);
+    CommandState::new(vec![group], window, cx)
+});
+Command::new(&command)"#
+        },
+    ),
+    variant(
         "examples.groups",
         |p, cx| {
-            let command = p.examples.inline_command.get_or_init(|| state(p.window, cx));
+            let command = p.examples.grouped_command.get_or_init(|| state(p.window, cx));
             framed(command, cx)
         },
         |_| {

@@ -129,6 +129,10 @@ mod tests {
             let key = page.key();
             assert!(keys.insert(key), "duplicate page for {page:?}");
             assert_eq!(rust_i18n::t!(key, locale = "en"), page.title());
+            assert!(
+                !page.variants()[0].standalone,
+                "{page:?} should start with the component itself"
+            );
             let mut titles = std::collections::HashSet::new();
             let description = key.replace("names.", "descriptions.");
             for locale in ["en", "zh-CN"] {

@@ -22,8 +22,7 @@ pub(super) fn render(
     if preview.compact {
         return BarChart::new_static(months())
             .accessibility_label(tr("chart.visits"))
-            .series(tr("chart.desktop"), |m| m.desktop)
-            .series(tr("chart.mobile"), |m| m.mobile)
+            .series(tr("chart.visits"), |m| m.desktop)
             .h(px(96.))
             .into_any_element();
     }
@@ -157,6 +156,14 @@ fn visits(id: &'static str) -> BarChart<Month> {
         .label(|m| m.name.clone())
         .series(tr("chart.desktop"), |m| m.desktop)
         .series(tr("chart.mobile"), |m| m.mobile)
+}
+
+pub(super) fn basic(id: &'static str, _: &App) -> AnyElement {
+    BarChart::new(id, months())
+        .accessibility_label(tr("chart.visits"))
+        .label(|month| month.name.clone())
+        .series(tr("chart.visits"), |month| month.desktop)
+        .into_any_element()
 }
 
 pub(super) fn grouped(id: &'static str, _: &App) -> AnyElement {

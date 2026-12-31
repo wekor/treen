@@ -9,39 +9,25 @@ pub(crate) const USAGE: Variant = example!("usage", treen::Badge::secondary().la
 
 pub(crate) const VARIANTS: &[Variant] = &[
     variant(
-        "examples.secondary",
-        |_, _| sample(treen::Badge::secondary()),
-        |_| r#"treen::Badge::secondary().label("已完成")"#,
-    ),
-    variant(
-        "examples.primary",
-        |_, _| sample(treen::Badge::primary()),
-        |_| r#"treen::Badge::primary().label("已完成")"#,
-    ),
-    variant(
-        "examples.outline",
-        |_, _| sample(treen::Badge::primary().outline()),
-        |_| r#"treen::Badge::primary().outline().label("已完成")"#,
-    ),
-    variant(
-        "examples.success",
-        |_, _| sample(treen::Badge::success()),
-        |_| r#"treen::Badge::success().label("已完成")"#,
-    ),
-    variant(
-        "examples.destructive",
-        |_, _| treen::Badge::destructive().label(tr("error")).into_any_element(),
-        |_| r#"treen::Badge::destructive().label("上传失败")"#,
-    ),
-    variant(
-        "examples.warning",
-        |_, _| treen::Badge::warning().label(tr("warning")).into_any_element(),
-        |_| r#"treen::Badge::warning().label("存储空间不足")"#,
-    ),
-    variant(
-        "examples.info",
-        |_, _| treen::Badge::info().label(tr("info")).into_any_element(),
-        |_| r#"treen::Badge::info().label("有新版本可用")"#,
+        "examples.variants",
+        |_, cx| {
+            super::inline(cx)
+                .flex_wrap()
+                .child(treen::Badge::primary().label(tr("examples.primary")))
+                .child(treen::Badge::secondary().label(tr("examples.secondary")))
+                .child(treen::Badge::primary().outline().label(tr("examples.outline")))
+                .child(treen::Badge::ghost().label(tr("examples.ghost")))
+                .into_any_element()
+        },
+        |_| {
+            r#"use treen::{Badge, h_flex, prelude::*};
+
+h_flex().flex_wrap().gap_2()
+    .child(Badge::primary().label("主要样式"))
+    .child(Badge::secondary().label("次要样式"))
+    .child(Badge::primary().outline().label("描边"))
+    .child(Badge::ghost().label("幽灵样式"))"#
+        },
     ),
     variant(
         "examples.with_icon",
@@ -53,9 +39,27 @@ Badge::secondary().prefix(Icon::new(IconName::Check).xsmall()).label("已完成"
         },
     ),
     variant(
-        "examples.ghost",
-        |_, _| sample(treen::Badge::ghost()),
-        |_| r#"treen::Badge::ghost().label("已完成")"#,
+        "examples.with_status",
+        |_, cx| {
+            super::inline(cx)
+                .flex_wrap()
+                .child(treen::Badge::secondary().label(tr("draft")))
+                .child(treen::Badge::warning().label(tr("awaiting_review")))
+                .child(treen::Badge::info().label(tr("publishing")))
+                .child(treen::Badge::success().label(tr("published")))
+                .child(treen::Badge::destructive().label(tr("failed")))
+                .into_any_element()
+        },
+        |_| {
+            r#"use treen::{Badge, h_flex, prelude::*};
+
+h_flex().flex_wrap().gap_2()
+    .child(Badge::secondary().label("草稿"))
+    .child(Badge::warning().label("待审核"))
+    .child(Badge::info().label("发布中"))
+    .child(Badge::success().label("已发布"))
+    .child(Badge::destructive().label("发布失败"))"#
+        },
     ),
     variant(
         "examples.color",
@@ -79,6 +83,7 @@ treen::Badge::custom(brand.opacity(0.1), brand, brand.opacity(0.4)).label("已�
     ),
 ];
 
+#[track_caller]
 fn sample(badge: treen::Badge) -> AnyElement {
     badge.label(tr("done")).into_any_element()
 }

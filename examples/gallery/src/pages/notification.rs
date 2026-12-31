@@ -12,11 +12,12 @@ push_notification(window, Notification::info("有新版本可用"), cx);"#
 
 pub(crate) const VARIANTS: &[Variant] = &[
     variant("examples.info", render, |_| {
-        r#"treen::push_notification(
-    window,
-    treen::Notification::info("有新版本可用"),
-    cx,
-);"#
+        r#"use treen::{Button, Notification, push_notification};
+
+Button::new("notice").outline().label("显示通知")
+    .on_click(|_, window, cx| {
+        push_notification(window, Notification::info("有新版本可用"), cx);
+    })"#
     }),
     variant("examples.success", render, |_| {
         r#"treen::push_notification(
@@ -117,9 +118,12 @@ fn above_sheet(preview: Preview, _: &mut Context<Gallery>) -> AnyElement {
 
 fn render(preview: Preview, _: &mut Context<Gallery>) -> AnyElement {
     let i = preview.index;
-    Button::new(preview.id)
-        .label(tr(VARIANTS[i].title))
-        .icon(IconName::Bell)
+    let button = if i == 0 {
+        preview.trigger("show_notification").outline()
+    } else {
+        preview.trigger(VARIANTS[i].title).icon(IconName::Bell)
+    };
+    button
         .on_click(move |_, w, cx| {
             push_notification(
                 w,

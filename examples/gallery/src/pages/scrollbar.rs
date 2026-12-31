@@ -27,7 +27,7 @@ pub(crate) const VARIANTS: &[Variant] = &[
     variant("examples.vertical", render, |_| {
         r#"let scroll = ScrollHandle::new();
 let content = div()
-    .children((1..=30).map(|i| div().child(format!("DV-{i:02}"))));
+    .children((1..=12).map(|i| div().h(px(32.)).child(format!("DV-{i:02}"))));
 div().relative().h(px(108.))
     .child(div().id("items").size_full()
         .overflow_y_scroll()
@@ -60,7 +60,7 @@ div().relative().max_w(px(312.)).h(px(108.))
     variant("examples.auto_hide", render, |_| {
         r#"let scroll = ScrollHandle::new();
 let content = div()
-    .children((1..=30).map(|i| div().child(format!("DV-{i:02}"))));
+    .children((1..=12).map(|i| div().h(px(32.)).child(format!("DV-{i:02}"))));
 div().relative().h(px(108.))
     .child(div().id("items").size_full()
         .overflow_y_scroll()
@@ -115,20 +115,24 @@ fn scroll_preview(index: usize, handle: &ScrollHandle, cx: &App) -> impl IntoEle
             .pr(t.space().s16)
             .when(wide, |d| d.w(px(456.)).pr(t.space().s4).py(px(2.)))
             .children((1..=12).map(|n| {
-                div()
+                let row = div()
                     .flex()
                     .items_center()
                     .h(px(if wide { 30. } else { 32. }))
                     .px(t.space().s8)
                     .gap(t.space().s8)
                     .rounded(t.radius().r6)
-                    .when(n % 2 == 1, |d| d.bg(t.muted.opacity(0.55)))
-                    .child(treen::Icon::new(IconName::Folder).text_color(muted))
+                    .when(n % 2 == 1, |d| d.bg(t.muted.opacity(0.55)));
+                let name = format!("DV-{n:02}");
+                if index == 0 {
+                    return row.child(name);
+                }
+                row.child(treen::Icon::new(IconName::Folder).text_color(muted))
                     .child(
                         div()
                             .when(wide, |d| d.w(px(96.)))
                             .when(!wide, |d| d.flex_1())
-                            .child(format!("DV-{n:02}")),
+                            .child(name),
                     )
                     .when(wide, |d| {
                         d.child(div().flex_1().text_color(muted).child(format!("2026-03-{n:02}")))

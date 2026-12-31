@@ -19,23 +19,14 @@ pub(crate) const USAGE: Variant = variant(
         r#"use treen::{Select, SelectItem, SelectState};
 
 let items = vec![SelectItem::new("photo", "照片")];
-let state = window.use_keyed_state("photo", cx, |_, cx| SelectState::with_value(items, Some("photo"), cx));
+let state = window.use_keyed_state("photo", cx, |_, cx| {
+    SelectState::with_value(items, Some("photo"), cx)
+});
 Select::new(&state)"#
     },
 );
 
 pub(crate) const VARIANTS: &[Variant] = &[
-    standalone(
-        "examples.complete_select",
-        |p, cx| {
-            if p.compact {
-                render(p, cx)
-            } else {
-                super::demo(&p.examples.select_example, example::Teams::new)
-            }
-        },
-        |_| include_str!("example.rs"),
-    ),
     variant("examples.default", render, |_| {
         r#"let items = vec![
     SelectItem::new("photo", "照片"),
@@ -93,10 +84,15 @@ let field = window.use_keyed_state("media", cx, |_, cx| {
 });
 Select::new(&field)"#
     }),
+    standalone(
+        "examples.complete_select",
+        |p, _| super::demo(&p.examples.select_example, example::Teams::new),
+        |_| include_str!("example.rs"),
+    ),
 ];
 
 fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
-    let i = preview.index.saturating_sub(1);
+    let i = preview.index;
     let field = preview.examples.select[i].get_or_init(|| {
         cx.new(|cx| {
             let items = ["photo", "video", "audio"]

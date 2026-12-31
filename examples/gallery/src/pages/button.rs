@@ -13,18 +13,17 @@ use crate::{Gallery, tr};
 pub(crate) struct Buttons {
     pub(crate) variant: usize,
     size: usize,
-    bookmarked: bool,
     pub(crate) review: Review,
 }
 
 pub(crate) const USAGE: Variant = variant(
     "usage",
-    |_, _| Button::new("save").label(tr("save")).into_any_element(),
+    |_, _| text_button().into_any_element(),
     |_| {
         if &*rust_i18n::locale() == "en" {
-            "use treen::Button;\n\nButton::new(\"save\").label(\"Save\")"
+            "use treen::Button;\n\nButton::new(\"button\").outline().label(\"Button\")"
         } else {
-            "use treen::Button;\n\nButton::new(\"save\").label(\"保存\")"
+            "use treen::Button;\n\nButton::new(\"button\").outline().label(\"按钮\")"
         }
     },
 );
@@ -66,15 +65,38 @@ macro_rules! status {
 }
 
 pub(crate) const VARIANTS: &[Variant] = &[
-    variant("examples.demo", hero, |_| {
-        r#"use treen::gpui::{ParentElement, Styled, div};
-use treen::{Button, IconName};
+    variant(
+        "examples.demo",
+        |_, _| {
+            treen::h_flex()
+                .gap_2()
+                .child(text_button())
+                .child(
+                    Button::new("submit")
+                        .outline()
+                        .icon(IconName::ArrowUp)
+                        .tooltip(tr("submit")),
+                )
+                .into_any_element()
+        },
+        |_| {
+            if &*rust_i18n::locale() == "en" {
+                r#"use treen::{Button, IconName, h_flex, prelude::*};
 
-div().flex().items_center().gap_3()
-    .child(Button::new("send").icon(IconName::Mail).label("发送邮件"))
-    .child(Button::new("bookmark").outline()
-        .icon(IconName::Bookmark).tooltip("收藏"))"#
-    }),
+h_flex().gap_2()
+    .child(Button::new("button").outline().label("Button"))
+    .child(Button::new("submit").outline()
+        .icon(IconName::ArrowUp).tooltip("Submit"))"#
+            } else {
+                r#"use treen::{Button, IconName, h_flex, prelude::*};
+
+h_flex().gap_2()
+    .child(Button::new("button").outline().label("按钮"))
+    .child(Button::new("submit").outline()
+        .icon(IconName::ArrowUp).tooltip("提交"))"#
+            }
+        },
+    ),
     variant("examples.variants", variants, |e| STYLES[e.buttons.variant].code),
     variant("examples.sizes", sizes, |e| SIZES[e.buttons.size].code),
     status!("examples.success", success, Success, "Success"),
@@ -251,32 +273,8 @@ Button::new("pass").success().icon(IconName::Check).label("通过审核")"#
     }),
 ];
 
-fn hero(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
-    let bookmarked = preview.examples.buttons.bookmarked;
-    inline(cx)
-        .gap(cx.theme().space().s12)
-        .child(
-            Button::new("send")
-                .icon(IconName::Mail)
-                .label(tr("send_mail"))
-                .on_click(|_, w, cx| note(tr("clicked"), w, cx)),
-        )
-        .child(
-            Button::new("bookmark")
-                .outline()
-                .selected(bookmarked)
-                .icon(if bookmarked {
-                    IconName::BookmarkCheck
-                } else {
-                    IconName::Bookmark
-                })
-                .tooltip(tr("bookmark"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.examples.buttons.bookmarked = !this.examples.buttons.bookmarked;
-                    cx.notify();
-                })),
-        )
-        .into_any_element()
+fn text_button() -> Button {
+    Button::new("button").outline().label(tr("names.button"))
 }
 
 struct Sample {
@@ -306,11 +304,11 @@ const STYLES: &[Sample] = &[
 ];
 
 const SIZES: &[Sample] = &[
-    sample!(Button::new("xs").outline().xsmall().label("Extra Small"), Sizable),
-    sample!(Button::new("sm").outline().small().label("Small"), Sizable),
-    sample!(Button::new("md").outline().label("Default")),
-    sample!(Button::new("lg").outline().large().label("Large"), Sizable),
-    sample!(Button::new("compact").outline().compact().label("Compact")),
+    sample!(Button::new("xs").outline().xsmall().label("Edit profile"), Sizable),
+    sample!(Button::new("sm").outline().small().label("Edit profile"), Sizable),
+    sample!(Button::new("md").outline().label("Edit profile")),
+    sample!(Button::new("lg").outline().large().label("Edit profile"), Sizable),
+    sample!(Button::new("compact").outline().compact().label("Edit profile")),
 ];
 
 fn variants(_: Preview, cx: &mut Context<Gallery>) -> AnyElement {

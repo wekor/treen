@@ -11,9 +11,16 @@ pub(crate) const USAGE: Variant = example!("usage", Icon::new(IconName::Search))
 
 pub(crate) const VARIANTS: &[Variant] = &[
     variant(
-        "examples.full_catalog",
-        catalog,
-        |_| "use treen::{Icon, IconName};\n\nIcon::new(IconName::Search)",
+        "examples.basic",
+        |_, cx| {
+            inline(cx)
+                .children([IconName::Box, IconName::Layers, IconName::Shapes].map(Icon::new))
+                .into_any_element()
+        },
+        |_| {
+            r#"let icons = [IconName::Box, IconName::Layers, IconName::Shapes];
+treen::h_flex().gap_2().children(icons.map(Icon::new))"#
+        },
     ),
     variant(
         "examples.sizes_backgrounds",
@@ -21,6 +28,10 @@ pub(crate) const VARIANTS: &[Variant] = &[
         |_| "Icon::new(IconName::Calendar).size(cx.theme().icon().i20)",
     ),
     variant("examples.monochrome_svg", custom, |_| r#"Icon::from_path("mark.svg")"#),
+    variant("examples.full_catalog", catalog, |_| {
+        r#"let icons = IconName::ALL.iter().copied().map(Icon::new);
+treen::h_flex().flex_wrap().gap_3().children(icons)"#
+    }),
 ];
 
 const COLUMNS: usize = 12;
@@ -83,12 +94,6 @@ fn search(query: &str) -> Vec<IconName> {
 
 fn catalog(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     let space = cx.theme().space();
-    if preview.compact {
-        return inline(cx)
-            .children([IconName::Box, IconName::Layers, IconName::Shapes].map(Icon::new))
-            .into_any_element();
-    }
-
     let icons = preview.examples.icons.get_or_init(|| Catalog::new(preview.window, cx));
     let total = icons.matches.len();
     let start = icons.selected / PAGE_SIZE * PAGE_SIZE;
@@ -170,7 +175,13 @@ fn catalog(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     body.child(
         inline(cx)
             .text_xs()
-            .child(treen::mono(code.clone(), cx).min_w_0().truncate())
+            .child(
+                div()
+                    .font_family(cx.theme().font().mono.clone())
+                    .min_w_0()
+                    .truncate()
+                    .child(treen::selectable_text("icon-code", code.clone())),
+            )
             .child(Button::copy(code.clone(), code))
             .child(
                 div()
@@ -178,7 +189,7 @@ fn catalog(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
                     .min_w_0()
                     .truncate()
                     .text_color(muted)
-                    .child(selected.path()),
+                    .child(treen::selectable_text("icon-path", selected.path())),
             ),
     )
     .into_any_element()
