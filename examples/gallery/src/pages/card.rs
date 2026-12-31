@@ -12,11 +12,9 @@ pub(crate) const USAGE: Variant = example!("usage", treen::Card::new().title("St
 
 pub(crate) const VARIANTS: &[Variant] = &[
     variant("examples.basic", render, |_| {
-        r#"use treen::{Card, gpui::ParentElement};
-
-Card::new()
+        r#"Card::new().w_full().max_w(px(320.))
     .title("周报")
-    .child("3 个批次待审核。")"#
+    .description("3 个批次待审核。")"#
     }),
     variant("examples.small", render, |_| {
         r#"use treen::{Card, gpui::ParentElement};
@@ -96,6 +94,15 @@ Card::new()
                     })
             )
     ),
+    variant("examples.with_progress", render, |_| {
+        r#"use treen::{Card, Progress, Typography, prelude::*};
+
+Card::new().w_full().max_w(px(320.))
+    .title("工作区存储空间")
+    .description("已使用 38 GB，共 50 GB")
+    .child(Progress::new("storage").accessibility_label("工作区存储空间").fraction(0.76))
+    .footer(Typography::muted("还可上传 12 GB 的文件。"))"#
+    }),
     variant("examples.section_styles", sections, |_| {
         r#"use treen::{Card, prelude::*, table::{Table, TableBody, TableCell, row}};
 
@@ -144,6 +151,17 @@ fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     let report = |card: Card| card.title(tr("report")).description(tr("report_detail"));
     let details = |_: &ClickEvent, w: &mut Window, cx: &mut App| note(tr("details"), w, cx);
     match preview.index {
+        0 if preview.compact => report(card.small()),
+        0 => report(card),
+        8 => card
+            .title(tr("storage_title"))
+            .description(tr("storage_used"))
+            .child(
+                treen::Progress::new("storage")
+                    .accessibility_label(tr("storage_title"))
+                    .fraction(0.76),
+            )
+            .footer(treen::Typography::muted(tr("storage_left"))),
         1 => summary(card.small()),
         2 => summary(card.spacing(px(24.))),
         3 => report(card).footer(preview.trigger("view").small().on_click(details)),

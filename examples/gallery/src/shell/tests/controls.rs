@@ -135,7 +135,13 @@ fn chart_reference_expands_below_the_preview_and_copy_keeps_the_example() {
         click(copy, w, cx);
         let code = cx.read_from_clipboard().unwrap().text().unwrap();
         assert_eq!(code, (Component::Chart.variants()[0].code)(&view.read(cx).examples));
-        assert_eq!(code.matches(".series(").count(), 2);
+        assert_eq!(code.matches(".series(").count(), 1);
+        let grouped = Component::Chart
+            .variants()
+            .iter()
+            .find(|v| v.title == "examples.chart_grouped")
+            .unwrap();
+        assert_eq!((grouped.code)(&view.read(cx).examples).matches(".series(").count(), 2);
         assert!(!code.contains("ChartFill"));
         click(toggle, w, cx);
         redraw(w, cx);
@@ -292,9 +298,14 @@ fn status_badges_follow_the_installed_theme() {
                 t.status(StatusColor::Warning).soft,
                 t.status(StatusColor::Info).soft,
             ];
-            for (i, tint) in colors.into_iter().enumerate() {
-                preview(&view, i + 3, w, cx);
-                let quads = w.painted_quads();
+            let status = Component::Badge
+                .variants()
+                .iter()
+                .position(|v| v.title == "examples.with_status")
+                .unwrap();
+            preview(&view, status, w, cx);
+            let quads = w.painted_quads();
+            for tint in colors {
                 assert!(
                     quads.iter().any(|q| q.background.as_solid() == Some(tint)),
                     "{mode:?} badge missing theme tint {tint:?}"
@@ -392,16 +403,27 @@ fn checkbox_and_switch_previews_keep_independent_state_and_ignore_disabled_click
             if page == Component::Checkbox {
                 click(preview(&view, 2, w, cx), w, cx);
                 redraw(w, cx);
-                let all = [Some(false), Some(true), Some(true), Some(false)];
+                let all = [Some(false), Some(true), Some(true), Some(false), Some(false)];
                 assert_eq!(view.read(cx).examples.checks, all);
                 click(preview(&view, 3, w, cx), w, cx);
                 assert_eq!(view.read(cx).examples.checks, all);
+                click(preview(&view, 0, w, cx), w, cx);
+                redraw(w, cx);
+                assert_eq!(view.read(cx).examples.checks[0], Some(true));
+                press("space", w, cx);
+                assert_eq!(view.read(cx).examples.checks, all);
+                click(preview(&view, 4, w, cx), w, cx);
+                assert_eq!(view.read(cx).examples.checks[4], Some(true));
+                assert_eq!(view.read(cx).examples.checks[0], Some(false));
             } else {
                 click(preview(&view, 0, w, cx), w, cx);
                 redraw(w, cx);
-                assert_eq!(view.read(cx).examples.switches, [false, false, true, true]);
+                assert_eq!(view.read(cx).examples.switches, [false, false, true, true, true]);
                 click(preview(&view, 2, w, cx), w, cx);
-                assert_eq!(view.read(cx).examples.switches, [false, false, true, true]);
+                assert_eq!(view.read(cx).examples.switches, [false, false, true, true, true]);
+                let track = preview(&view, 4, w, cx) + point(px(336. / 2. - 16.), px(0.));
+                click(track, w, cx);
+                assert_eq!(view.read(cx).examples.switches, [false, false, true, true, false]);
             }
         })
         .unwrap();

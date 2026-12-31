@@ -109,7 +109,7 @@ fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
             } else {
                 label.into_any_element()
             })
-            .child(status(i))
+            .when(index != 0, |row| row.child(status(i)))
             .on_click(move |_, _, cx| {
                 view.update(cx, |gallery, cx| {
                     gallery.examples.lists.selected[index] = (!expanded).then_some(i);

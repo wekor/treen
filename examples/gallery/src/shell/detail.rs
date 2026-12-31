@@ -6,7 +6,7 @@ use treen::gpui::*;
 use treen::rust_i18n;
 use treen::theme::ActiveTheme as _;
 use treen::theme::StatusColor;
-use treen::{Button, ScrollableElement as _, Sizable as _, Tab, TabBar};
+use treen::{Button, ScrollableElement as _, Sizable as _, Tab, TabBar, TabVariant};
 
 use super::{Component, Gallery};
 use crate::{pages::Variant, tr};
@@ -59,6 +59,7 @@ impl Gallery {
         let snippet = (variant.code)(&self.examples);
         let tabs = TabBar::new("mode")
             .small()
+            .with_variant(TabVariant::Plain)
             .w(px(if &*rust_i18n::locale() == "en" { 142. } else { 112. }))
             .selected_index(usize::from(show_code))
             .child(Tab::new().label(tr("preview")))
@@ -75,92 +76,28 @@ impl Gallery {
             .flex()
             .items_center()
             .justify_between()
-            .when(section != 0 || variant.standalone, |bar| {
+            .when(section != 0, |bar| {
                 bar.child(
                     div()
                         .flex_1()
-                        .map(|title| {
-                            if variant.standalone {
-                                title.text_lg()
-                            } else {
-                                title.text_xl()
-                            }
-                        })
+                        .text_lg()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(tr(variant.title)),
                 )
             })
             .child(tabs)
             .child(div().ml(space.s8).child(Button::copy("copy-code", snippet)));
-        let panel = div()
-            .w_full()
-            .rounded(cx.theme().radius().r10)
-            .border_1()
-            .border_color(cx.theme().border);
+        let panel = div().w_full().rounded(cx.theme().radius().r10);
         let panel = if show_code {
             panel
-                .bg(cx.theme().muted.opacity(0.46))
+                .bg(cx.theme().muted.opacity(0.66))
                 .px(space.s24)
                 .py(space.s16)
                 .child(code(snippet, cx))
-        } else if page == Component::Typography {
-            let preview = self.examples.render(page, variant, index, false, window, cx);
-            panel.p(space.s24).child(preview)
         } else {
+            let panel = panel.border_1().border_color(cx.theme().border);
             let preview = self.examples.render(page, variant, index, false, window, cx);
-            let height = match page {
-                Component::Slider if index == 2 => 204.,
-                Component::Accordion => 284.,
-                Component::Stepper if index == 2 => 296.,
-                Component::Stepper if variant.title == "examples.sizes" => 212.,
-                Component::Tabs if variant.title == "examples.tab_styles" => 304.,
-                Component::Tabs if variant.title == "examples.tabs_panel" => 190.,
-                Component::Tabs if variant.title == "examples.tabs_vertical" => 172.,
-                Component::Calendar => 344.,
-                Component::Table if variant.standalone => 362.,
-                Component::Resizable if variant.standalone => 264.,
-                Component::DatePicker if variant.standalone => 196.,
-                Component::Command if section == 0 => 300.,
-                Component::VirtualList | Component::Table | Component::Chart => 332.,
-                Component::Icon if section == 0 => 246.,
-                Component::Sidebar if section == 0 => 294.,
-                Component::Sidebar if index == 4 => 336.,
-                Component::Card | Component::Empty => 240.,
-                Component::Tree | Component::Sidebar | Component::Scrollbar | Component::Resizable => 188.,
-                _ if section == 0 => 202.,
-                _ => 142.,
-            };
-            let width = match page {
-                Component::Slider
-                | Component::Collapsible
-                | Component::Input
-                | Component::NumberInput
-                | Component::Textarea
-                | Component::Select
-                | Component::Separator => 336.,
-                Component::Accordion
-                | Component::Alert
-                | Component::DescriptionList
-                | Component::Stepper
-                | Component::Tabs => 480.,
-                _ => 764.,
-            };
-            panel
-                .flex()
-                .items_center()
-                .justify_center()
-                .h(px(height))
-                .px(space.s24)
-                .py(space.s16)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .size_full()
-                        .max_w(px(width))
-                        .child(preview),
-                )
+            preview_panel(page, section, index, variant, panel, preview, cx)
         };
         div()
             .id((page.title(), section))
@@ -178,6 +115,88 @@ impl Gallery {
                 section.child(crate::pages::chart::reference(&self.examples, cx))
             })
     }
+}
+
+fn preview_panel(
+    page: Component,
+    section: usize,
+    index: usize,
+    variant: &Variant,
+    panel: Div,
+    preview: AnyElement,
+    cx: &App,
+) -> Div {
+    let space = cx.theme().space();
+    if page == Component::Typography {
+        return panel.p(space.s24).child(preview);
+    }
+    // Give scrollable and resizable examples a viewport. Simple examples grow with their content.
+    let height = match page {
+        Component::Slider if index == 2 => Some(204.),
+        Component::Accordion => Some(284.),
+        Component::Stepper if index == 2 => Some(296.),
+        Component::Stepper if variant.title == "examples.sizes" => Some(212.),
+        Component::Tabs if variant.title == "examples.tab_styles" => Some(304.),
+        Component::Tabs if variant.title == "examples.tabs_panel" => Some(190.),
+        Component::Tabs if variant.title == "examples.tabs_vertical" => Some(172.),
+        Component::Calendar => Some(344.),
+        Component::Table if variant.standalone => Some(362.),
+        Component::Resizable if variant.standalone => Some(264.),
+        Component::DatePicker if variant.standalone => Some(196.),
+        Component::Command if variant.title == "examples.groups" => Some(300.),
+        Component::Table
+            if matches!(
+                variant.title,
+                "examples.fixed_header_many_rows" | "examples.paged_pinned_columns"
+            ) =>
+        {
+            Some(332.)
+        }
+        Component::VirtualList | Component::Chart => Some(332.),
+        Component::Icon if variant.title == "examples.full_catalog" => Some(246.),
+        Component::Sidebar if variant.title == "examples.nested" => Some(294.),
+        Component::Sidebar if variant.title == "examples.section_styles" => Some(336.),
+        Component::Empty if variant.title == "examples.with_action" => Some(224.),
+        Component::Form if variant.standalone => Some(200.),
+        Component::Textarea if variant.title == "examples.with_description" => Some(200.),
+        Component::Tree | Component::Sidebar | Component::Scrollbar | Component::Resizable => Some(188.),
+        Component::Image => Some(160.),
+        _ => None,
+    };
+    let width = match page {
+        Component::Tabs if variant.title == "examples.tab_counts" => 336.,
+        Component::Slider
+        | Component::Collapsible
+        | Component::Input
+        | Component::NumberInput
+        | Component::Textarea
+        | Component::Select
+        | Component::Separator => 336.,
+        Component::Accordion | Component::Alert | Component::DescriptionList | Component::Stepper | Component::Tabs => {
+            480.
+        }
+        _ => 764.,
+    };
+    panel
+        .flex()
+        .items_center()
+        .justify_center()
+        .map(|panel| match height {
+            Some(height) => panel.h(px(height)),
+            None => panel.min_h(px(if section == 0 { 148. } else { 104. })),
+        })
+        .px(space.s24)
+        .py(space.s16)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .w_full()
+                .when(height.is_some(), |d| d.h_full())
+                .max_w(px(width))
+                .child(preview),
+        )
 }
 
 fn code(snippet: &'static str, cx: &App) -> treen::Typography {

@@ -383,7 +383,12 @@ fn nested_sidebar_preview_opens_pages_and_folds_branches_independently() {
     app.update_window(window, |_, w, cx| {
         view.update(cx, |gallery, cx| gallery.open(Some(Component::Sidebar), w, cx));
         redraw(w, cx);
-        let center = preview(&view, 0, w, cx);
+        let index = Component::Sidebar
+            .variants()
+            .iter()
+            .position(|v| v.title == "examples.nested")
+            .unwrap();
+        let center = preview(&view, index, w, cx);
         click(center, w, cx);
         redraw(w, cx);
         assert_eq!(view.read(cx).examples.nested_page, "video");

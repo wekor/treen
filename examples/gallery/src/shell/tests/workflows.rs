@@ -344,6 +344,85 @@ fn dashboard_updates_desktop_visits_and_keeps_mobile_data() {
 }
 
 #[test]
+fn field_previews_expose_the_visible_name_to_assistive_technology() {
+    let mut app = app();
+    let (view, cx) = app.add_window_view(|window, cx| Gallery::new(None, window, cx));
+    cx.simulate_accessibility_activation();
+    for (page, role, key) in [
+        (Component::Input, "TextInput", "title"),
+        (Component::Textarea, "MultilineTextInput", "notes_label"),
+        (Component::Textarea, "MultilineTextInput", "release_notes"),
+        (Component::NumberInput, "SpinButton", "quantity"),
+        (Component::NumberInput, "SpinButton", "backup_days"),
+        (Component::Checkbox, "CheckBox", "notify_team"),
+        (Component::Switch, "Switch", "auto_sync"),
+    ] {
+        cx.update(|w, cx| view.update(cx, |gallery, cx| gallery.open(Some(page), w, cx)));
+        let label = crate::tr(key);
+        let tree = nodes(cx);
+        assert!(
+            tree.iter()
+                .any(|node| node["role"] == role && node["label"] == label.as_ref()),
+            "{page:?} should expose {label} as its {role} name"
+        );
+    }
+}
+
+#[test]
+fn button_demo_matches_the_text_and_icon_buttons_in_its_snippet() {
+    let mut app = app();
+    let (view, cx) = app.add_window_view(|w, cx| Gallery::new(Some(Component::Button), w, cx));
+    cx.simulate_accessibility_activation();
+    let tree = nodes(cx);
+    let snippet = cx.update(|_, cx| (Component::Button.variants()[0].code)(&view.read(cx).examples));
+    assert_eq!(snippet.matches("Button::new(").count(), 2);
+    assert!(snippet.contains("IconName::ArrowUp"));
+    for key in ["names.button", "submit"] {
+        let label = crate::tr(key);
+        assert!(
+            tree.iter()
+                .any(|n| n["role"] == "Button" && n["label"] == label.as_ref())
+        );
+        assert!(snippet.contains(label.as_ref()));
+    }
+}
+
+#[test]
+fn empty_preview_can_add_a_sample_and_remove_it_with_the_keyboard() {
+    let mut app = app();
+    let (view, cx) = app.add_window_view(|window, cx| Gallery::new(Some(Component::Empty), window, cx));
+    cx.simulate_accessibility_activation();
+    let has_action = |cx: &mut VisualTestContext, key| {
+        let label = crate::tr(key);
+        nodes(cx)
+            .iter()
+            .any(|n| n["role"] == "Button" && n["label"] == label.as_ref())
+    };
+    let index = Component::Empty
+        .variants()
+        .iter()
+        .position(|v| v.title == "examples.with_action")
+        .unwrap();
+    cx.update(|w, cx| {
+        preview(&view, index, w, cx);
+    });
+    assert!(has_action(cx, "add_sample"));
+    cx.update(|w, cx| {
+        let scroll = &view.read(cx).detail;
+        let toolbar = scroll.bounds_for_item(index + 2).unwrap() + scroll.offset();
+        click(point(toolbar.right() - px(118.), toolbar.top() + px(14.)), w, cx);
+        redraw(w, cx);
+        // Move from the selected Preview tab through Copy to the sample action.
+        w.focus_next(cx);
+        w.focus_next(cx);
+        press("space", w, cx);
+    });
+    assert!(has_action(cx, "remove_sample"));
+    cx.update(|w, cx| press("space", w, cx));
+    assert!(has_action(cx, "add_sample"));
+}
+
+#[test]
 fn every_preview_page_builds_an_accessibility_tree_after_activation() {
     let mut app = app();
     let (view, cx) = app.add_window_view(|window, cx| Gallery::new(None, window, cx));

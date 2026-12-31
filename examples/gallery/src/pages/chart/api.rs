@@ -3,7 +3,7 @@
 use treen::gpui::prelude::FluentBuilder as _;
 use treen::gpui::*;
 use treen::theme::ActiveTheme as _;
-use treen::{Collapsible, IconName, mono};
+use treen::{Collapsible, IconName, selectable_text};
 
 use crate::{Gallery, pages::Examples, tr};
 
@@ -216,21 +216,24 @@ pub(crate) fn reference(examples: &Examples, cx: &mut Context<Gallery>) -> Colla
             let s = t.space();
             let row = |title: SharedString, methods: SharedString| {
                 div()
+                    .id(title.clone())
                     .w_full()
                     .flex()
                     .items_start()
                     .gap(s.s12)
                     .px(s.s16)
                     .py(s.s10)
+                    .font_family(t.font().mono.clone())
                     .text_xs()
                     .line_height(relative(1.6))
                     .child(
-                        mono(title, cx)
+                        div()
                             .w(px(132.))
                             .flex_none()
-                            .font_weight(FontWeight::SEMIBOLD),
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(selectable_text("type", title)),
                     )
-                    .child(mono(methods, cx).flex_1().min_w_0())
+                    .child(div().flex_1().min_w_0().child(selectable_text("methods", methods)))
             };
             panel.child(
                 div()

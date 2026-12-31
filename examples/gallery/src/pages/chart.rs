@@ -43,6 +43,16 @@ pub(crate) const USAGE: Variant = chart!("usage", previews::usage, |_| {
 });
 
 pub(crate) const VARIANTS: &[Variant] = &[
+    chart!("examples.basic", previews::basic, |_| {
+        r#"let visits = [
+    ("一月", 186), ("二月", 305), ("三月", 237),
+    ("四月", 73), ("五月", 209), ("六月", 214),
+];
+treen::BarChart::new("visits", visits)
+    .accessibility_label("访问量")
+    .label(|month| month.0)
+    .series("访问量", |month| month.1)"#
+    }),
     chart!("examples.chart_grouped", previews::grouped, |_| {
         r#"use treen::gpui::{ParentElement, div};
 

@@ -53,6 +53,19 @@ pub(crate) const VARIANTS: &[Variant] = &[
         cx.notify();
     }))"#
     }),
+    variant("examples.with_value", render, |_| {
+        r#"let slider = Slider::new("volume").accessibility_label("音量")
+    .value(self.volume)
+    .on_change(cx.listener(|this, &v, _, cx| {
+        this.volume = v;
+        cx.notify();
+    }));
+v_flex().gap_2()
+    .child(h_flex().justify_between()
+        .child("音量")
+        .child(format!("{:.0}%", self.volume)))
+    .child(slider)"#
+    }),
     variant(
         "examples.range_slider",
         |p, cx| {
@@ -121,7 +134,7 @@ fn render(p: Preview, cx: &mut Context<Gallery>) -> AnyElement {
             this.examples.sliders[i] = v;
             cx.notify();
         }));
-    if p.compact {
+    if i == 0 {
         return slider.into_any_element();
     }
     let (slider, readout) = match i {

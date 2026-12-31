@@ -14,15 +14,15 @@ pub(crate) const VARIANTS: &[Variant] = &[
 
 Breadcrumb::new()
     .child(BreadcrumbItem::new("项目"))
-    .child(BreadcrumbItem::new("批次"))"#
+    .child(BreadcrumbItem::new("海岸图鉴"))"#
     }),
     variant("examples.nested", render, |_| {
         r#"use treen::{Breadcrumb, BreadcrumbItem};
 
 Breadcrumb::new()
     .child(BreadcrumbItem::new("项目"))
-    .child(BreadcrumbItem::new("批次"))
-    .child(BreadcrumbItem::new("详情"))"#
+    .child(BreadcrumbItem::new("海岸图鉴"))
+    .child(BreadcrumbItem::new("文件"))"#
     }),
 ];
 
@@ -31,7 +31,7 @@ fn render(preview: Preview, _: &mut Context<Gallery>) -> AnyElement {
     treen::Breadcrumb::new()
         .id((preview.id, i))
         .children(
-            ["project", "batch", "details"]
+            ["project", "coastal_atlas", "files"]
                 .into_iter()
                 .take(2 + i)
                 .map(|k| treen::BreadcrumbItem::new(tr(k)).on_click(move |_, w, cx| note(tr(k), w, cx))),

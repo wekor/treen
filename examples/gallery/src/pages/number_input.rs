@@ -24,10 +24,10 @@ NumberInput::new(&field)"#
 
 pub(crate) const VARIANTS: &[Variant] = &[
     variant("examples.default", render, |_| {
-        r#"let field = cx.new(|cx| {
+        r#"let field = window.use_keyed_state("count", cx, |window, cx| {
     InputState::new(window, cx).default_value("3")
 });
-NumberInput::new(&field)"#
+NumberInput::new(&field).accessibility_label("数量")"#
     }),
     variant("examples.decimal_0_1", render, |_| {
         r#"let field = cx.new(|cx| {
@@ -48,6 +48,16 @@ NumberInput::new(&field)"#
 });
 NumberInput::new(&field).disabled(true)"#
     }),
+    variant("examples.with_description", render, |_| {
+        r#"use treen::{InputState, NumberInput, form_field, gpui::Styled};
+
+let field = window.use_keyed_state("retention", cx, |window, cx| {
+    InputState::new(window, cx).default_value("3").min(1.).max(30.)
+});
+form_field("备份保留时间", NumberInput::new(&field).unit("天"))
+    .w_full()
+    .description("可设置为 1 至 30 天，到期自动删除。")"#
+    }),
 ];
 
 fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
@@ -56,12 +66,19 @@ fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
         cx.new(|cx| {
             let state = InputState::new(preview.window, cx);
             match i {
+                4 => state.default_value("3").min(1.).max(30.),
                 1 => state.default_value("1.5").step(0.1).min(0.),
                 2 => state.default_value("10").min(0.).max(10.),
                 _ => state.default_value("3"),
             }
         })
     });
+    if i == 4 {
+        return treen::form_field(tr("backup_days"), treen::NumberInput::new(field).unit(tr("days_unit")))
+            .w_full()
+            .description(tr("backup_hint"))
+            .into_any_element();
+    }
     treen::NumberInput::new(field)
         .accessibility_label(tr(if i == 1 { "size" } else { "quantity" }))
         .when(i == 1, |field| field.unit("MB"))

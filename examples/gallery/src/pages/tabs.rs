@@ -5,11 +5,19 @@ use treen::{Card, Tab, TabBar, TabVariant};
 use super::{Preview, Variant, controls, variant};
 use crate::{Gallery, tr};
 
-pub(crate) const USAGE: Variant = example!(
+pub(crate) const USAGE: Variant = variant(
     "usage",
-    treen::TabBar::new("tabs")
-        .children(["General", "Access"])
-        .panel(|index, _, _| ["Project settings", "Team members"][index])
+    |_, _| {
+        TabBar::new("tabs")
+            .children(["general", "access"].map(tr))
+            .panel(|index, _, _| tr(["settings", "team_members"][index]))
+            .into_any_element()
+    },
+    |_| {
+        r#"treen::TabBar::new("tabs")
+    .children(["通用", "权限"])
+    .panel(|index, _, _| ["设置", "团队成员"][index])"#
+    },
 );
 
 pub(crate) const VARIANTS: &[Variant] = &[
@@ -21,11 +29,8 @@ pub(crate) const VARIANTS: &[Variant] = &[
                 .into_any_element()
         },
         |_| {
-            r#"use treen::TabBar;
-
-TabBar::new("tabs")
-    .children(["全部", "待处理", "已完成"])
-    .default_selected_index(0)"#
+            r#"treen::TabBar::new("files")
+    .children(["全部", "待处理", "已完成"])"#
         },
     ),
     variant("examples.tab_styles", styles, |_| {
@@ -89,6 +94,35 @@ TabBar::new("tabs").w_full().selected_id("all")
     .child(Tab::new().id("all").label("全部").count(128))
     .child(Tab::new().id("pending").label("待处理").count(12))
     .child(Tab::new().id("done").label("已完成").count(None))"#
+        },
+    ),
+    variant(
+        "examples.tab_counts",
+        |p, _| {
+            let [all, pending, done] = items();
+            TabBar::new(p.id)
+                .w_full()
+                .children([all.count(12), pending.count(3), done.count(9)])
+                .panel(|index, _, _| {
+                    div().text_center().child(treen::Typography::muted(tr([
+                        "activity_all",
+                        "activity_open",
+                        "activity_done",
+                    ][index])))
+                })
+                .into_any_element()
+        },
+        |_| {
+            r#"use treen::{Tab, TabBar, Typography, prelude::*};
+
+TabBar::new("files").w_full()
+    .child(Tab::new().label("全部").count(12))
+    .child(Tab::new().label("待处理").count(3))
+    .child(Tab::new().label("已完成").count(9))
+    .panel(|index, _, _| {
+        let text = ["本周更新了 12 份文件。", "3 份文件等待审核。", "9 份文件已完成审核。"];
+        div().text_center().child(Typography::muted(text[index]))
+    })"#
         },
     ),
     variant(

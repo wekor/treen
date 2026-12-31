@@ -92,7 +92,7 @@ cargo run --locked -p treen-gallery -- "Dropdown Menu"
 cargo run --locked -p treen-gallery -- "Context Menu"
 ```
 
-Each page starts with a live example, followed by basic usage and variants. Each section has its own **Preview** and **Code** tabs and a button to copy the Rust snippet.
+Each page shows the component on its own first, followed by basic usage and variants. Scroll down for combined controls and complete workflows. Each section has its own **Preview** and **Code** tabs and a button to copy the Rust snippet.
 
 On the Button page, choose a button under **Variants** or **Sizes**, then switch to **Code** to see how to build it. **Success**, **Warning**, and **Destructive** each show default, solid, and outlined buttons. In **Review**, try **Approve** and **Send back**.
 

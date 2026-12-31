@@ -24,39 +24,21 @@ Sidebar::new("sidebar").item(files)"#
 );
 
 pub(crate) const VARIANTS: &[Variant] = &[
-    variant("examples.nested", nested, |_| {
-        r#"use treen::{IconName, Sidebar, SidebarItem, Switch, prelude::*};
-
-let page = |id: &'static str, label: &'static str, icon: IconName| {
+    variant("examples.default", render, |_| {
+        r#"let item = |id: &'static str, label: &'static str, icon| {
     SidebarItem::new(id, label).icon(icon).active(self.page == id)
         .on_click(cx.listener(move |this, _, _, cx| {
             this.page = id;
             cx.notify();
         }))
 };
-let files = page("files", "文件", IconName::Folder)
-    .default_expanded(true)
-    .children([
-        page("photo", "照片", IconName::Image).badge("3"),
-        page("video", "视频", IconName::Video),
-    ]);
-let guides = Switch::new("guides").label("缩进引导线")
-    .checked(self.guides)
-    .on_change(cx.listener(|this, &show, _, cx| {
-        this.guides = show;
-        cx.notify();
-    }));
-Sidebar::new("nav")
-    .content_style(|s| s.p(cx.theme().space().s8))
-    .indent_guides(self.guides)
-    .item(SidebarItem::new("workspace", "工作区").icon(IconName::PanelsTopLeft)
-        .default_expanded(true)
-        .child(files)
-        .child(page("report", "周报", IconName::FileText)))
-    .item(page("settings", "设置", IconName::Settings))
-    .footer(guides)"#
+Sidebar::new("settings").items([
+    item("general", "通用", IconName::Settings),
+    item("access", "权限", IconName::Shield),
+    item("files", "文件", IconName::Folder),
+])"#
     }),
-    variant("examples.with_status", render::<false>, |_| {
+    variant("examples.with_status", render, |_| {
         r#"use treen::{Icon, IconName, Sidebar, SidebarItem, prelude::*};
 use treen::theme::StatusColor;
 
@@ -69,7 +51,7 @@ Sidebar::new("sections").group("设置", [
         .suffix_fn(|_, cx| div().size(px(6.)).rounded_full().bg(cx.theme().destructive)),
 ])"#
     }),
-    variant("examples.collapsed", render::<true>, |_| {
+    variant("examples.collapsed", render, |_| {
         r#"use treen::{Icon, IconName, Sidebar, SidebarItem};
 
 Sidebar::new("rail").collapsed(true).items([
@@ -116,6 +98,38 @@ Sidebar::new("workspace")
     .footer_style(|s| s.px(t.space().s12).py(t.space().s8)
         .border_t_1().border_color(t.sidebar_border))"#
     }),
+    variant("examples.nested", nested, |_| {
+        r#"use treen::{IconName, Sidebar, SidebarItem, Switch, prelude::*};
+
+let page = |id: &'static str, label: &'static str, icon: IconName| {
+    SidebarItem::new(id, label).icon(icon).active(self.page == id)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.page = id;
+            cx.notify();
+        }))
+};
+let files = page("files", "文件", IconName::Folder)
+    .default_expanded(true)
+    .children([
+        page("photo", "照片", IconName::Image).badge("3"),
+        page("video", "视频", IconName::Video),
+    ]);
+let guides = Switch::new("guides").label("缩进引导线")
+    .checked(self.guides)
+    .on_change(cx.listener(|this, &show, _, cx| {
+        this.guides = show;
+        cx.notify();
+    }));
+Sidebar::new("nav")
+    .content_style(|s| s.p(cx.theme().space().s8))
+    .indent_guides(self.guides)
+    .item(SidebarItem::new("workspace", "工作区").icon(IconName::PanelsTopLeft)
+        .default_expanded(true)
+        .child(files)
+        .child(page("report", "周报", IconName::FileText)))
+    .item(page("settings", "设置", IconName::Settings))
+    .footer(guides)"#
+    }),
 ];
 
 fn nested(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
@@ -131,43 +145,41 @@ fn nested(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     let files = page("files", IconName::Folder)
         .default_expanded(true)
         .child(page("photo", IconName::Image).badge("3"))
-        .when(!preview.compact, |row| row.child(page("video", IconName::Video)));
+        .child(page("video", IconName::Video));
     let workspace = SidebarItem::new("workspace", tr("title_sample"))
         .icon(IconName::PanelsTopLeft)
         .default_expanded(true)
         .child(files)
-        .when(!preview.compact, |row| row.child(page("report", IconName::FileText)));
+        .child(page("report", IconName::FileText));
+    let t = cx.theme();
+    let guides = treen::Switch::new("guides")
+        .label(tr("examples.indent_guides"))
+        .checked(preview.examples.sidebar_guides)
+        .on_change(cx.listener(|gallery, &show, _, cx| {
+            gallery.examples.sidebar_guides = show;
+            cx.notify();
+        }));
     Sidebar::new(preview.id)
         .accessibility_label(tr("examples.nested"))
         .content_style(|s| s.p(cx.theme().space().s8))
-        .indent_guides(!preview.compact && preview.examples.sidebar_guides)
+        .indent_guides(preview.examples.sidebar_guides)
         .rounded(cx.theme().radius().r8)
         .item(workspace)
-        .when(preview.compact, |s| s.w_full())
-        .when(!preview.compact, |s| {
-            let t = cx.theme();
-            let guides = treen::Switch::new("guides")
-                .label(tr("examples.indent_guides"))
-                .checked(preview.examples.sidebar_guides)
-                .on_change(cx.listener(|gallery, &show, _, cx| {
-                    gallery.examples.sidebar_guides = show;
-                    cx.notify();
-                }));
-            s.item(page("settings", IconName::Settings)).footer(
-                div()
-                    .h(t.controls().md.height)
-                    .px(t.space().s8)
-                    .pt(t.space().s8)
-                    .border_t_1()
-                    .border_color(t.sidebar_border)
-                    .child(guides),
-            )
-        })
+        .item(page("settings", IconName::Settings))
+        .footer(
+            div()
+                .h(t.controls().md.height)
+                .px(t.space().s8)
+                .pt(t.space().s8)
+                .border_t_1()
+                .border_color(t.sidebar_border)
+                .child(guides),
+        )
         .into_any_element()
 }
 
-fn render<const COLLAPSED: bool>(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
-    let i = usize::from(COLLAPSED);
+fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
+    let i = preview.index;
     let page = |index, key: &'static str, icon: IconName| {
         SidebarItem::new(key, tr(key))
             .icon(icon)
@@ -177,6 +189,19 @@ fn render<const COLLAPSED: bool>(preview: Preview, cx: &mut Context<Gallery>) ->
                 cx.notify();
             }))
     };
+    let sidebar = Sidebar::new(preview.id)
+        .accessibility_label(tr("settings"))
+        .rounded(cx.theme().radius().r8)
+        .when(preview.compact, |s| s.w_full());
+    if i == 0 {
+        return sidebar
+            .items([
+                page(0, "general", IconName::Settings),
+                page(1, "access", IconName::Shield),
+                page(2, "files", IconName::Folder),
+            ])
+            .into_any_element();
+    }
     let items = [
         page(0, "general", IconName::Settings)
             .suffix(Icon::new(IconName::Check).text_color(cx.theme().status(StatusColor::Success).text)),
@@ -186,12 +211,8 @@ fn render<const COLLAPSED: bool>(preview: Preview, cx: &mut Context<Gallery>) ->
         page(2, "files", IconName::Folder)
             .suffix_fn(|_, cx| div().size(px(6.)).rounded_full().bg(cx.theme().destructive)),
     ];
-    let sidebar = Sidebar::new(preview.id)
-        .accessibility_label(tr("settings"))
-        .collapsed(COLLAPSED)
-        .rounded(cx.theme().radius().r8);
-    if COLLAPSED {
-        sidebar.items(items)
+    if i == 2 {
+        sidebar.collapsed(true).items(items)
     } else {
         sidebar.group(tr("settings"), items)
     }
@@ -225,9 +246,9 @@ fn sections(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
     let page = |index, key: &'static str, icon: IconName| {
         SidebarItem::new(key, tr(key))
             .icon(icon)
-            .active(preview.examples.sidebar[2] == index)
+            .active(preview.examples.sidebar[3] == index)
             .on_click(cx.listener(move |gallery, _, _, cx| {
-                gallery.examples.sidebar[2] = index;
+                gallery.examples.sidebar[3] = index;
                 cx.notify();
             }))
     };

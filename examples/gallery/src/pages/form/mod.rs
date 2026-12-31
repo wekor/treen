@@ -28,19 +28,10 @@ form_field("项目名称", Input::new(&field))
 );
 
 pub(crate) const VARIANTS: &[Variant] = &[
-    standalone(
-        "examples.complete_form",
-        |p, cx| {
-            if p.compact {
-                render(p, cx)
-            } else {
-                super::demo(&p.examples.form_example, example::ProjectForm::new)
-            }
-        },
-        |_| include_str!("example.rs"),
-    ),
     variant("examples.field", render, |_| {
-        r#"let field = window.use_keyed_state("name", cx, treen::InputState::new);
+        r#"let field = window.use_keyed_state("name", cx, |window, cx| {
+    treen::InputState::new(window, cx).placeholder("请输入项目名称")
+});
 treen::form_field("项目名称", treen::Input::new(&field))"#
     }),
     variant("examples.validation", render, |_| {
@@ -49,10 +40,15 @@ let invalid = field.read(cx).value().trim().is_empty();
 treen::form_field("项目名称", treen::Input::new(&field))
     .error(invalid.then(|| "请填写名称".into()))"#
     }),
+    standalone(
+        "examples.complete_form",
+        |p, _| super::demo(&p.examples.form_example, example::ProjectForm::new),
+        |_| include_str!("example.rs"),
+    ),
 ];
 
 fn render(preview: Preview, cx: &mut Context<Gallery>) -> AnyElement {
-    let i = preview.index.saturating_sub(1);
+    let i = preview.index;
     let field = preview.examples.fields[i].get_or_init(|| {
         let field = cx.new(|cx| treen::InputState::new(preview.window, cx).placeholder(tr("enter")));
         if i == 1 {
