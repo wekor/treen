@@ -2,6 +2,19 @@ use super::*;
 use treen::theme::StatusColor;
 
 #[test]
+fn invalid_gallery_theme_uses_the_default_or_preserves_the_active_theme() {
+    let app = TestAppContext::single();
+    app.update(|cx| {
+        super::super::apply_theme_config("{", cx);
+        assert!(cx.has_global::<theme::Theme>());
+        assert!(!cx.theme().is_dark());
+        super::super::apply_gallery_theme(theme::ThemeAppearance::Dark, cx);
+        super::super::apply_theme_config("{", cx);
+        assert!(cx.theme().is_dark());
+    });
+}
+
+#[test]
 fn applying_a_theme_rescales_an_open_window_without_replacing_its_root() {
     use theme::ActiveTheme as _;
 

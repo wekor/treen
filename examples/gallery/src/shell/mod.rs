@@ -17,7 +17,16 @@ pub(super) fn apply_gallery_theme(mode: ThemeAppearance, cx: &mut App) {
         ThemeAppearance::Light => include_str!("../../themes/light.json"),
         ThemeAppearance::Dark => include_str!("../../themes/dark.json"),
     };
-    theme::apply(config, cx).expect("the Gallery theme must be valid");
+    apply_theme_config(config, cx);
+}
+
+fn apply_theme_config(config: &str, cx: &mut App) {
+    if let Err(error) = theme::apply(config, cx) {
+        eprintln!("Could not apply the Gallery theme: {error}");
+        if !cx.has_global::<theme::Theme>() {
+            theme::init(cx);
+        }
+    }
 }
 
 pub(super) struct Gallery {
