@@ -23,6 +23,7 @@ pub const OVERLAY_PERIOD: usize = 30;
 
 // Controls.
 pub const BUTTONS: usize = 500;
+pub const BUTTON_GROUPS: usize = 100;
 pub const CHECKBOXES: usize = 500;
 pub const RADIO_GROUPS: usize = 50;
 pub const RADIO_OPTIONS: usize = 8;
@@ -144,6 +145,11 @@ pub const SCENES: &[Spec] = &[
         "button",
         "controls",
         "BUTTONS buttons \"Button {i}\" wrapping; variant by i % 4: primary, secondary, outline, ghost; loading when (i + frame) % 10 == 0",
+    ),
+    spec(
+        "button_group",
+        "controls",
+        "BUTTON_GROUPS outlined groups in five columns, each with independent Cut, Copy and Paste buttons",
     ),
     spec(
         "checkbox",

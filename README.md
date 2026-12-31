@@ -84,6 +84,7 @@ On **All components**, search by English or Chinese name. You can also open a pa
 
 ```sh
 cargo run --locked -p treen-gallery -- Button
+cargo run --locked -p treen-gallery -- "Button Group"
 cargo run --locked -p treen-gallery -- Icon
 cargo run --locked -p treen-gallery -- Image
 cargo run --locked -p treen-gallery -- Sidebar
@@ -95,6 +96,8 @@ cargo run --locked -p treen-gallery -- "Context Menu"
 Each page shows the component on its own first, followed by basic usage and variants. Scroll down for combined controls and complete workflows. Each section has its own **Preview** and **Code** tabs and a button to copy the Rust snippet.
 
 On the Button page, choose a button under **Variants** or **Sizes**, then switch to **Code** to see how to build it. **Success**, **Warning**, and **Destructive** each show default, solid, and outlined buttons. In **Review**, try **Approve** and **Send back**.
+
+On the [Button Group page](examples/gallery/src/pages/button_group.rs), use the vertical buttons to adjust zoom or press the percentage to reset it. The split button copies a link, and its menu offers Markdown and HTML.
 
 Short snippets assume you have imported `treen::prelude::*` and the relevant components. Your view provides `window` and `cx`. Store input state and scroll handles in the view so they persist across renders. See [Icons and images](#icons-and-images) for asset registration.
 

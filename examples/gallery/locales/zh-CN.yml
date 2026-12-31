@@ -54,6 +54,8 @@ examples:
   chart_stripes: "可选斜纹填充"
   scrollable: "可滚动列表"
   groups: "分组"
+  vertical_group: "纵向排列"
+  split_button: "分体按钮"
   dialog: "对话框"
   submenu: "子菜单"
   xsmall: "超小尺寸"
@@ -210,6 +212,7 @@ descriptions:
   badge: "用简短的标签标记状态、类别或数量。"
   breadcrumb: "显示当前页面在层级中的位置，点击上级名称即可返回。"
   button: "按钮可以显示文字、图标或两者的组合。"
+  button_group: "把相关按钮横向或纵向连在一起，每个按钮都可以独立操作。"
   calendar: "直接在月历中选择一天，或依次选择起止日期。"
   card: "把相关信息和操作放在一起。"
   chart: "用十种图表展示数据。悬停或按方向键查看具体数值。"
@@ -260,6 +263,7 @@ names:
   badge: 徽章
   breadcrumb: 面包屑
   button: 按钮
+  button_group: 按钮组
   calendar: 日历
   card: 卡片
   chart: 图表
@@ -431,6 +435,16 @@ failed: "发布失败"
 syncing: "正在同步文件…"
 paste: "粘贴"
 undo: "撤销"
+button_group:
+  history: "编辑历史"
+  redo: "重做"
+  previous: "上一个"
+  next: "下一个"
+  reset: "重置缩放"
+  formats: "复制选项"
+  markdown: "复制为 Markdown"
+  html: "复制为 HTML"
+  copied: "已复制链接"
 update_detail: "下载完成后，重新启动应用即可使用新版本。"
 project_example: "例如，海岸图鉴"
 project_hint: "团队成员可以用这个名称搜索项目。"

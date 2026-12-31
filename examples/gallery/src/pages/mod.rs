@@ -26,6 +26,7 @@ pub(super) mod avatar;
 pub(super) mod badge;
 pub(super) mod breadcrumb;
 pub(super) mod button;
+pub(super) mod button_group;
 pub(super) mod calendar;
 pub(super) mod card;
 pub mod chart;
@@ -156,6 +157,7 @@ fn demo<V: Render + 'static>(state: &DemoState<V>, build: fn(&mut Window, &mut C
 
 pub(super) struct Examples {
     pub(super) buttons: button::Buttons,
+    pub(super) zoom_percent: i32,
     chart_api_open: bool,
     chart_views: chart::Views,
     chart_example: DemoState<chart::example::Dashboard>,
@@ -236,6 +238,7 @@ impl Examples {
     pub(super) fn new() -> Self {
         Self {
             buttons: Default::default(),
+            zoom_percent: 100,
             chart_api_open: false,
             chart_views: Default::default(),
             chart_example: Default::default(),

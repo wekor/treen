@@ -1,11 +1,13 @@
 //! Buttons compose labels, icons and loading indicators on a shared pressable.
 
 mod copy;
+mod group;
 mod variant;
 mod view;
 
 use crate::{Icon, Sizable, Size};
 use gpui::*;
+pub use group::{ButtonGroup, ButtonGroupItem};
 use treen_base::Pressable;
 pub use variant::{ButtonColors, ButtonVariant, ButtonVariants, LinkColor};
 

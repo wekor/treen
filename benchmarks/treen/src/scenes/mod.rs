@@ -62,6 +62,7 @@ pub fn build(name: &str, window: &mut Window, cx: &mut Context<Host>) -> Box<dyn
         "list" => list::new(window, cx),
         "dialog" => dialog::new(window, cx),
         "button" => button::new(window, cx),
+        "button_group" => shared::button_groups(adapters::button_group),
         "checkbox" => checkbox::new(window, cx),
         "radio" => radio::new(window, cx),
         "switch" => switch::new(window, cx),

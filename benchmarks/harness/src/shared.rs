@@ -31,6 +31,26 @@ pub fn labels<E: IntoElement>(label: impl Fn(String) -> E + 'static) -> Box<dyn 
     page(move |_| wrap().children((0..LABELS).map(|i| label(format!("Label {i}")))))
 }
 
+/// Keep all three actions visible in both libraries, regardless of their default padding.
+pub fn button_groups<E: IntoElement>(group: impl Fn(usize, [&'static str; 3]) -> E + 'static) -> Box<dyn Scene> {
+    const COLUMNS: usize = 5;
+    page(move |_| {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .children((0..crate::BUTTON_GROUPS).step_by(COLUMNS).map(|start| {
+                let end = (start + COLUMNS).min(crate::BUTTON_GROUPS);
+                div()
+                    .flex()
+                    .flex_1()
+                    .items_center()
+                    .justify_around()
+                    .children((start..end).map(|id| group(id, ["Cut", "Copy", "Paste"])))
+            }))
+    })
+}
+
 /// Use the same unique text for the value and label in both select controls.
 pub fn select_items() -> Vec<SharedString> {
     (0..SELECT_ITEMS).map(|i| format!("Item {i}").into()).collect()

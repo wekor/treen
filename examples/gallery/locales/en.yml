@@ -54,6 +54,8 @@ examples:
   chart_stripes: "Optional striped fill"
   scrollable: "Scrollable list"
   groups: "Groups"
+  vertical_group: "Vertical buttons"
+  split_button: "Split button"
   dialog: "Dialog"
   submenu: "Submenu"
   xsmall: "Extra small"
@@ -210,6 +212,7 @@ descriptions:
   badge: "Label a status, category or count."
   breadcrumb: "Show the current location and navigate to a parent page."
   button: "Buttons can display text, an icon, or both."
+  button_group: "Join related buttons in a row or column. Each button keeps its own action."
   calendar: "Pick a day or choose the start and end of a date range."
   card: "Group related information and actions."
   chart: "Explore ten chart types. Hover or use the arrow keys to read values."
@@ -260,6 +263,7 @@ names:
   badge: Badge
   breadcrumb: Breadcrumb
   button: Button
+  button_group: "Button Group"
   calendar: Calendar
   card: Card
   chart: Chart
@@ -431,6 +435,16 @@ failed: "Failed"
 syncing: "Syncing files…"
 paste: "Paste"
 undo: "Undo"
+button_group:
+  history: "Edit history"
+  redo: "Redo"
+  previous: "Previous"
+  next: "Next"
+  reset: "Reset zoom"
+  formats: "Copy options"
+  markdown: "Copy as Markdown"
+  html: "Copy as HTML"
+  copied: "Link copied"
 update_detail: "Restart the app after the download finishes."
 project_example: "e.g. Coastal Atlas"
 project_hint: "Your team can find this project by name."

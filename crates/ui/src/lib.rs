@@ -6,7 +6,7 @@
 //!
 //! | Purpose | Controls |
 //! | --- | --- |
-//! | Forms and actions | [`Button`], [`Slider`], [`Input`], [`Select`], [`Field`], [`Calendar`], [`DatePicker`] |
+//! | Forms and actions | [`Button`], [`ButtonGroup`], [`Slider`], [`Input`], [`Select`], [`Field`], [`Calendar`], [`DatePicker`] |
 //! | Layout and disclosure | [`Resizable`], [`ResizableGroup`], [`ResizablePanel`], [`Collapsible`], [`Accordion`], [`AccordionItem`] |
 //! | Content | [`Typography`], [`Icon`], [`Card`], [`Badge`] |
 //! | Charts | [`LayerChart`], [`BarChart`], [`ScatterChart`], [`SegmentedBar`], [`LineChart`], [`AreaChart`], [`PieChart`], [`RadarChart`], [`CandlestickChart`], [`SankeyChart`] |
@@ -138,7 +138,7 @@ pub use animation::{animated, begin_entrance, rise, rise_in};
 pub use avatar::Avatar;
 pub use badge::Badge;
 pub use breadcrumb::{Breadcrumb, BreadcrumbItem};
-pub use button::{Button, ButtonColors, ButtonVariant, ButtonVariants, LinkColor};
+pub use button::{Button, ButtonColors, ButtonGroup, ButtonGroupItem, ButtonVariant, ButtonVariants, LinkColor};
 pub use calendar::{Calendar, DateSelection};
 pub use card::Card;
 #[cfg(feature = "decimal")]

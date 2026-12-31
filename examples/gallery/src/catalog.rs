@@ -46,6 +46,7 @@ catalog! {
     Badge, "Badge", Badge, badge;
     Breadcrumb, "Breadcrumb", ChevronsRight, breadcrumb;
     Button, "Button", MousePointerClick, button;
+    ButtonGroup, "Button Group", Columns3, button_group;
     Calendar, "Calendar", Calendar, calendar;
     Card, "Card", PanelsTopLeft, card;
     Chart, "Chart", ChartColumn, chart;
@@ -116,7 +117,7 @@ mod tests {
 
     #[test]
     fn entries_are_unique_and_ordered() {
-        assert_eq!(Component::ALL.len(), 49);
+        assert_eq!(Component::ALL.len(), 50);
         for pair in Component::ALL.windows(2) {
             assert!(pair[0].title().to_lowercase() < pair[1].title().to_lowercase());
         }
@@ -152,6 +153,7 @@ mod tests {
     #[test]
     fn find_components_in_both_languages() {
         assert!(Component::Button.matches("  BuTT  "));
+        assert!(Component::ButtonGroup.matches("按钮组"));
         assert!(Component::Image.matches("图片"));
         assert!(Component::ContextMenu.matches("右键"));
         assert!(Component::DropdownMenu.matches("下拉"));

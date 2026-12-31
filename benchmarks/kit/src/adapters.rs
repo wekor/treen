@@ -2,6 +2,7 @@ use gpui::*;
 use gpui_kit::component::{
     Sizable,
     avatar::Avatar,
+    button::{Button, ButtonGroup},
     form::{field, v_form},
     label::Label,
     scroll::{Scrollbar, ScrollbarMode},
@@ -10,6 +11,14 @@ use gpui_kit::component::{
 
 pub fn label(s: String) -> impl IntoElement {
     Label::new(s)
+}
+
+pub fn button_group(id: usize, labels: [&'static str; 3]) -> impl IntoElement {
+    ButtonGroup::new(id).outline().children(
+        labels
+            .into_iter()
+            .map(|s| Button::new(s).label(s).on_click(|_, _, _| {})),
+    )
 }
 
 pub fn avatar(src: ImageSource) -> impl IntoElement {
