@@ -208,7 +208,9 @@ pub use treen_assets::LUCIDE_LICENSE;
 #[cfg(feature = "embed")]
 pub use treen_assets::assets;
 pub use treen_base::{LayoutDirection, PopoverState, Pressable, Transition, VirtualList};
-pub use typography::{Typography, clamped, dash, faint_dash, mono, phrases, text_label, truncated};
+pub use typography::{
+    SelectableText, Typography, clamped, dash, faint_dash, mono, phrases, selectable_text, text_label, truncated,
+};
 pub use virtual_list::virtual_list;
 
 /// Apply caller overrides after setting the control defaults.

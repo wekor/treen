@@ -17,6 +17,7 @@ toast:
   bottom_center: "Bottom center"
   bottom_right: "Bottom right"
 examples:
+  type_scale: "Custom heading scale and body text"
   positions: "Position"
   above_sheet: "Notification over a sheet"
   chart_grouped: "Grouped bars"
@@ -71,7 +72,10 @@ examples:
   many_rows: "100,000 rows"
   auto_hide: "Auto hide"
   basic: "Basic"
-  body: "Body"
+  body: "Body and supporting text"
+  selectable_text: "Select and copy across blocks"
+  drag_to_scroll: "Scroll while selecting"
+  inline_code: "Inline code"
   bordered: "Bordered"
   both_axes: "Both axes"
   checked: "Checked"
@@ -106,9 +110,7 @@ examples:
   form: "Form"
   full_catalog: "Full catalog"
   ghost: "Ghost"
-  heading_1: "Heading 1"
-  heading_2: "Heading 2"
-  heading_3: "Heading 3"
+  default_headings: "Default headings"
   horizontal: "Horizontal"
   icon_trigger: "Icon trigger"
   icons: "Icons"
@@ -127,7 +129,6 @@ examples:
   monochrome_svg: "Monochrome SVG"
   multicolor_svg: "Multicolor SVG"
   multiple: "Multiple"
-  muted: "Muted"
   navigation: "Navigation"
   nested: "Nested"
   off: "Off"
@@ -239,7 +240,7 @@ descriptions:
   textarea: "Edit multiple lines of text and compare validation and disabled states."
   tooltip: "Hover over or focus a trigger to see its hint."
   tree: "Expand branches, edit permissions or explore a large tree."
-  typography: "Compare headings, body text and supporting text."
+  typography: "Explore headings, body text, inline code and a custom type scale."
   virtual_list: "Scroll through large lists or expand a row. Only visible items are rendered."
 names:
   accordion: "Accordion"
@@ -360,6 +361,7 @@ files_detail: "Files are stored locally."
 volume: "Volume"
 zoom: "Zoom"
 settings: "Settings"
+team_members: "Team members"
 general: "General"
 access: "Access"
 size: "Size"
@@ -376,6 +378,26 @@ edit: "Edit"
 title_sample: "Workspace"
 report: "Weekly report"
 report_detail: "Three batches are ready for review."
+typography:
+  walk: |-
+    16:00  Meet at the old pier
+    16:15  Follow the river to the old shipyard
+    16:30  Walk through the weekend market
+    16:45  Stop for coffee under the bridge
+    17:10  Cross the stone bridge
+    17:20  Turn down the alley by the bookshop
+    17:40  Wait for the ferry by the clock tower
+    18:00  Take the ferry across the river at sunset
+  build: "Run this command from the project root."
+  output: "You’ll find the executable in target/release once the build finishes."
+  workspace: "Workspace settings"
+  invite: "Invite new members"
+  permissions: "Access permissions"
+  body: "Invitation sent to alex@example.com."
+  hint: "They can access this workspace once they accept your invitation."
+  expiry: "The invitation expires in 7 days."
+  run: "Run"
+  all_tests: "to test all packages."
 copy: "Copy"
 share: "Share"
 email: "Email"

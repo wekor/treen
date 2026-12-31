@@ -21,6 +21,230 @@ fn form_usage_input_is_clickable_away_from_the_center() {
 }
 
 #[test]
+fn typography_commands_copy_without_the_surrounding_sentence() {
+    let (mut app, handle, view) = gallery(size(px(880.), px(600.)));
+    app.update_window(handle, |_, w, cx| {
+        let page = Component::Typography;
+        view.update(cx, |gallery, cx| {
+            gallery.open(Some(page), w, cx);
+            gallery.code_sections.clear();
+        });
+        redraw(w, cx);
+        let index = page
+            .variants()
+            .iter()
+            .position(|v| v.title == "examples.inline_code")
+            .unwrap();
+        let scroll = view.read(cx).detail.clone();
+        let mac = cx.platform_info().is_mac();
+        let copy = if mac { "cmd-c" } else { "ctrl-c" };
+        for (item, command) in [(2, "cargo run -- Typography"), (index + 2, "cargo test --workspace")] {
+            scroll.scroll_to_top_of_item(item);
+            redraw(w, cx);
+            let section = scroll.bounds_for_item(item).unwrap() + scroll.offset();
+            let panel_top = section.top() + cx.theme().controls().sm.height + cx.theme().space().s12;
+            let code = w
+                .painted_quads()
+                .into_iter()
+                .filter(|q| q.background.as_solid() == Some(cx.theme().muted))
+                .map(|q| q.bounds.map(|p| px(p.as_f32() / w.scale_factor())))
+                .find(|bounds| bounds.top() > panel_top && section.contains(&bounds.center()))
+                .expect("inline code background");
+            let start = point(code.left() + cx.theme().space().s4 + px(5.), code.center().y);
+            click_times(MouseButton::Left, start, 2, w, cx);
+            press(copy, w, cx);
+            assert_eq!(cx.read_from_clipboard().unwrap().text().as_deref(), Some("cargo"));
+            press(if mac { "cmd-a" } else { "ctrl-a" }, w, cx);
+            press(copy, w, cx);
+            assert_eq!(cx.read_from_clipboard().unwrap().text().as_deref(), Some(command));
+        }
+    })
+    .unwrap();
+}
+
+#[test]
+fn typography_preview_copies_the_command_with_both_paragraphs() {
+    let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
+    app.update_window(handle, |_, w, cx| {
+        let page = Component::Typography;
+        view.update(cx, |gallery, cx| gallery.open(Some(page), w, cx));
+        redraw(w, cx);
+        let index = page
+            .variants()
+            .iter()
+            .position(|v| v.title == "examples.selectable_text")
+            .unwrap();
+        let scroll = view.read(cx).detail.clone();
+        scroll.scroll_to_top_of_item(index + 2);
+        redraw(w, cx);
+        let section = scroll.bounds_for_item(index + 2).unwrap() + scroll.offset();
+        let space = cx.theme().space();
+        let top = section.top() + cx.theme().controls().sm.height + space.s12 + space.s24;
+        w.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: point(section.left() + space.s24 + px(2.), top + px(10.)),
+                click_count: 1,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.dispatch_event(
+            MouseUpEvent {
+                button: MouseButton::Left,
+                position: point(section.right() - space.s24, section.bottom() - space.s24 - px(10.)),
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        press(if cx.platform_info().is_mac() { "cmd-c" } else { "ctrl-c" }, w, cx);
+        let expected = format!(
+            "{}\ncargo build --release\n{}",
+            crate::tr("typography.build"),
+            crate::tr("typography.output")
+        );
+        assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()), Some(expected));
+    })
+    .unwrap();
+}
+
+#[test]
+fn typography_edge_drag_reveals_the_rest_of_the_route_without_moving_the_page() {
+    let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
+    let (page_scroll, start, end) = app
+        .update_window(handle, |_, w, cx| {
+            w.activate_window();
+            let page = Component::Typography;
+            view.update(cx, |gallery, cx| gallery.open(Some(page), w, cx));
+            redraw(w, cx);
+            let index = page
+                .variants()
+                .iter()
+                .position(|v| v.title == "examples.drag_to_scroll")
+                .unwrap();
+            let scroll = view.read(cx).detail.clone();
+            scroll.scroll_to_top_of_item(index + 2);
+            redraw(w, cx);
+            let section = scroll.bounds_for_item(index + 2).unwrap() + scroll.offset();
+            let space = cx.theme().space();
+            let top = section.top() + cx.theme().controls().sm.height + space.s12 + space.s24;
+            (
+                scroll,
+                point(section.left() + space.s24 + px(2.), top + px(10.)),
+                point(section.right() - space.s24 - px(30.), top + px(119.)),
+            )
+        })
+        .unwrap();
+    app.run_until_parked();
+    let initial_offset = page_scroll.offset();
+    app.update_window(handle, |_, w, cx| {
+        w.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: start,
+                click_count: 1,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        w.dispatch_event(
+            gpui::MouseMoveEvent {
+                pressed_button: Some(MouseButton::Left),
+                position: end,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+    })
+    .unwrap();
+    for _ in 0..10 {
+        app.advance_clock(Duration::from_millis(16));
+        app.update_window(handle, |_, w, cx| {
+            w.simulate_next_frame(cx);
+            redraw(w, cx);
+        })
+        .unwrap();
+    }
+    app.update_window(handle, |_, w, cx| {
+        w.dispatch_event(
+            MouseUpEvent {
+                button: MouseButton::Left,
+                position: end,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        press(if cx.platform_info().is_mac() { "cmd-c" } else { "ctrl-c" }, w, cx);
+        assert_eq!(
+            cx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+            Some(crate::tr("typography.walk").as_str())
+        );
+        assert_eq!(page_scroll.offset(), initial_offset);
+    })
+    .unwrap();
+}
+
+#[test]
+fn typography_scale_exposes_all_six_heading_levels() {
+    let mut app = app();
+    let page = Component::Typography;
+    let (view, cx) = app.add_window_view(|w, cx| Gallery::new(Some(page), w, cx));
+    cx.simulate_accessibility_activation();
+    let index = page
+        .variants()
+        .iter()
+        .position(|v| v.title == "examples.type_scale")
+        .unwrap();
+    cx.update(|w, cx| {
+        preview(&view, index, w, cx);
+    });
+    let tree = nodes(cx);
+    let mut levels: Vec<_> = tree
+        .iter()
+        .filter(|node| node["role"] == "Heading" && node["label"].as_str().is_some_and(|label| !label.is_empty()))
+        .map(|node| node["level"].as_u64().unwrap())
+        .collect();
+    levels.sort_unstable();
+    assert_eq!(levels, [1, 2, 3, 4, 5, 6]);
+}
+
+#[test]
+fn code_panel_copies_the_selection_and_the_toolbar_copies_the_whole_snippet() {
+    let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
+    app.update_window(handle, |_, w, cx| {
+        let page = Component::Textarea;
+        view.update(cx, |gallery, cx| gallery.open(Some(page), w, cx));
+        redraw(w, cx);
+        let source = (page.usage().code)(&view.read(cx).examples);
+        let scroll = view.read(cx).detail.clone();
+        let usage = scroll.bounds_for_item(2).unwrap() + scroll.offset();
+        let t = cx.theme();
+        let toolbar = t.controls().sm.height;
+        let first_line = usage.top() + toolbar + t.space().s12 + t.space().s16 + px(8.);
+        let position = point(usage.left() + t.space().s24 + px(6.), first_line);
+        let sample = position.scale(w.scale_factor());
+        assert!(
+            !w.painted_quads()
+                .iter()
+                .any(|q| { q.bounds.contains(&sample) && q.background.as_solid() == Some(t.muted) }),
+            "source panels should not have a second inline code background"
+        );
+        click_times(MouseButton::Left, position, 2, w, cx);
+        press(if cx.platform_info().is_mac() { "cmd-c" } else { "ctrl-c" }, w, cx);
+        assert_eq!(cx.read_from_clipboard().unwrap().text().as_deref(), Some("use"));
+
+        click(point(usage.right() - px(12.), usage.top() + toolbar / 2.), w, cx);
+        assert_eq!(cx.read_from_clipboard().unwrap().text().as_deref(), Some(source));
+    })
+    .unwrap();
+}
+
+#[test]
 fn copy_returns_the_runnable_source_for_each_page_example() {
     let (mut app, handle, view) = gallery(size(px(1140.), px(780.)));
     for (page, file) in [

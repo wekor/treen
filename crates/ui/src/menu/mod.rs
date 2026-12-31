@@ -10,7 +10,9 @@ mod view;
 
 pub(crate) use context_menu::OpenContextMenu;
 pub use context_menu::{ContextMenuExt, context_menus, open_context_menu};
-pub(super) use context_menu::{MenuOrigin, context_menu_source, open_context_menu_for};
+pub(super) use context_menu::{
+    MenuOrigin, context_menu_source, open_context_menu_for, open_pointer_menu, register_keyboard_menu,
+};
 pub use dropdown::{DropdownMenu, DropdownMenuPopover};
 pub use item::{PopupMenuEntry, PopupMenuItem, PopupMenuSub};
 

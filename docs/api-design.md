@@ -8,6 +8,12 @@
 
 写视图时，用 `use treen::{Button, prelude::*};` 按名称导入组件和常用接口。`div()` 负责布局，普通文字可以直接传给 `.child("正文")`。需要统一的正文、标题或辅助文字样式时，导入 `Typography`，使用 `Typography::body(...)`、`Typography::heading(...)` 或 `Typography::muted(...)`。
 
+用 `Typography::code(code)` 显示行内代码。等宽字体沿用正文的字号、字重和行高，默认字重为 400。圆角背景使用主题的 `muted` 颜色，左右各留一档 `s4` 间距。已有背景的源码面板可使用 `Typography::body(source).font_family(cx.theme().font().mono.clone())`，见 [Gallery 的源码展示](../examples/gallery/src/shell/detail.rs)。
+
+需要选词、拖选和复制时，写 `Typography::code(code).selectable(true)`。正文和标题也支持这一选项。语法高亮可以通过 `.with_highlights(ranges)` 设置，复制时保留原文。选区只覆盖构造时传入的字符串或 `text!`，附加的图标等子元素仍可独立交互。在循环里给每行容器设置稳定的 ID，或用 `text!(id = row_id, code)` 区分同一位置创建的文本。
+
+双击后拖动可按词选择，三击后拖动可按整行选择，自动折行不会把一行拆开。按住 Shift 点击另一段可从原来的起点扩选。拖到滚动区域的上边缘或下边缘会自动滚动。同一区域内的可选文本按绘制顺序复制，段落之间用换行分隔。侧栏、对话框、抽屉和弹出面板的选区各自独立。全选只作用于当前聚焦的文本块。
+
 | [`treen::prelude::*`](../src/lib.rs) 导出的接口 | 常见用途 |
 | --- | --- |
 | `div`、`text!`、`px`、`relative` | 创建容器、文本，指定像素或相对尺寸 |
@@ -240,7 +246,7 @@ fn running(cx: &App) -> impl IntoElement {
 
 `color(name)` 返回 `Option<Hsla>`。应用可以自行决定找不到颜色时用什么值。内置颜色也可以按名称读取，例如 `t.color("primary-foreground")` 等于 `Some(t.primary_foreground)`。在 Rust 中可以直接修改 `config.colors.primary`，也可以调用 `config.colors.insert("primary", color)`。使用 JSON 或 `insert` 显式设置的颜色，即使与当前预设相同，切换 `config.mode` 后也会保留。
 
-两套预设各有 38 个内置颜色，沿用 [shadcn/ui Neutral](https://ui.shadcn.com/r/colors/neutral.json) 的命名，保留 `destructive-foreground` 并补充成功、警告和信息三组颜色。
+两套预设各有 39 个内置颜色，沿用 [shadcn/ui Neutral](https://ui.shadcn.com/r/colors/neutral.json) 的命名，保留 `destructive-foreground` 并补充文本选区色，以及成功、警告和信息三组颜色。
 
 | 用途 | 内置键 |
 | --- | --- |
@@ -248,6 +254,7 @@ fn running(cx: &App) -> impl IntoElement {
 | 主操作、次操作、弱化内容、交互强调 | `primary`、`primary-foreground`、`secondary`、`secondary-foreground`、`muted`、`muted-foreground`、`accent`、`accent-foreground` |
 | 状态 | `destructive`、`destructive-foreground`、`success`、`success-foreground`、`warning`、`warning-foreground`、`info`、`info-foreground` |
 | 边框、输入框、焦点环 | `border`、`input`、`ring` |
+| 可复制文本和输入框的选区背景 | `text-selection` |
 | 图表 | `chart-1` 到 `chart-5` |
 | 侧边栏 | `sidebar`、`sidebar-foreground`、`sidebar-primary`、`sidebar-primary-foreground`、`sidebar-accent`、`sidebar-accent-foreground`、`sidebar-border`、`sidebar-ring` |
 

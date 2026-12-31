@@ -47,6 +47,18 @@ The [shared page](harness/src/tabs.rs) uses the library's normal window root. Th
 - **heap** installs a counting allocator in a separate build. First-mount heap deltas start after font preparation. `bytes_mean` counts total requested Rust bytes per step. `live_bytes` compares the final mounted heap with the warm page after removal. `removed_bytes` compares that empty page to the initial empty page. `remount16_bytes` and `remount128_bytes` track additional retained bytes after repeated mount and removal cycles. At each of these three empty checkpoints, the corresponding `*_bins` column records the size of GPUI's draw-time histogram. Check the individual runs for expansion of this histogram before attributing growth to the tabs. The runner keeps all samples.
 - **native** measures a hidden platform window from the application callback through window creation with the tabs already mounted. It uses normal lazy loading and excludes presentation to the display. On macOS, the timing builds also report whole-process physical footprint in bytes at the indicated checkpoints. These values include native allocations and the rest of the process.
 
+## Typography memory
+
+```sh
+cargo bench-ui --workspace --bench typography_memory --features memory
+```
+
+Treen and Kit each render 16 distinct labels with selection off and on. The body text mixes Chinese and English. The same commands appear in 440 px and 140 px columns to isolate the cost of wrapping. Kit uses a Label with matching monospaced font, padding, background and corner radius.
+
+The [typography benchmark](harness/src/memory/typography.rs) mounts each library's normal window root, including its selection and clipboard handlers. The empty scene keeps the same root. Each sample must render once. Before printing a nonempty result, the benchmark drags over the first label and sends the platform copy shortcut. It checks that a prefix reaches the test clipboard with selection enabled and that the clipboard stays unchanged with selection disabled. These checks run after sampling.
+
+Both libraries use the [shared heap sampler](harness/src/memory.rs) and the [chart memory columns](#chart-memory). Per-frame requests include the window root. Compare each library with its own empty scene and separate allocation traffic from live bytes after warm-up and removal. This benchmark excludes CPU timing, startup and whole-process memory.
+
 ## Notification memory
 
 ```sh

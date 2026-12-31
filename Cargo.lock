@@ -5710,6 +5710,8 @@ dependencies = [
  "chrono",
  "gpui",
  "hashbrown 0.17.1",
+ "icu_properties",
+ "icu_segmenter",
  "rust_decimal",
  "schemars",
  "serde",

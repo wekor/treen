@@ -125,11 +125,38 @@ pub trait ContextMenuExt: InteractiveElement + Sized {
 
 fn right_click_menu<T: InteractiveElement>(target: T, build: Rc<MenuBuilder>) -> T {
     target.on_mouse_down(MouseButton::Right, move |e, window, cx| {
-        let menu = PopupMenu::build(window, cx, build.as_ref());
-        if open_context_menu_for(MenuOrigin::Pointer(e.position), menu, None, window, cx) {
-            cx.stop_propagation();
-        }
+        open_pointer_menu(e.position, build.as_ref(), window, cx);
     })
+}
+
+// A focused custom element can use its own pointer handler.
+pub(crate) fn register_keyboard_menu(
+    at: Point<Pixels>,
+    window: &mut Window,
+    build: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+) {
+    window.on_action(
+        std::any::TypeId::of::<ShowContextMenu>(),
+        move |_, phase, window, cx| {
+            if phase.bubble() {
+                open_keyboard_menu(at, &build, window, cx);
+            }
+        },
+    );
+}
+
+pub(crate) fn open_pointer_menu(at: Point<Pixels>, build: &MenuBuilder, window: &mut Window, cx: &mut App) {
+    let menu = PopupMenu::build(window, cx, build);
+    if open_context_menu_for(MenuOrigin::Pointer(at), menu, None, window, cx) {
+        cx.stop_propagation();
+    }
+}
+
+fn open_keyboard_menu(at: Point<Pixels>, build: &MenuBuilder, window: &mut Window, cx: &mut App) {
+    let menu = PopupMenu::build(window, cx, build);
+    if !open_context_menu_for(MenuOrigin::Keyboard(at), menu, None, window, cx) {
+        cx.propagate();
+    }
 }
 
 // Keep the layout requirement local so custom leaf elements can still use the extension.
@@ -141,10 +168,7 @@ fn anchored_menu<T: InteractiveElement + ParentElement>(target: T, build: Rc<Men
             measured.set(bounds.bottom_left())
         }))
         .on_action(move |_: &ShowContextMenu, window, cx| {
-            let menu = PopupMenu::build(window, cx, build.as_ref());
-            if !open_context_menu_for(MenuOrigin::Keyboard(anchor.get()), menu, None, window, cx) {
-                cx.propagate();
-            }
+            open_keyboard_menu(anchor.get(), build.as_ref(), window, cx);
         })
 }
 

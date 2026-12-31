@@ -5,10 +5,14 @@ use gpui::*;
 // Only GPUI's plain text elements can share a layout slot with the span.
 // A custom child can carry its own sizing or positioning. Keep its block.
 // String and Cow<str> already become SharedString through IntoElement.
-pub(super) fn is_text(child: &mut AnyElement) -> bool {
-    child.downcast_mut::<SharedString>().is_some()
-        || child.downcast_mut::<&'static str>().is_some()
-        || child.downcast_mut::<Text>().is_some()
+pub(super) fn plain_text(child: &mut AnyElement) -> Option<Text> {
+    if let Some(text) = child.downcast_mut::<SharedString>() {
+        return Some(Text::new_inaccessible(text.clone()));
+    }
+    if let Some(text) = child.downcast_mut::<&'static str>() {
+        return Some(Text::new_inaccessible(SharedString::new_static(text)));
+    }
+    child.downcast_mut::<Text>().cloned()
 }
 
 pub(super) fn plain(child: AnyElement, text: TextStyleRefinement) -> AnyElement {
@@ -16,6 +20,15 @@ pub(super) fn plain(child: AnyElement, text: TextStyleRefinement) -> AnyElement 
         child,
         text,
         layout: Layout::Inline,
+    }
+    .into_any()
+}
+
+pub(super) fn inline_code(child: AnyElement, text: TextStyleRefinement) -> AnyElement {
+    Span {
+        child,
+        text,
+        layout: Layout::InlineCode,
     }
     .into_any()
 }
@@ -40,6 +53,7 @@ pub(crate) fn single_line_label(label: Text) -> AnyElement {
 
 enum Layout {
     Inline,
+    InlineCode,
     Clipped,
     SingleLine,
 }
@@ -57,7 +71,12 @@ impl Span {
         window: &mut Window,
         draw: impl FnOnce(&mut AnyElement, &mut Window),
     ) {
-        let mask = (!matches!(self.layout, Layout::Inline)).then_some(ContentMask { bounds });
+        // Plain text captured its runs during layout. GPUI only reads the
+        // inherited alignment at paint, which these spans leave unchanged.
+        if matches!(self.layout, Layout::Inline) {
+            return draw(&mut self.child, window);
+        }
+        let mask = matches!(self.layout, Layout::Clipped | Layout::SingleLine).then_some(ContentMask { bounds });
         window.with_text_style(Some(self.text.clone()), |window| {
             window.with_content_mask(mask, |window| draw(&mut self.child, window));
         });
@@ -87,6 +106,14 @@ impl Element for Span {
         // A flex row needs a shrinkable box to constrain the text before truncation.
         let height = match self.layout {
             Layout::Inline => return (child, ()),
+            Layout::InlineCode => {
+                let row = Style {
+                    display: Display::Flex,
+                    align_items: Some(AlignItems::FlexStart),
+                    ..Default::default()
+                };
+                return (window.request_layout(row, [child], cx), ());
+            }
             Layout::Clipped => auto(),
             Layout::SingleLine => window.line_height().into(),
         };
@@ -115,14 +142,15 @@ impl Element for Span {
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _: &mut (),
-        _: &mut (),
+        _: &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {
         // GPUI lays out text from the top down. Below the clip no glyph
         // can be visible. Keep painting at the other edges, where long
         // words and descenders may extend beyond the layout bounds.
-        if bounds.top() >= window.content_mask().bounds.bottom() {
+        // Selectable code must finish a drag even after scrolling out of view.
+        if !matches!(self.layout, Layout::InlineCode) && bounds.top() >= window.content_mask().bounds.bottom() {
             return;
         }
         self.with_style(bounds, window, |child, window| child.paint(window, cx));

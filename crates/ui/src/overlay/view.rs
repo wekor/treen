@@ -1,6 +1,6 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use treen_base::{Modal, Transition, focus_within};
+use treen_base::{Modal, Transition, focus_within, input::TextSelection};
 
 use super::{ModalStack, Writer, dismiss, forget};
 use crate::{ActiveTheme as _, AlertDialog, Dialog, Sheet, alert_dialog, dialog, sheet};
@@ -122,7 +122,7 @@ fn layer(index: usize, topmost: bool, l: Shown, shown: f32, window: &mut Window,
     let room = window.viewport_size();
     let host = if closing {
         div()
-            .id(("exiting-layer", id))
+            .id(TextSelection::scope_id(("exiting-layer", id)))
             .child(div().absolute().inset_0().child(backdrop))
             .child(panel)
             .child(div().absolute().inset_0().occlude())
@@ -133,7 +133,9 @@ fn layer(index: usize, topmost: bool, l: Shown, shown: f32, window: &mut Window,
             topmost,
             dismiss_on_backdrop: backdrop_closes,
         }
-        .host(("modal", id), backdrop, move |window, cx| dismiss(id, window, cx))
+        .host(TextSelection::scope_id(("modal", id)), backdrop, move |window, cx| {
+            dismiss(id, window, cx)
+        })
         .when_some(name, |m, n| m.aria_label(n))
         .child(panel)
     };

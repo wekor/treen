@@ -7,6 +7,7 @@ mod keys;
 mod layout;
 mod native;
 mod number;
+mod selectable;
 
 use buffer::{Buffer, Selection, normalize};
 pub use editor::{EditorStyle, editor};
@@ -15,6 +16,9 @@ pub(super) use keys::{CONTEXT, bind_keys};
 pub use keys::{ClipboardAction, Navigation};
 use number::Number;
 pub use number::Spin;
+#[doc(hidden)]
+pub use selectable::{LineTarget, SelectableLine};
+pub use selectable::{TextSelection, selectable_text, selectable_text_with_highlights};
 use std::ops::Range;
 use std::time::{Duration, Instant};
 

@@ -22,19 +22,35 @@ fn tr(key: &str) -> SharedString {
     rust_i18n::t!(key).into_owned().into()
 }
 
-fn prewarm_first_window(initial: Option<Component>, cx: &mut App) {
-    if matches!(initial, None | Some(Component::NumberInput)) {
-        treen::prewarm_tabular_numbers(cx);
-        return;
-    }
-
+fn page_fonts(page: Component, cx: &App) -> (Font, Option<Font>) {
     let theme = cx.theme().font();
     let mut body = font(theme.family.clone());
     body.weight = theme.body().weight;
     body.features = theme.features.clone();
+    // The Typography page opens with a code sample in its first viewport.
+    let mono = (page == Component::Typography && theme.mono != theme.family).then(|| Font {
+        family: theme.mono.clone(),
+        ..body.clone()
+    });
+    (body, mono)
+}
+
+fn prewarm_first_window(initial: Option<Component>, cx: &mut App) {
+    let Some(page) = initial.filter(|page| *page != Component::NumberInput) else {
+        treen::prewarm_tabular_numbers(cx);
+        return;
+    };
+
+    let (body, mono) = page_fonts(page, cx);
     let text_system = cx.text_system().clone();
-    cx.background_spawn(async move { text_system.prewarm_fonts(&[body]) })
-        .detach();
+    cx.background_spawn(async move {
+        if let Some(mono) = mono {
+            text_system.prewarm_fonts(&[body, mono]);
+        } else {
+            text_system.prewarm_fonts(&[body]);
+        }
+    })
+    .detach();
 }
 
 fn main() {

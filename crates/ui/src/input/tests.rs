@@ -68,6 +68,29 @@ fn editor_focus_uses_one_unfilled_outline_outside_the_field() {
 }
 
 #[test]
+fn an_active_selection_follows_the_theme_across_repaints() {
+    use treen_theme::{ThemeAppearance, ThemeConfig};
+
+    let mut app = themed_app();
+    let (view, cx) = app.add_window_view(Fields::new);
+    cx.update(|w, cx| {
+        view.read(cx).name.focus_handle(cx).focus(w, cx);
+        w.draw(cx).clear(cx);
+    });
+    cx.dispatch_action(ClipboardAction::SelectAll);
+    cx.update(|w, cx| {
+        for mode in [ThemeAppearance::Light, ThemeAppearance::Dark] {
+            let mut config = ThemeConfig::for_mode(mode);
+            let color = config.colors.success.opacity(0.25);
+            config.colors.insert("text-selection", color);
+            config.resolve().unwrap().install(cx);
+            w.draw(cx).clear(cx);
+            assert!(w.painted_quads().iter().any(|q| q.background.as_solid() == Some(color)));
+        }
+    });
+}
+
+#[test]
 fn validation_wins_over_focus_and_embedded_search_omits_the_outline() {
     use crate::ActiveTheme as _;
     use treen_theme::{ThemeAppearance, ThemeConfig};

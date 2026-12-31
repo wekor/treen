@@ -172,7 +172,7 @@ impl PopoverState {
         let escape = state.clone();
         let outside = state.clone();
         div()
-            .id("panel")
+            .id(crate::input::TextSelection::scope_id("panel"))
             .role(Role::Dialog)
             .tab_group()
             .occlude()

@@ -1,11 +1,13 @@
 //! Editing offsets are UTF-8 byte boundaries. Native ranges cross the UTF-16 boundary only in native.rs.
 
 use gpui::SharedString;
+use icu_properties::{CodePointSetData, props::UnifiedIdeograph};
+use icu_segmenter::WordSegmenter;
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::ops::Range;
 use std::time::{Duration, Instant};
-use unicode_segmentation::UnicodeSegmentation;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Selection {
@@ -30,6 +32,48 @@ impl Selection {
 pub(super) struct Snapshot {
     pub text: SharedString,
     pub selection: Selection,
+}
+
+// A glyph index can fall inside an emoji sequence or a combining cluster.
+pub(super) fn grapheme_at(text: &str, index: usize) -> GraphemeCursor {
+    let mut cursor = GraphemeCursor::new(index, text.len(), true);
+    if !cursor.is_boundary(text, 0).unwrap() {
+        cursor.prev_boundary(text, 0).unwrap();
+    }
+    cursor
+}
+
+fn is_han(c: char) -> bool {
+    CodePointSetData::new::<UnifiedIdeograph>().contains(c)
+}
+
+fn han_word_at(text: &str, mut cursor: GraphemeCursor) -> Selection {
+    // ICU buffers breaks for the entire run. Limit each side to 128 common
+    // ideographs and stop at punctuation, line breaks and other scripts.
+    const CONTEXT_BYTES: usize = 128 * 3;
+    let index = cursor.cur_cursor();
+    let from = text.ceil_char_boundary(index.saturating_sub(CONTEXT_BYTES));
+    let to = text.floor_char_boundary(index + CONTEXT_BYTES);
+    let start = from + text[from..index].trim_end_matches(is_han).len();
+    let end = to - text[index..to].trim_start_matches(is_han).len();
+
+    let mut anchor = start;
+    let words = WordSegmenter::new_dictionary(Default::default());
+    for offset in words.segment_str(&text[start..end]) {
+        let head = start + offset;
+        if head > index {
+            // Include any variation selector after the last ideograph.
+            while cursor.cur_cursor() < head {
+                cursor.next_boundary(text, 0).unwrap();
+            }
+            break;
+        }
+        anchor = head;
+    }
+    Selection {
+        anchor,
+        head: cursor.cur_cursor(),
+    }
 }
 
 impl Snapshot {
@@ -75,12 +119,20 @@ impl Snapshot {
     }
 
     pub(super) fn word_at(&self, index: usize) -> Selection {
-        self.text
+        let text = &self.text;
+        let cursor = grapheme_at(text, index);
+        let index = cursor.cur_cursor();
+        if text[index..].starts_with(is_han) {
+            return han_word_at(text, cursor);
+        }
+
+        let line = text[..index].rfind('\n').map_or(0, |i| i + 1);
+        text[line..]
             .split_word_bound_indices()
-            .find(|(start, word)| index < start + word.len())
-            .map_or(Selection::at(index), |(anchor, word)| Selection {
-                anchor,
-                head: anchor + word.len(),
+            .find(|(start, word)| index < line + start + word.len())
+            .map_or(Selection::at(index), |(start, word)| Selection {
+                anchor: line + start,
+                head: line + start + word.len(),
             })
     }
 

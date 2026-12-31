@@ -4,7 +4,8 @@ Treen themes define colors, typography, spacing, control sizes, and motion prefe
 
 Apps that depend on [`treen`](https://github.com/wekor/treen) can call `treen::theme::apply(source, cx)?` with a path, JSON text, a JSON object, or an editable `ThemeConfig`. Use `cx.theme()` to borrow the active theme. The `resolve()` method prepares a read-only `Theme` that you can clone and apply later.
 
-Both presets extend the [shadcn/ui Neutral palette](https://ui.shadcn.com/r/colors/neutral.json) to 38 built-in colors.
+Both presets extend the [shadcn/ui Neutral palette](https://ui.shadcn.com/r/colors/neutral.json) to 39 built-in colors.
+Set `colors.text-selection` to customize the highlight behind selected text in read-only blocks and text fields. Both presets use translucent blue and preserve the text color.
 
 Both presets use the font's default OpenType features for ordinary text, tables and tab counts.
 Number inputs use tabular digits when the inherited feature set is empty. An explicit feature set takes priority.

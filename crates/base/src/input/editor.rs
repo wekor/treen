@@ -227,7 +227,8 @@ impl<const MULTI: bool> TextState<MULTI> {
     ) {
         let Some(layout) = &self.layout else { return };
         let doc = &self.buffer.current;
-        let head = doc.text.floor_char_boundary(layout.index(point));
+        // A double-click targets the glyph under the pointer, even past its midpoint.
+        let head = doc.text.floor_char_boundary(layout.index_at(point, clicks != 2));
         let selection = match clicks {
             2 if !self.sensitive => doc.word_at(head),
             2.. => doc.line_at(head),

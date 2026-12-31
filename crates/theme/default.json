@@ -136,6 +136,7 @@
     "border": "#e5e5e5",
     "input": "#e5e5e5",
     "ring": "#a1a1a1",
+    "text-selection": "#2b7fff4d",
     "chart-1": "#8ec5ff",
     "chart-2": "#2b7fff",
     "chart-3": "#155dfc",
