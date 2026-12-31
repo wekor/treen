@@ -28,6 +28,7 @@ pub struct Button {
     selected: bool,
     compact: bool,
     dropdown_caret: bool,
+    styled: bool,
     tooltip: Option<SharedString>,
     /// An explicit accessible name takes precedence over the label and tooltip.
     a11y_name: Option<SharedString>,
@@ -50,6 +51,7 @@ impl Button {
             selected: false,
             compact: false,
             dropdown_caret: false,
+            styled: false,
             tooltip: None,
             a11y_name: None,
         }
@@ -83,6 +85,13 @@ impl Button {
     /// Show a hint on hover or keyboard focus and use it as a fallback accessible name.
     pub fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
         self.tooltip = Some(tooltip.into());
+        self
+    }
+
+    /// Choose the edge of the button for its pointer hint in a Treen window.
+    /// GPUI moves the hint to the opposite edge when it fits better there.
+    pub fn tooltip_placement(mut self, placement: Anchor) -> Self {
+        self.base = self.base.tooltip_placement(placement);
         self
     }
 
@@ -139,6 +148,7 @@ impl Sizable for Button {
 
 impl Styled for Button {
     fn style(&mut self) -> &mut StyleRefinement {
+        self.styled = true;
         self.base.style()
     }
 }
@@ -151,6 +161,8 @@ impl ParentElement for Button {
 
 impl InteractiveElement for Button {
     fn interactivity(&mut self) -> &mut Interactivity {
+        // Callers can also edit Interactivity::base_style directly.
+        self.styled = true;
         self.base.interactivity()
     }
 
@@ -173,6 +185,11 @@ impl InteractiveElement for Button {
 impl StatefulInteractiveElement for Button {
     fn tooltip(mut self, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
         self.base = self.base.tooltip(build);
+        self
+    }
+
+    fn tooltip_show_delay(mut self, delay: std::time::Duration) -> Self {
+        self.base = self.base.tooltip_show_delay(delay);
         self
     }
 

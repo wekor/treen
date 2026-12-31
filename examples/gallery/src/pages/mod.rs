@@ -65,7 +65,7 @@ pub mod switch;
 pub mod table;
 pub(super) mod tabs;
 pub(super) mod textarea;
-pub(super) mod tooltip;
+pub mod tooltip;
 pub(super) mod tree;
 pub(super) mod typography;
 pub(super) mod virtual_list;

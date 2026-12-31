@@ -207,7 +207,7 @@ pub use tooltip::Tooltip;
 pub use treen_assets::LUCIDE_LICENSE;
 #[cfg(feature = "embed")]
 pub use treen_assets::assets;
-pub use treen_base::{LayoutDirection, PopoverState, Pressable, Transition, VirtualList};
+pub use treen_base::{LayoutDirection, PopoverState, Pressable, TooltipDefaults, Transition, VirtualList};
 pub use typography::{
     SelectableText, Typography, clamped, dash, faint_dash, mono, phrases, selectable_text, text_label, truncated,
 };

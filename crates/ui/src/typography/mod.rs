@@ -10,7 +10,8 @@ use smallvec::{SmallVec, smallvec};
 use std::{ops::Range, panic::Location};
 
 use crate::{ActiveTheme as _, Tooltip, menu::PopupMenu};
-pub(crate) use span::{button_label, single_line_label};
+pub(crate) use inline::button_label;
+pub(crate) use span::single_line_label;
 
 enum Variant {
     H1,
@@ -204,7 +205,10 @@ impl RenderOnce for Typography {
             let inline = (standalone && self.highlights.is_empty() && !source.text().contains('\n'))
                 .then(|| window.text_style())
                 .filter(|style| style.text_overflow.is_none() && style.line_clamp.is_none())
-                .map(|style| inline::Metrics::new(&source, code, style, &text, window));
+                .map(|mut style| {
+                    style.refine(&text);
+                    inline::Metrics::new(source.text(), code, style, window)
+                });
             if let Some(location) = self.selection {
                 let id = source.id().cloned().unwrap_or_else(|| location.into());
                 if let Some(inline) = inline {

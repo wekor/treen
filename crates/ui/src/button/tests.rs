@@ -474,3 +474,134 @@ fn assistive_technology_gets_the_button_name_and_only_enabled_actions() {
         }
     });
 }
+
+#[test]
+fn button_defaults_preserve_styled_and_direct_interactivity_overrides() {
+    struct Buttons;
+
+    impl Render for Buttons {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let mut direct = Button::new("direct").label("Two");
+            direct.interactivity().base_style.size.width = Some(px(111.).into());
+            div()
+                .flex()
+                .child(
+                    div()
+                        .debug_selector(|| "styled".into())
+                        .child(Button::new("styled").label("One").w(px(93.))),
+                )
+                .child(div().debug_selector(|| "direct".into()).child(direct))
+        }
+    }
+
+    let mut app = themed_app();
+    let (_, cx) = app.add_window_view(|_, _| Buttons);
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    assert_eq!(cx.debug_bounds("styled").unwrap().size.width, px(93.));
+    assert_eq!(cx.debug_bounds("direct").unwrap().size.width, px(111.));
+}
+
+#[test]
+fn narrow_buttons_keep_the_full_accessible_label_and_their_requested_width() {
+    struct Labels;
+
+    impl Render for Labels {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().flex().children(
+                ["保存所有未提交的更改", "Save all changes", "Save\nchanges"].map(|text| {
+                    Button::new(text)
+                        .label(text)
+                        .w(px(60.))
+                        .debug_selector(move || text.into())
+                }),
+            )
+        }
+    }
+
+    let mut app = themed_app();
+    let (_, cx) = app.add_window_view(|_, _| Labels);
+    cx.simulate_accessibility_activation();
+    let nodes = cx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        crate::tests::accessibility_nodes(w)
+    });
+    for label in ["保存所有未提交的更改", "Save all changes", "Save\nchanges"] {
+        assert_eq!(cx.debug_bounds(label).unwrap().size.width, px(60.));
+        assert!(
+            nodes
+                .values()
+                .any(|node| node["aria"]["role"] == "Button" && node["aria"]["label"] == label)
+        );
+    }
+}
+
+#[test]
+fn pressed_color_survives_dragging_out_until_release() {
+    use gpui::{App, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, point};
+
+    struct Actions;
+    impl Render for Actions {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().flex().child(
+                Button::new("save")
+                    .primary()
+                    .outline()
+                    .label("Save")
+                    .tooltip("Save changes")
+                    .on_click(|_, _, _| panic!("released outside the button")),
+            )
+        }
+    }
+
+    let mut app = HeadlessAppContext::new(Arc::new(NoopTextSystem::new()));
+    let window = app
+        .open_window(size(px(480.), px(160.)), crate::init(|_, _| Actions))
+        .unwrap();
+    app.update_window(window.into(), |_, w, cx| {
+        let colors = Button::new("save").primary().outline().palette(cx);
+        let check = |w: &mut Window, cx: &mut App, color: gpui::Hsla| {
+            w.draw(cx).clear(cx);
+            assert!(w.painted_quads().iter().any(|q| q.background == color.into()));
+        };
+        let inside = point(px(6.), px(10.));
+        let outside = point(px(450.), px(110.));
+        let button = MouseButton::Left;
+        w.simulate_mouse_move(outside, cx);
+        check(w, cx, colors.rest.bg);
+        w.simulate_mouse_move(inside, cx);
+        check(w, cx, colors.hovered.bg);
+        w.dispatch_event(
+            MouseDownEvent {
+                button,
+                position: inside,
+                click_count: 1,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        check(w, cx, colors.pressed.bg);
+        w.dispatch_event(
+            MouseMoveEvent {
+                position: outside,
+                pressed_button: Some(button),
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        check(w, cx, colors.pressed.bg);
+        w.dispatch_event(
+            MouseUpEvent {
+                button,
+                position: outside,
+                click_count: 1,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        check(w, cx, colors.rest.bg);
+    })
+    .unwrap();
+}

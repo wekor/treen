@@ -4,6 +4,7 @@ use crate::ActiveTheme as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use treen_base::Pressable;
+use unicode_segmentation::UnicodeSegmentation as _;
 
 enum Appearance {
     Inline,
@@ -28,6 +29,7 @@ enum Appearance {
 pub struct Link {
     control: Pressable,
     href: Option<SharedString>,
+    preview_url: bool,
     appearance: Appearance,
     has_explicit_name: bool,
 }
@@ -38,6 +40,7 @@ impl Link {
         Self {
             control: Pressable::new(id).role(Role::Link).stop_click_propagation(),
             href: None,
+            preview_url: false,
             appearance: Appearance::Inline,
             has_explicit_name: false,
         }
@@ -76,6 +79,13 @@ impl Link {
         self
     }
 
+    /// Show the destination in a tooltip on hover or keyboard focus.
+    /// Only the label is shortened for long URLs. No request is made.
+    pub fn preview_url(mut self, enabled: bool) -> Self {
+        self.preview_url = enabled;
+        self
+    }
+
     /// Skip this link during Tab navigation and block both the URL and click handlers.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.control = self.control.disabled(disabled);
@@ -106,6 +116,9 @@ impl RenderOnce for Link {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let disabled = self.control.is_disabled();
         if let Some(href) = self.href {
+            if self.preview_url {
+                self.control = crate::tooltip::attach(self.control, preview(&href), window, cx);
+            }
             if window.is_a11y_active() {
                 let url = href.clone();
                 self.control = self.control.a11y_synthetic_children(move |tree| {
@@ -158,6 +171,16 @@ impl RenderOnce for Link {
     }
 }
 
+fn preview(url: &SharedString) -> SharedString {
+    const LIMIT: usize = 500;
+    if url.len() > LIMIT
+        && let Some((end, _)) = url.grapheme_indices(true).nth(LIMIT)
+    {
+        return format!("{}…", &url[..end]).into();
+    }
+    url.clone()
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{
@@ -170,6 +193,13 @@ mod tests {
     };
 
     struct Variants;
+
+    #[test]
+    fn long_url_previews_end_on_a_grapheme_boundary() {
+        let url = "e\u{301}".repeat(500);
+        assert_eq!(super::preview(&url.clone().into()).as_ref(), url);
+        assert_eq!(super::preview(&format!("{url}x").into()).as_ref(), format!("{url}…"));
+    }
 
     impl Render for Variants {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {

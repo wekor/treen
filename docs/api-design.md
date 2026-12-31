@@ -521,9 +521,32 @@ DropdownMenu、Select、Popover 和 DatePicker 使用本帧的触发器边界定
 
 直接使用 Base 时，`PopoverState::host_with_panel` 和 `date_picker::DatePicker::host_with_panel` 把第一个子元素作为触发器，向预绘制回调传入边界和带焦点、关闭行为的面板。自定义视图可参照 [UI 定位代码](../crates/ui/src/overlay/popup.rs)在回调中安排绘制。原有的 `DatePicker::host` 和 `panel` 可继续分别调用，构建时只能读取上一次完成的布局。
 
+### 悬停提示
+
+在 `treen::init` 创建的窗口里，`Button`、`Checkbox`、`Radio` 和 `Switch` 直接用 `.tooltip("…")` 设置文字。首次悬停默认等待 500 毫秒。提示已经出现时，移到相邻控件会直接切换文案。经过控件间的小空隙时最多保留 300 毫秒，离开超过这段时间后恢复首次延迟。不同窗口各自计时。
+
+```rust
+use std::time::Duration;
+use treen::{Button, Checkbox, gpui::{Anchor, StatefulInteractiveElement}};
+
+let open = Button::new("open").label("打开")
+    .tooltip("打开最近的文档")
+    .tooltip_placement(Anchor::BottomCenter)
+    .tooltip_show_delay(Duration::from_millis(250));
+let sync = Checkbox::new("sync").label("同步").tooltip("保存后自动同步更改");
+```
+
+宿主可以通过 `cx.set_global(treen::TooltipDefaults { show_delay: Duration::from_millis(250), ..Default::default() })` 修改全局默认值。将 `grace_period` 设为 `Duration::ZERO` 后，每次移入都会重新等待。将 `move_transition` 设为 `false` 后，位置和宽度直接切换。按钮、复选框、单选框和开关均可用 `.tooltip_show_delay(...)` 覆盖首次延迟。键盘聚焦始终立即显示。
+
+按钮的文字提示和自定义提示默认显示在上方。用 `.tooltip_placement(...)` 指定首选方向，空间不足时由 GPUI 调整。开启减少动态效果后，文字提示的位置和宽度直接切换。父子控件都有提示时，优先显示指针下最内层控件的提示，父控件仍能收到鼠标移动事件。
+
+用 `Tooltip::element` 自定义内容，用 `Tooltip::for_action` 显示当前快捷键，接 `.description("…")` 补充说明。自定义视图在首次显示时创建。用 `Pressable::tooltip_with_key` 传入内容键，键改变时就会重建当前显示的悬停或键盘提示。
+
+`Link::new("docs").href(url).label("文档").preview_url(true)` 在悬停或聚焦时显示目标地址，不访问网络。Treen 窗口里的 `Pressable` 和按钮共用悬停计时。文字、快捷键和自定义提示之间连续切换时，无须重新等待。直接调用普通 GPUI `div` 的 `.tooltip(...)` 或未安装 Treen 根视图时，沿用 GPUI 的悬停计时。
+
 ### 键盘与焦点
 
-给 `Button`、`Pressable` 和折叠侧栏项设置提示后，键盘聚焦时显示提示。按 Esc 先收起提示，焦点留在触发器上，再按 Esc 交给外层弹窗。`Pressable` 可以用 `tooltip_with_key` 在内容键改变时重建键盘提示。普通 GPUI `div` 上的悬停提示仍由 GPUI 控制。
+给上述四种控件、`Pressable` 和折叠侧栏项设置提示后，键盘聚焦时立即显示提示。按 Esc 先收起提示，焦点留在触发器上，再按 Esc 交给外层弹窗。
 
 普通菜单和非搜索 Select 打开后，连续输入文字按前缀定位，重复首字母循环匹配，间隔达到 500ms 后重新匹配。输入文字只移动高亮，不触发选择回调。按 Enter 或空格确认当前项、点击选项或使用辅助技术激活时，按原有规则执行命令或报告选择。禁用的命令和分隔线会跳过。开启搜索的 Select 继续由编辑框接收输入。
 

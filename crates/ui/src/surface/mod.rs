@@ -8,7 +8,7 @@ use gpui::*;
 use crate::ActiveTheme as _;
 pub(crate) use keyboard::traverse;
 use keyboard::{CONTEXT, Traverse};
-pub(crate) use registration::registered_root;
+pub(crate) use registration::{registered_root, registration};
 
 /// The GPUI handle returned when opening a window with [`init()`].
 /// Use `handle.read(cx)?.content().clone()` to access the application's `Entity<V>`.
@@ -101,7 +101,12 @@ pub(super) fn ensure_app(cx: &mut App) {
 
 impl<V: Render + 'static> Render for Root<V> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let hints = registration(window, cx)
+            .map(|entry| entry.hints.clone())
+            .and_then(|group| group.layer(window, cx, crate::tooltip::draw));
         window_surface(window, cx)
+            .child(canvas(|_, _, _| (), |_, (), w, _| registration::track_presses(w)).absolute())
+            .children(hints)
             .child(self.content.clone())
             .children(crate::modal_layers(window, cx))
             .children(crate::notification_list(window, cx))

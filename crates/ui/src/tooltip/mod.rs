@@ -1,5 +1,5 @@
-//! GPUI handles timing, placement and dismissal. Tooltips display a label or lazily built content
-//! in a non-interactive, accessible surface.
+//! Text and custom hints share pointer timing in a Treen window. GPUI
+//! hosts keyboard hints and triggers outside a Treen root.
 
 use crate::ActiveTheme as _;
 use gpui::*;
@@ -18,12 +18,16 @@ enum Content {
 /// A short explanation shown on hover or keyboard focus on a Treen pressable.
 pub struct Tooltip {
     content: Content,
+    shortcut: Option<SharedString>,
+    description: Option<SharedString>,
 }
 
 impl Tooltip {
     /// Show a text label in a high-contrast bubble.
     pub fn new(words: impl Into<SharedString>) -> Self {
         Self {
+            shortcut: None,
+            description: None,
             content: Content::Words(words.into()),
         }
     }
@@ -37,16 +41,23 @@ impl Tooltip {
         window: &Window,
         cx: &App,
     ) -> Self {
-        let words = words.into();
-        match crate::Kbd::shortcut_for(action, target, window, cx) {
-            Some(keys) => Self::new(format!("{words} ({keys})")),
-            None => Self::new(words),
+        Self {
+            shortcut: crate::Kbd::shortcut_for(action, target, window, cx),
+            ..Self::new(words)
         }
+    }
+
+    /// Add a second line of supporting text below the main content.
+    pub fn description(mut self, text: impl Into<SharedString>) -> Self {
+        self.description = Some(text.into());
+        self
     }
 
     /// Render custom content on a themed surface.
     pub fn element<E: IntoElement>(builder: impl Fn(&mut Window, &mut App) -> E + 'static) -> Self {
         Self {
+            shortcut: None,
+            description: None,
             content: Content::Element(Box::new(move |window, cx| builder(window, cx).into_any_element())),
         }
     }
@@ -57,8 +68,91 @@ impl Tooltip {
     }
 }
 
+pub(crate) fn attach(
+    mut control: crate::Pressable,
+    text: SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) -> crate::Pressable {
+    let keyboard_focus = window.last_input_was_keyboard() && control.focus_handle(window, cx).is_focused(window);
+    let hints = crate::surface::registration(window, cx)
+        .filter(|_| !keyboard_focus)
+        .map(|entry| &entry.hints);
+    attach_hint(control, text, hints)
+}
+
+pub(crate) fn attach_hint(
+    control: crate::Pressable,
+    text: SharedString,
+    hints: Option<&treen_base::TooltipGroup>,
+) -> crate::Pressable {
+    if let Some(hints) = hints {
+        return control.pointer_hint(hints, text, Anchor::TopCenter);
+    }
+    control.tooltip_with_key(text.clone(), move |window, cx| {
+        Tooltip::new(text.clone()).build(window, cx)
+    })
+}
+
+// The panel's ID survives switches. Animate a single surface, measuring the
+// natural width only when the label or the available space changes.
+pub(crate) fn draw(
+    text: SharedString,
+    mut target: Bounds<Pixels>,
+    placement: Anchor,
+    grace: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    // Keep the previous bubble across small gaps, but hide it over unrelated content.
+    if grace && !target.dilate(cx.theme().space().s12).contains(&window.mouse_position()) {
+        return Empty.into_any_element();
+    }
+    let tip = Tooltip::new(text.clone());
+    if cx.reduce_motion() || !crate::TooltipDefaults::global(cx).move_transition {
+        return anchored()
+            .anchor(placement.opposite())
+            .attach(target, placement)
+            .child(tip.surface(window, cx, None))
+            .into_any_element();
+    }
+    let motion = cx.theme().motion_tokens();
+    let slide = treen_base::Transition::new(motion.duration_control).with_easing(motion.easing_move);
+    target.origin.x = slide.sample("x", target.center().x, window, cx) - target.size.width / 2.;
+    target.origin.y = slide.sample("y", target.center().y, window, cx) - target.size.height / 2.;
+    let natural = window.with_global_id(text.into(), |id, w| {
+        let theme = cx.theme();
+        let font_size = crate::Size::Small.control_text_size(theme).to_pixels(w.rem_size());
+        let metrics = (font_size, w.viewport_size().width, theme.font().family.clone());
+        w.with_element_state(id, |last: Option<((Pixels, Pixels, SharedString), Pixels)>, w| {
+            let width = match last {
+                Some((previous, width)) if metrics == previous => width,
+                _ => {
+                    tip.surface(w, cx, None)
+                        .into_any_element()
+                        .layout_as_root(size(AvailableSpace::MaxContent, AvailableSpace::MaxContent), w, cx)
+                        .width
+                }
+            };
+            (width, (metrics, width))
+        })
+    });
+    let width = slide.sample("width", natural, window, cx);
+    anchored()
+        .anchor(placement.opposite())
+        .attach(target, placement)
+        .child(tip.surface(window, cx, Some((width, natural))).w(width))
+        .into_any_element()
+}
+
 impl Render for Tooltip {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.surface(window, cx, None)
+    }
+}
+
+impl Tooltip {
+    fn surface(&self, window: &mut Window, cx: &mut App, widths: Option<(Pixels, Pixels)>) -> Div {
         let t = cx.theme();
         let margin = t.space().s12;
         let fade = t.motion_tokens().duration_fade;
@@ -67,16 +161,48 @@ impl Render for Tooltip {
             .role(Role::Tooltip)
             .font_family(t.font().family.clone());
         let bubble = match &self.content {
-            Content::Words(words) => bubble
-                .aria_label(words.clone())
-                .max_w(MAX_WIDTH)
-                .px(t.space().s12)
-                .py(t.space().s6)
-                .rounded(t.radius().r8)
-                .bg(t.foreground)
-                .text_color(t.background)
-                .text_xs()
-                .child(words.clone()),
+            Content::Words(words) => {
+                let (label, header) = if let Some(keys) = &self.shortcut {
+                    let header = crate::h_flex()
+                        .gap_3()
+                        .justify_between()
+                        .child(div().min_w_0().child(words.clone()))
+                        .child(crate::Kbd::hint(keys).text_color(t.background.opacity(0.8)));
+                    (format!("{words} ({keys})").into(), header.into_any_element())
+                } else {
+                    (words.clone(), words.clone().into_any_element())
+                };
+                let label = if let Some(detail) = &self.description {
+                    format!("{label}\n{detail}").into()
+                } else {
+                    label
+                };
+                // Use the small control type scale so a hint can reuse the
+                // glyphs already on screen. Detail text stays at body weight.
+                let bubble = bubble
+                    .aria_label(label)
+                    .max_w(MAX_WIDTH.min((window.viewport_size().width - margin * 2.).max(px(1.))))
+                    .px(t.space().s12)
+                    .py(t.space().s6)
+                    .rounded(t.radius().r8)
+                    .bg(t.foreground)
+                    .text_color(t.background)
+                    .text_size(crate::Size::Small.control_text_size(t))
+                    .font_weight(FontWeight::MEDIUM);
+                // Size the background to the animated width. Lay text out
+                // at its destination width so it never reflows mid-slide.
+                if let Some((width, natural)) = widths
+                    && width != natural
+                {
+                    let padding = t.space().s12 * 2.;
+                    bubble
+                        .w((width - margin * 2.).max(px(0.)))
+                        .overflow_hidden()
+                        .child(div().w((natural - padding - margin * 2.).max(px(0.))).child(header))
+                } else {
+                    bubble.child(header)
+                }
+            }
             Content::Element(build) => bubble
                 .px(t.space().s8)
                 .py(t.space().s2)
@@ -89,6 +215,18 @@ impl Render for Tooltip {
                 .shadow_md()
                 .child(build(window, cx)),
         };
+        let bubble = if let Some(detail) = &self.description {
+            bubble.child(
+                div()
+                    .mt_1()
+                    .opacity(0.8)
+                    .font_weight(FontWeight::NORMAL)
+                    .text_xs()
+                    .child(detail.clone()),
+            )
+        } else {
+            bubble
+        };
         // Keep the bubble clear of the pointer.
         div().child(div().m(margin).child(bubble.with_animation(
             "tooltip-in",
@@ -97,6 +235,9 @@ impl Render for Tooltip {
         )))
     }
 }
+
+#[cfg(test)]
+mod shared_tests;
 
 #[cfg(test)]
 mod tests {

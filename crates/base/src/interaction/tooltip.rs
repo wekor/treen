@@ -6,7 +6,13 @@ use std::{
     rc::Rc,
 };
 
-pub(super) type TooltipBuilder = Box<dyn Fn(&mut Window, &mut App) -> AnyView>;
+// Keep the key in the builder's allocation so a plain text trigger stays small.
+pub(super) struct CustomHint<F: ?Sized> {
+    pub key: ElementId,
+    pub build: F,
+}
+
+pub(super) type TooltipBuilder = Box<CustomHint<dyn Fn(&mut Window, &mut App) -> AnyView>>;
 
 /// Attach a pointer hint that also follows occlusion beneath a stationary pointer.
 pub fn pointer_tooltip(
@@ -73,14 +79,16 @@ impl Render for PointerHint {
         HintContent {
             hit: self.hit.get(),
             child: self.content.clone().into_any_element(),
+            batch: false,
         }
         .into_any()
     }
 }
 
-struct HintContent {
-    hit: Option<HitboxId>,
-    child: AnyElement,
+pub(super) struct HintContent {
+    pub hit: Option<HitboxId>,
+    pub child: AnyElement,
+    pub batch: bool,
 }
 
 impl Element for HintContent {
@@ -129,7 +137,13 @@ impl Element for HintContent {
         // GPUI 0.3 checks only source bounds during tooltip prepaint. The
         // completed hit test is available here, even on replay of the trigger.
         if self.hit.is_some_and(|hit| hit.is_hovered(window)) {
-            self.child.paint(window, cx);
+            // Treat the text bubble as a single surface in the bounds tree.
+            // Arbitrary content may depend on overlapping paint order.
+            if self.batch {
+                window.paint_layer(|window| self.child.paint(window, cx));
+            } else {
+                self.child.paint(window, cx);
+            }
         }
     }
 }

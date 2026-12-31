@@ -83,19 +83,12 @@ struct InlineText {
 }
 
 impl Metrics {
-    pub(super) fn new(
-        source: &Text,
-        code: bool,
-        mut style: TextStyle,
-        text: &TextStyleRefinement,
-        window: &Window,
-    ) -> Self {
-        style.refine(text);
+    pub(super) fn new(source: &SharedString, code: bool, style: TextStyle, window: &Window) -> Self {
         let font_size = style.font_size.to_pixels(window.rem_size());
         let run = style.to_run(source.len());
         let line = window
             .text_system()
-            .layout_line(source.text(), font_size, slice::from_ref(&run), None);
+            .layout_line(source, font_size, slice::from_ref(&run), None);
         let height = window.pixel_snap(style.line_height.to_pixels(font_size.into(), window.rem_size()));
         Self {
             run,
@@ -232,6 +225,103 @@ impl Metrics {
             .paint_background(bounds.origin, self.height, align, width, &runs, window, cx)?;
         self.line
             .paint(bounds.origin, self.height, align, width, &runs, window, cx)
+    }
+}
+
+// Buttons already expose the full label. Keep one shrinkable layout box
+// for a single line and let GPUI handle wrapping and explicit line breaks.
+pub(crate) fn button_label(label: SharedString) -> AnyElement {
+    ButtonLabel(label).into_any()
+}
+
+struct ButtonLabel(SharedString);
+enum LabelLayout {
+    Line(Metrics),
+    Block(AnyElement),
+}
+
+impl Element for ButtonLabel {
+    type RequestLayoutState = LabelLayout;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, LabelLayout) {
+        let text = window.text_style();
+        if text.white_space != WhiteSpace::Nowrap || self.0.contains('\n') || text.line_clamp.is_some() {
+            let mut block = super::span::clipped_label(self.0.clone());
+            return (block.request_layout(window, cx), LabelLayout::Block(block));
+        }
+        let line = Metrics::new(&self.0, false, text, window);
+        let mut style = Style {
+            size: line.size().map(Into::into),
+            ..Default::default()
+        };
+        style.min_size.width = px(0.).into();
+        (window.request_layout(style, [], cx), LabelLayout::Line(line))
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        layout: &mut LabelLayout,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let LabelLayout::Block(block) = layout {
+            block.prepaint(window, cx);
+        }
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut LabelLayout,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let metrics = match layout {
+            LabelLayout::Block(block) => return block.paint(window, cx),
+            LabelLayout::Line(line) => line,
+        };
+        if !bounds.intersects(&window.content_mask().bounds) {
+            return;
+        }
+        if metrics.line.width > bounds.size.width {
+            let size = metrics.line.font_size;
+            let (text, runs) = cx
+                .text_system()
+                .line_wrapper(metrics.run.font.clone(), size)
+                .truncate_line(
+                    self.0.clone(),
+                    bounds.size.width,
+                    "…",
+                    slice::from_ref(&metrics.run),
+                    TruncateFrom::End,
+                );
+            let len = text.len();
+            metrics.line = window.text_system().layout_line(text, size, &runs, None);
+            metrics.run.len = len;
+        }
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            metrics.paint(bounds, None, window, cx)
+        });
     }
 }
 

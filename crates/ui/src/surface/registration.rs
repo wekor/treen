@@ -1,13 +1,15 @@
 //! Lifetime of the subscriptions installed by a Treen window.
 
-use std::collections::HashMap;
+use std::{cell::Cell, collections::HashMap};
 
 use gpui::*;
 
 use super::keyboard;
 
-struct Registration {
+pub(crate) struct Registration {
     owner: EntityId,
+    may_be_pressed: Cell<bool>,
+    pub(crate) hints: treen_base::TooltipGroup,
     is_current: fn(&Window, EntityId) -> bool,
     _activation: Subscription,
     _release: Subscription,
@@ -23,10 +25,40 @@ impl Global for Windows {}
 
 // During construction GPUI has not installed the first root yet. After replacement
 // an external handle can keep the previous root alive, so also check its identity.
-pub(crate) fn registered_root(window: &Window, cx: &App) -> Option<EntityId> {
+pub(crate) fn registration<'a>(window: &Window, cx: &'a App) -> Option<&'a Registration> {
     let id = window.window_handle().window_id();
     let entry = cx.try_global::<Windows>()?.entries.get(&id)?;
-    (entry.is_current)(window, entry.owner).then_some(entry.owner)
+    (entry.is_current)(window, entry.owner).then_some(entry)
+}
+
+pub(crate) fn registered_root(window: &Window, cx: &App) -> Option<EntityId> {
+    Some(registration(window, cx)?.owner)
+}
+
+impl Registration {
+    pub(crate) fn may_be_pressed(&self) -> bool {
+        self.may_be_pressed.get()
+    }
+}
+
+pub(super) fn track_presses(window: &mut Window) {
+    // GPUI arms active styles on mouse-down bubble and clears them in
+    // mouse-up capture. Enclose both phases, even for occluding overlays.
+    // If propagation stops before mouse-up bubbles, keep the safe eager path.
+    window.on_mouse_event(|_: &MouseDownEvent, phase, w, cx| {
+        if phase.capture()
+            && let Some(r) = registration(w, cx)
+        {
+            r.may_be_pressed.set(true);
+        }
+    });
+    window.on_mouse_event(|_: &MouseUpEvent, phase, w, cx| {
+        if phase.bubble()
+            && let Some(r) = registration(w, cx)
+        {
+            r.may_be_pressed.set(false);
+        }
+    });
 }
 
 impl Windows {
@@ -60,6 +92,8 @@ pub(super) fn attach<V: Render + 'static>(window: &mut Window, cx: &mut Context<
     let activation = cx.observe_window_activation(window, |_, window, cx| {
         if window.is_window_active() && Windows::owns(window, cx) {
             treen_theme::sync_motion(cx);
+        } else if let Some(entry) = registration(window, cx) {
+            entry.hints.clear(window);
         }
     });
     // Replacing the entry drops this subscription before the old owner can
@@ -72,6 +106,8 @@ pub(super) fn attach<V: Render + 'static>(window: &mut Window, cx: &mut Context<
         id,
         Registration {
             owner,
+            may_be_pressed: Cell::new(false),
+            hints: Default::default(),
             is_current: |window, owner| {
                 window
                     .root::<V>()
